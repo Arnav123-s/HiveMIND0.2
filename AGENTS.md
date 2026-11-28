@@ -12,6 +12,14 @@ generation = practise fresh tasks, keep only code-checked proven answers
 as training rows, train children pulled toward the trunk, re-form the
 trunk, and pass a paired gate.
 
+## Before proposing an experiment
+
+Check `docs/RESEARCH_SYNTHESIS.md` first — its falsification ledger is
+the record of what has already been tried and killed on this body
+(kernels, mergers, optimizers, training tricks), with sources. Do not
+re-propose a killed line without new evidence. The owner's full
+architecture is in `docs/TRUE_ARCHITECTURE.md`.
+
 ## Hard invariants
 
 - `.github/workflows/` stays EMPTY. No CI, no hosted runners, ever.
