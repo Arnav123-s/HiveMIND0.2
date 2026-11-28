@@ -1,7 +1,10 @@
 """R2: how fast does the hive train on Kaggle's free CPU? A bounded probe of the REAL g82 training path.
 
     python3 scripts/r2_probe.py [--measure-minutes 45] [--reload-minutes 12] [--work /tmp/r2] [--out /kaggle/working/r2]
-                                [--threads N] [--dry-run]
+                                [--threads N] [--dry-run] [--import-check]
+
+Before anything is downloaded it runs the trainer's own import chain (peft -> transformers -> Qwen3 -> training.grow)
+in a fresh interpreter and stops at once if it fails (--import-check: only that).
 
 It trains one real g82 child the way the archived workflow's train job did (archive/workflows/grow.yml), for a bounded
 time, and measures it. Nothing it makes is uploaded or kept as a cell: it is a measurement.
@@ -124,6 +127,44 @@ def thread_scaling(seconds=6.0):
     torch.set_num_threads(n)
     best = max(out, key=out.get)
     return {"matmuls_per_s_by_threads": out, "fastest_threads": int(best)}
+
+
+# --- the environment, before anything is downloaded ------------------------------------------------------------------
+
+# The trainer's own import chain (training/grow.py train: peft -> transformers -> the Qwen3 model code), run in a fresh
+# interpreter. Kaggle R2, 2026-11-28: the repo's pinned torch was installed over Kaggle's own, Kaggle's preinstalled
+# torchvision no longer matched it, and the trainer died 16.7 s in ("operator torchvision::nms does not exist"),
+# after 108 s of downloads. This fails in seconds instead.
+IMPORT_CHAIN = """
+import importlib.util, json, sys
+sys.path.insert(0, ".")
+import torch, transformers, peft
+from peft import LoraConfig, get_peft_model
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+import transformers.models.qwen3.modeling_qwen3
+import training.grow, training.ternary_base, training.quarantine
+print(json.dumps({"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__,
+                  "torchvision_installed": importlib.util.find_spec("torchvision") is not None,
+                  "torchaudio_installed": importlib.util.find_spec("torchaudio") is not None}))
+"""
+
+
+def import_check(timeout_s=300):
+    """{"ok", "seconds", versions...} of the trainer's import chain in a fresh interpreter, or the error's last lines."""
+    t0 = time.time()
+    try:
+        p = subprocess.run([sys.executable, "-c", IMPORT_CHAIN], cwd=ROOT, capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "seconds": round(time.time() - t0, 1), "error": f"the imports took over {timeout_s} s"}
+    out = {"ok": p.returncode == 0, "seconds": round(time.time() - t0, 1)}
+    if p.returncode == 0:
+        try:
+            out.update(json.loads(p.stdout.strip().splitlines()[-1]))
+        except (ValueError, IndexError):
+            pass
+    else:
+        out["error"] = "\n".join((p.stderr or p.stdout).strip().splitlines()[-6:])
+    return out
 
 
 # --- the inputs, pinned and checked ------------------------------------------------------------------------------
@@ -299,6 +340,10 @@ def report(res):
     L = ["# R2: training speed on this machine (one real g82 child, bounded)", ""]
     L.append(f"Machine: {m.get('cpu', '?')}, {m.get('logical_cpus')} logical CPUs ({m.get('physical_cores', '?')} cores), "
              f"{m.get('ram_gb', '?')} GB RAM, fast 16-bit math: {'yes' if m.get('avx512_bf16') or m.get('amx') else 'NO (the trainer falls back to 32-bit)'}.")
+    imp = res.get("imports") or {}
+    if imp:
+        L.append(f"Trainer imports: {'ok' if imp.get('ok') else 'FAILED'} in {imp.get('seconds')} s (torch {imp.get('torch', '?')}, "
+                 f"transformers {imp.get('transformers', '?')}, peft {imp.get('peft', '?')}; torchvision installed: {imp.get('torchvision_installed', '?')}).")
     if res.get("verdict"):
         L += ["", f"**Verdict: {res['verdict']}**"]
     L += ["", "## The answers", ""]
@@ -334,7 +379,7 @@ def main(argv):
     opts = {}
     it = iter(argv)
     for a in it:
-        if a in ("--dry-run",):
+        if a in ("--dry-run", "--import-check"):
             opts[a] = True
         else:
             opts[a] = next(it)
@@ -354,6 +399,18 @@ def main(argv):
         (out / "report.md").write_text(report(res))
 
     res["machine"] = machine(work)
+    res["imports"] = import_check()
+    if not res["imports"]["ok"]:
+        res["blockers"].append("environment: the trainer's import chain fails (nothing was downloaded): "
+                               + res["imports"].get("error", "?").splitlines()[-1])
+        save()
+        print(report(res))
+        print(res["imports"].get("error", ""), file=sys.stderr)
+        return 1
+    if opts.get("--import-check"):
+        save()
+        print(json.dumps(res["imports"], indent=1))
+        return 0
     res["command"] = " ".join(command("rows.jsonl", "parent.safetensors", "trunk.safetensors", int(measure)))
     if res["machine"].get("disk_free_gb", 0) < 30:
         res["blockers"].append(f"only {res['machine'].get('disk_free_gb')} GB free at {work}: the 8B DNA needs about 17 GB plus room")

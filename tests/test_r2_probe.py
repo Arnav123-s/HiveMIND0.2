@@ -154,3 +154,45 @@ def test_the_notebook_runs_the_probe_and_never_holds_a_token():
     for c in nb["cells"]:
         if c["cell_type"] == "code":
             compile("".join(c["source"]).replace("!", "#!"), "cell", "exec")
+
+
+# --- the pre-flight import check (R2 on Kaggle, 2026-11-28: torchvision::nms killed the trainer after the downloads) --
+
+def test_the_import_check_runs_the_trainers_own_chain_here():
+    r = P.import_check()
+    assert r["ok"], r.get("error")
+    assert r["torch"] and r["transformers"] and r["peft"] and "torchvision_installed" in r
+    assert "from peft import LoraConfig, get_peft_model" in P.IMPORT_CHAIN  # the line the trainer died on (grow.py train)
+    src = (ROOT / "training" / "grow.py").read_text()
+    assert "from peft import LoraConfig, get_peft_model" in src
+
+
+def test_a_broken_environment_stops_before_any_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(P, "IMPORT_CHAIN", "raise RuntimeError('operator torchvision::nms does not exist')")
+    called = []
+    monkeypatch.setattr(P, "token", lambda: called.append("token") or "t")
+    monkeypatch.setattr(P, "fetch", lambda *a, **k: called.append("fetch"))
+    monkeypatch.setattr(P, "fetch_base", lambda *a, **k: called.append("fetch_base"))
+    out = tmp_path / "out"
+    assert P.main(["--work", str(tmp_path / "w"), "--out", str(out)]) == 1
+    assert called == []  # no token read, nothing fetched
+    res = json.loads((out / "results.json").read_text())
+    assert not res["imports"]["ok"] and "torchvision::nms" in res["imports"]["error"]
+    assert any("import chain fails" in b and "torchvision::nms" in b for b in res["blockers"])
+    assert P.main(["--dry-run", "--work", str(tmp_path / "w"), "--out", str(tmp_path / "o2")]) == 1  # the dry run stops too
+
+
+def test_import_check_mode_only_checks(tmp_path):
+    out = tmp_path / "out"
+    assert P.main(["--import-check", "--work", str(tmp_path / "w"), "--out", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    assert res["imports"]["ok"] and "inputs" not in res and "threads" not in res
+
+
+def test_the_notebook_drops_the_mismatched_vision_packages_and_checks_imports_before_downloading():
+    nb = json.loads((ROOT / "kaggle" / "r2_probe.ipynb").read_text())
+    cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+    install = next(i for i, c in enumerate(cells) if "requirements.txt" in c)
+    dry = next(i for i, c in enumerate(cells) if "--dry-run" in c)
+    assert '"uninstall", "-y", "-q", "torchvision", "torchaudio"' in cells[install]
+    assert "--import-check" in cells[install] and install < dry
