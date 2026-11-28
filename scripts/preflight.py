@@ -2,7 +2,7 @@
 
     python3 scripts/preflight.py MANIFEST.json [--results DIR ...] [--out PREFLIGHT.json]
 
-Three checks (council ruling, Neon, 2026-11-28). Any one that fails stops the launch (exit 1):
+Three checks (council ruling, the researcher, 2026-11-28). Any one that fails stops the launch (exit 1):
 
   1. EASY FLOOR. The easy slice of the body that the generation grows from, re-sat on this compute, must reach
      manifest["easy_floor"]["min"] of ["of"]. The floor is set against g81's verified baseline (easy 32 of 32).

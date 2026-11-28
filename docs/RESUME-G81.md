@@ -23,7 +23,7 @@ GitHub Actions stays off: every step below runs in a notebook or on the owner's 
   - **The verifier seat's audit:** the open-web false positive. 14 rows are quarantined (R1 found 8 for the g34 incident and a second incident of 6), the checker is fixed, g81 gets a
     behavioural web test, and the incidence is measured (§4, R1 and R4).
 - **Assumption on record:** the g38→g39 gate breach (easy 25/32 against C's floor of 28/32) is a **closed
-  historical breach**, reconciled retroactively, with no rollback and no blocking authority over g82 (Neon ruling;
+  historical breach**, reconciled retroactively, with no rollback and no blocking authority over g82 (the researcher's ruling;
   logged in the council record by Muse). The g82 floor below is set fresh against g81. It does not inherit C's 28.
 
 ## 2. What the code and the data say (found while planning, not assumed)
@@ -37,9 +37,9 @@ GitHub Actions stays off: every step below runs in a notebook or on the owner's 
 | F5 | `g39code` and `g44words2` are body cells, but **only their inference `.gguf` survived**: no `.safetensors`. The g82 trunk plan (`lineage.py trunk g82`) averages both. | `merge.py trunk` skips a missing leaf with a warning, so **g82's trunk would quietly lose two of its 18 leaves.** **Ruled: rebuild** (§9). **R1 gate PASS:** both rebuilt and valid, so g82's trunk has 18 leaves (§11). |
 | F6 | g81's own new rows (about 786) and the cumulative `failures.jsonl` are not in the archive. | g82 trains on rows up to g80 plus its own. Dreams start with no old failures. |
 | F7 | The ternary runtime builds from source in about 25 min on 4 cores (`team.ternary install`). | Cache the built binary in the HF store, keyed by CPU flags (as the Actions cache was), or lose 25 min every session. |
-| F8 | **The open-web defect is still live in the code.** The shared check `_says` took any number of the text as the answer, and `h_walk` (the capability-check kind) used it too. | Fixed on this branch **before** any web evaluation, or Neon's check could produce a false PASS. Since the eval_v2 ruling: every web kind, the 5 hard and the 4 easy (§4). |
+| F8 | **The open-web defect is still live in the code.** The shared check `_says` took any number of the text as the answer, and `h_walk` (the capability-check kind) used it too. | Fixed on this branch **before** any web evaluation, or the researcher's capability check could produce a false PASS. Since the eval_v2 ruling: every web kind, the 5 hard and the 4 easy (§4). |
 | F9 | The `h_walk` lesson measures 534 pieces against `lessons.LIMIT` 508 (test fails on the untouched snapshot as well). g81's read says "walk a site: lessons none made". | A **hypothesis** for why the site-walking skill doesn't reach the body. The count uses a fallback rule without the DNA tokenizer; re-measure on Kaggle with the real tokenizer. |
-| F10 | `g38code2` and g38's gate files (run 43950235200) are **not in the archive** (no entry in `records/archive-map.tsv.gz`). | Neon's follow-on "extract g38code2's traces" is not possible from the backup. Its lessons can be **re-made** (`training/kinds/h_walk.py` is deterministic) and its rows may survive inside `datasets/g80/rows.jsonl`; check in R1. |
+| F10 | `g38code2` and g38's gate files (run 43950235200) are **not in the archive** (no entry in `records/archive-map.tsv.gz`). | The researcher's follow-on "extract g38code2's traces" is not possible from the backup. Its lessons can be **re-made** (`training/kinds/h_walk.py` is deterministic) and its rows may survive inside `datasets/g80/rows.jsonl`; check in R1. |
 
 ## 3. The order of work
 
@@ -99,7 +99,7 @@ on Colab, and on Kaggle whether a T4 fits t80 at all. An out-of-memory error is 
 
 ### R4. Early web evaluation of g81 (Kaggle CPU, internet on; at most 4 h). One sitting serves both rulings.
 ```
-python3 scripts/capability_check.py sit --set walk     # Neon: 5 site-walking tasks; hive, trunk, each code cell
+python3 scripts/capability_check.py sit --set walk     # the researcher's ruling: 5 site-walking tasks; hive, trunk, each code cell
 python3 scripts/capability_check.py sit --set web      # the verifier seat's audit: 5 independent open-web answers (Wikidata)
 ```
 Both sets run under the **fixed** checker. Each records:
@@ -179,7 +179,7 @@ council prefers it, but then no single change could be credited or blamed.
   re-based on the strict re-sit (R6b), and the bridge in `manifests/g81.json` keeps both scores side by side. Hard web
   counts from g82 on compare with R6a's strict hard score, not with g81's recorded 23/32.
 
-## 5. The capability check (Neon)
+## 5. The capability check (the researcher)
 
 The g38 tasks themselves are gone (F10), so the check uses the active suite's equivalent: 5 `h_walk` tasks
 (books.toscrape.com, checked live) on fixed seeds `capcheck-h_walk-0..4`.
@@ -193,7 +193,7 @@ The g38 tasks themselves are gone (F10), so the check uses the active suite's eq
 Per-member verdicts inside the hive arm also catch "a member solved it and the hive didn't". Whether a single-member
 arm behaves exactly as described must be confirmed on the first sitting.
 
-## 6. The pre-flight gate (Neon); a launch is blocked unless all three pass
+## 6. The pre-flight gate (the researcher); a launch is blocked unless all three pass
 
 1. **Easy floor.** The re-sat easy slice must meet `easy_floor`. **30 of 32, accepted by the manager 2026-11-28**
    (g81's verified 32/32 less the paired gate's 2-point margin). Under eval_v2 it is final only after the strict
@@ -218,7 +218,7 @@ easy slice:
   "basis": "accepted by the manager 2026-11-28 (g81 32/32 less the paired gate's 2-point margin); under eval_v2 it is final only once scripts/rebaseline.py has run"
  },
  "assumptions": [
-  "g38->g39 gate breach (easy 25/32 vs 28/32) closed: reconciled retroactively, no rollback, no blocking authority over g82 (Neon ruling)"
+  "g38->g39 gate breach (easy 25/32 vs 28/32) closed: reconciled retroactively, no rollback, no blocking authority over g82 (the researcher's ruling)"
  ],
  "required_changes": [
   "HIVE_STORE=hf",

@@ -87,6 +87,14 @@ Think of HiveMIND like a living coral reef built on solid bedrock. Frozen ternar
 - **1-Bit LoRA (`BIN`/`RTN`), `BitDelta`/`DeltaZip`:** `-14.6` to `-58.5 pts` collapse or `30x–60x` larger dense deltas.
 - **CPU Activation Sparsity (`TEAL`, `CATS`, `PowerInfer`, `TurboSparse`) & Latent Reasoning (`Coconut`, `Quiet-STaR`, `Huginn`):** `-6` to `-12 pts` drop, incompatible with `PQ2_0_R8`, or require full pretraining.
 - **Mid-Only LoRA (`14–29`), `IRM`/`V-REx`, Passive Paraphrase SFT, Partial Pass-Rate Rewards, Online GRPO/DAPO, Pure SimPO, `GaLore`/`FLoRA`, Paid GPT-4/VLM Judges, and ALL Non-Backprop CPU Learners (`Oja`, `DFA`, `EqProp`, `Forward-Forward`, `LOZO`/`Infer-ZO`, `MeZO`):** Proven dead ends on 8B CPU code.
+- CPU speculative decoding (PR #122: slower, `23–37s` vs `13–18s`).
+- Sequential gate alone (PR #135: saved `0` jobs across `9` generations).
+- Naive unaligned TIES/DARE (PR #122: lost to plain sum `24/30`; align first via Grassmannian Flag Mean / Core-Space CART, not `KnOTS`).
+- Text-overlap engram routing (`team/engram.py`, PR #109, PR #111: zero gain / high misfire).
+- Small-sample unconstrained LoRA (PR #135: 4 updates dropped G55 held-out `3/30 -> 2/30`).
+- Straight-through ternary weight edits (`g9`: `13/64` vs `26/64` float LoRA).
+- Task-specific answer keys / duration hacks (PR #122, PR #123: `0/8` on blind English orders).
+- MeZO / Zeroth-Order SFT (fails 8B code) and PiSSA + LoRA-FA (drops GSM8K).
 
 ---
 
