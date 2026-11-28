@@ -82,13 +82,111 @@ def test_a_run_of_the_trainers_format_is_read_right(tmp_path):
 
 
 def test_a_session_is_counted_with_every_overhead():
-    e = P.extrapolate(download_s=600, ready_s=900, reload_ready_s=500, sec_a_step=40.0, save_s=300)
+    e = P.extrapolate(download_s=600, pre_s=900, reload_pre_s=500, s_a_pass=40.0, remeasure_s=200, post_s=100, seconds_a_row=45.0)
     usable = (12 - 0.5) * 3600
-    assert e["first_session"]["overhead_s"] == 1800 and e["first_session"]["steps"] == int((usable - 1800) / 40)
-    assert e["each_later_session"]["overhead_s"] == 1400 and e["each_later_session"]["steps"] == int((usable - 1400) / 40)
-    assert e["first_session"]["rows"] == e["first_session"]["steps"] * 4
-    assert e["actions_comparison"]["kaggle_vs_actions"] == [round(40 / 36, 2), round(40 / 72, 2)]
-    assert P.extrapolate(600, 900, None, None, 300) is None
+    assert e["first_session"]["overhead_s"] == 1800 and e["first_session"]["passes"] == int((usable - 1800) / 40)
+    assert e["each_later_session"]["overhead_s"] == 1400 and e["each_later_session"]["passes"] == int((usable - 1400) / 40)
+    assert e["first_session"]["rows"] == e["first_session"]["passes"]  # one row a pass
+    assert e["actions_comparison"]["kaggle_vs_actions"] == [5.0, 2.5]
+    assert P.extrapolate(600, 900, None, None, 200, 100) is None
+
+
+# The Kaggle R2 re-run of 2026-11-28 (train, save and reload all exit 0; "speed not measured" because it printed no step
+# records). Its reference numbers: whole main run 2,913.5 s; the training window 1,847 s (the trainer's counter 1,852);
+# 337 s of held-back re-measure inside the window; 9 passes; 36 rows; seconds_a_row 205.8; about 371 s after the window
+# (the GGUF write); about 694 s before it. The lines below are the trainer's own formats (training/grow.py train), at
+# stamps that give those numbers; the real train-main.log is not in this repo.
+SUBJECTS = [{"subject": "code", "rows": 20, "passes": 5, "loss_first": 1.2, "loss_last": 0.9},
+            {"subject": "read", "rows": 10, "passes": 2, "loss_first": 1.5, "loss_last": 1.4},
+            {"subject": "judged", "rows": 6, "passes": 2, "loss_first": 0.8, "loss_last": 0.8}]
+SUMMARY = {"member": "t80+g82code", "seconds_a_row": 205.8, "passes": 9, "seconds": 1852, "rows": 412, "used": 36, "steps": 2,
+           "memory_gb": 18.4, "subjects": SUBJECTS, "kept_back": {"h_web": {"rows": 4, "before": 1.1, "after": 1.0}}}
+
+
+def r2_run(summary=SUMMARY, drop=()):
+    lines = [
+        (3.2, "this machine: Intel(R) Xeon(R) CPU @ 2.20GHz, 4 threads"),
+        (120.4, "judged: 10 pairs of answers people voted on"),
+        (301.7, "read: 40 of 120 raw pieces, 40 kept from the middle band"),
+        (309.0, "LoRA rank 16 on layers 22-35 of prism-ml/Ternary-Bonsai-8B-unpacked"),
+        (310.1, "this CPU has no quick 16-bit arithmetic (no AVX512-BF16, no AMX): the cell is trained in 32-bit numbers"),
+        (312.0, "36 rows in 3 subjects; each pass picks a subject by its loss"),
+        (689.5, "lessons kept back: 8, of 4 kinds, never trained on; 12 of their rows measured in 337 s"),
+        (694.0, "memory guard: 21.0 GB available, a row skipped when it would leave less than 1.0 GB (a piece taken as 0.50 MB to start, then as measured)"),
+        (2190.0, "memory: most 18.4 GB, least available 9.1 GB, most swap 0.0 GB, a piece 0.52 MB (the formula's 0.50)"),
+        (2204.0, "subject rows passes  first   last"),
+        (2204.0, "code      20      5  1.200  0.900"),
+        (2204.0, "read      10      2  1.500  1.400"),
+        (2204.0, "judged     6      2  0.800  0.800"),
+        (2541.0, "lessons kept back (never trained on), by kind rows before  after"),
+        (2541.0, "h_web      4  1.100  1.000"),
+        (2541.0, "frozen layers skipped on 5 of 9 passes (their output kept from the first pass of each row, 2.10 GB on disk)"),
+        (2912.0, json.dumps(summary) if isinstance(summary, dict) else summary),
+    ]
+    return {"exit": 0, "seconds": 2913.5, "lines": [x for x in lines if not any(d in x[1] for d in drop)], "memory": []}
+
+
+def test_the_r2_rerun_is_measured_from_its_summary_and_phases():
+    ph = P.phases(r2_run())
+    assert ph["blockers"] == []
+    w, t, pre = ph["window"], ph["throughput"], ph["pre"]
+    assert w["seconds"] == 1847.0 and w["trainer_counter_s"] == 1852 and w["held_back_remeasure_s"] == 337.0
+    assert w["passes_s"] == 1510.0 and w["rest_s"] == 0.0
+    assert t["passes"] == 9 and t["rows"] == 36 and t["trainer_seconds_a_row"] == 205.8
+    assert t["s_a_pass_window"] == round(1847 / 9, 1) == 205.2 and t["s_a_pass_pure"] == round(1510 / 9, 1)
+    assert pre["seconds"] == 694.0 and pre["first_held_back_measure_s"] == 337 and pre["load_read_judged_s"] == 357.0
+    assert ph["post"]["seconds"] == 371.0 and ph["exit_s"] == 1.5 and ph["total_s"] == 2913.5
+    assert round(pre["seconds"] + w["seconds"] + ph["post"]["seconds"] + ph["exit_s"], 1) == 2913.5  # every second placed
+    assert [x["rows"] for x in t["by_subject"]] == [20, 10, 6]
+    v, e = P.verdict({"setup": {"download_s": 108.0}, "checkpoint": {"reload_ready_s": 600.0}}, ph)
+    assert v.startswith(f"{t['s_a_pass_pure']} s a pass of pure training") and "205.2 s a pass across the training window" in v
+    assert e["first_session"]["overhead_s"] == round(108 + 694 + 337 + 371)
+    assert e["actions_comparison"]["kaggle_vs_actions"] == [round(205.8 / 9, 1), round(205.8 / 18, 1)]
+
+
+@pytest.mark.parametrize("case,why", [
+    ({"drop": ("{",)}, "no end-of-run summary"),
+    ({"summary": "{not json"}, "no end-of-run summary"),
+    ({"summary": {k: v for k, v in SUMMARY.items() if k != "seconds_a_row"}}, "no end-of-run summary"),
+    ({"summary": {**SUMMARY, "passes": "nine"}}, "not numbers"),
+    ({"summary": {**SUMMARY, "passes": 0}}, "nothing to divide"),
+    ({"drop": ("memory guard:",)}, "no 'memory guard:' line"),
+    ({"drop": ("subject rows passes",)}, "no subject table"),
+])
+def test_a_missing_or_broken_piece_keeps_speed_not_measured(case, why):
+    ph = P.phases(r2_run(**case))
+    assert any(why in b for b in ph["blockers"]), ph["blockers"]
+    assert "throughput" not in ph
+    v, e = P.verdict({}, ph)
+    assert v.startswith("speed not measured") and why in v and e is None
+
+
+def test_without_a_held_back_table_the_remeasure_is_zero():
+    ph = P.phases(r2_run(drop=("by kind", "h_web ")))
+    assert ph["blockers"] == [] and ph["window"]["held_back_remeasure_s"] == 0.0
+
+
+def test_the_phase_markers_are_the_trainers_own():
+    src = (ROOT / "training" / "grow.py").read_text()
+    for frag in ('log(f"lessons kept back: {len(back)}, of {len(set(back.values()))} kinds, never trained on; {len(kept_items)} of their rows measured "',
+                 'f"in {spare:.0f} s', 'log(f"judged: {judged_used} pairs of answers people voted on"', 'kept from the middle band"',
+                 "{'subject':<{width}} rows passes  first   last\"",
+                 "{'lessons kept back (never trained on), by kind':<{width}} rows before  after\"",
+                 '"seconds_a_row": round((time.time() - t0) / max(1, i), 1)', '"passes": i,', '"seconds": round(time.time() - t0)',
+                 'print(json.dumps(train('):
+        assert frag in src, frag
+    assert P.TABLE.match(f"{'subject':<12} rows passes  first   last")
+    assert P.KEPT_TABLE.match(f"{'lessons kept back (never trained on), by kind':<50} rows before  after")
+
+
+def test_the_report_states_window_and_overhead_apart():
+    ph = P.phases(r2_run())
+    res = {"phases": {k: v for k, v in ph.items() if k != "blockers"}, "checkpoint": {}, "blockers": []}
+    res["verdict"], res["extrapolation"] = P.verdict(res, ph)
+    rep = P.report(res)
+    assert "Speed (training window):** 9 passes over 36 rows in a window of 1847.0 s" in rep
+    assert "Phase overhead (outside the window):** before it 694.0 s" in rep and "after it 371.0 s" in rep
+    assert "speed not measured" not in rep
 
 
 def test_the_inputs_are_fetched_at_the_pinned_revision_and_checked(tmp_path, monkeypatch):

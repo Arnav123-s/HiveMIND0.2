@@ -94,7 +94,7 @@ token) in Colab's Secrets, and the manager's start signal.
 - **Its inputs:** parent, trunk and rows from the store at the verified revision `71f3b5ba…`, each SHA-256-checked.
 
 It measures:
-1. seconds a step and steps an hour, with warm-up apart;
+1. training-window throughput from the trainer's end-of-run summary and the phase timestamps (passes, rows, s a pass across the window and across pure pass time), apart from the phase overhead;
 2. peak RAM;
 3. checkpoint save time, size and reload time;
 4. useful steps in one 12-hour session, with every overhead included;
