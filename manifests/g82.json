@@ -8,7 +8,7 @@
   "basis": "accepted by the manager 2026-11-28 (g81 32/32 less the paired gate's 2-point margin); under eval_v2 it is final only once scripts/rebaseline.py has run"
  },
  "assumptions": [
-  "g38->g39 gate breach (easy 25/32 vs 28/32) closed: reconciled retroactively, no rollback, no blocking authority over g82 (Neon ruling)"
+  "g38->g39 gate breach (easy 25/32 vs 28/32) closed: reconciled retroactively, no rollback, no blocking authority over g82 (the researcher's ruling)"
  ],
  "required_changes": [
   "HIVE_STORE=hf",
