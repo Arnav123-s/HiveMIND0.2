@@ -396,6 +396,9 @@ def phases(r):
     subjects = summ.get("subjects") or []
     rows = sum(int(x.get("rows", 0)) for x in subjects) if subjects else summ.get("used")
     total = r.get("seconds")
+    if not isinstance(total, (int, float)) or total <= 0:
+        blockers.append(f"the run's own length is unknown ({total!r}): no whole-run throughput")
+        return out
     out.update({
         "pre": {"seconds": ready, "first_held_back_measure_s": first_s,
                 "load_read_judged_s": round(ready - first_s, 1) if first_s is not None else None,
@@ -405,6 +408,8 @@ def phases(r):
         "post": {"seconds": round(lines[k_sum][0] - end, 1), "what": "the GGUF written after the trainer's counter stops"},
         "exit_s": round(total - lines[k_sum][0], 1) if total is not None else None,
         "total_s": total,
+        "whole_run": {"seconds": total, "passes": passes, "rows": rows, "s_a_pass": round(total / passes, 1),
+                      "passes_an_hour": round(3600 * passes / total, 2)},
         "throughput": {"passes": passes, "rows": rows, "rows_given": summ.get("rows"), "steps": summ.get("steps"),
                        "s_a_pass_window": round(window / passes, 1), "s_a_pass_pure": round(pass_s / passes, 1),
                        "passes_an_hour_pure": round(3600 * passes / pass_s, 2), "trainer_seconds_a_row": sar,
@@ -438,6 +443,19 @@ def extrapolate(download_s, pre_s, reload_pre_s, s_a_pass, remeasure_s, post_s, 
     return e
 
 
+def minutes_for(ph, passes=30, margin=0.10):
+    """The trainer's --minutes that gives PASSES passes on this machine, from a measured run: the trainer stops passing
+    once (now - its start) > minutes*60 - the first held-back measure's time, so it needs the time before the window,
+    PASSES pure passes and the re-measure it keeps back for, plus MARGIN. The probe's stamps start before the
+    trainer's own clock, so this errs long."""
+    t, pre, w = ph.get("throughput"), ph.get("pre"), ph.get("window")
+    if not (t and pre and w):
+        return None
+    keep = pre.get("first_held_back_measure_s") or w["held_back_remeasure_s"]
+    need = pre["seconds"] + passes * t["s_a_pass_pure"] + keep
+    return {"passes": passes, "minutes": int(-(-need * (1 + margin) // 60)), "seconds_needed": round(need), "margin": margin}
+
+
 def verdict(res, ph):
     """(verdict, extrapolation). 'speed not measured' unless the summary AND the phase timestamps were read."""
     if ph.get("blockers") or not ph.get("throughput"):
@@ -445,7 +463,9 @@ def verdict(res, ph):
     t, w = ph["throughput"], ph["window"]
     e = extrapolate((res.get("setup") or {}).get("download_s", 0), ph["pre"]["seconds"], (res.get("checkpoint") or {}).get("reload_ready_s"),
                     t["s_a_pass_pure"], w["held_back_remeasure_s"], ph["post"]["seconds"], t["trainer_seconds_a_row"])
-    return (f"{t['s_a_pass_pure']} s a pass of pure training ({t['passes_an_hour_pure']} passes an hour), {t['s_a_pass_window']} s a pass "
+    wr = ph["whole_run"]
+    return (f"whole run {wr['s_a_pass']} s a pass ({wr['passes']} passes, {wr['rows']} rows in {wr['seconds']} s); training window "
+            f"{t['s_a_pass_pure']} s a pass of pure training ({t['passes_an_hour_pure']} passes an hour), {t['s_a_pass_window']} s a pass "
             f"across the training window; about {e['first_session']['passes']} passes in a first 12-hour session"), e
 
 
@@ -473,6 +493,13 @@ def report(res):
                  f"({w['passes_s']} s; {t['passes_an_hour_pure']} passes an hour). Inside the window: held-back re-measure "
                  f"{w['held_back_remeasure_s']} s, tables and edit save {w['rest_s']} s. By subject: "
                  + (", ".join(f"{x['subject']} {x['rows']} rows / {x['passes']} passes" for x in t["by_subject"]) or "not given") + ".")
+        wr = ph["whole_run"]
+        L.append(f"   **Whole run:** {wr['passes']} passes over {wr['rows']} rows in {wr['seconds']} s: **{wr['s_a_pass']} s a pass** "
+                 f"({wr['passes_an_hour']} passes an hour), every phase included.")
+        mf = minutes_for(ph)
+        if mf:
+            L.append(f"   **Sizing:** for {mf['passes']} passes on this machine, `--measure-minutes {mf['minutes']}` "
+                     f"({mf['seconds_needed']} s needed, +{mf['margin']:.0%}).")
         L.append(f"   **Phase overhead (outside the window):** before it {pre['seconds']} s (load, raw reading and judged pairs "
                  f"{pre['load_read_judged_s']} s; first held-back measure {pre['first_held_back_measure_s']} s); after it {post['seconds']} s "
                  f"({post['what']}); exit {ph.get('exit_s')} s; whole run {ph.get('total_s')} s.")

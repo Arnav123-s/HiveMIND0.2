@@ -103,7 +103,7 @@ SUMMARY = {"member": "t80+g82code", "seconds_a_row": 205.8, "passes": 9, "second
            "memory_gb": 18.4, "subjects": SUBJECTS, "kept_back": {"h_web": {"rows": 4, "before": 1.1, "after": 1.0}}}
 
 
-def r2_run(summary=SUMMARY, drop=()):
+def r2_run(summary=SUMMARY, drop=(), total=2913.5):
     lines = [
         (3.2, "this machine: Intel(R) Xeon(R) CPU @ 2.20GHz, 4 threads"),
         (120.4, "judged: 10 pairs of answers people voted on"),
@@ -123,7 +123,7 @@ def r2_run(summary=SUMMARY, drop=()):
         (2541.0, "frozen layers skipped on 5 of 9 passes (their output kept from the first pass of each row, 2.10 GB on disk)"),
         (2912.0, json.dumps(summary) if isinstance(summary, dict) else summary),
     ]
-    return {"exit": 0, "seconds": 2913.5, "lines": [x for x in lines if not any(d in x[1] for d in drop)], "memory": []}
+    return {"exit": 0, "seconds": total, "lines": [x for x in lines if not any(d in x[1] for d in drop)], "memory": []}
 
 
 def test_the_r2_rerun_is_measured_from_its_summary_and_phases():
@@ -138,8 +138,13 @@ def test_the_r2_rerun_is_measured_from_its_summary_and_phases():
     assert ph["post"]["seconds"] == 371.0 and ph["exit_s"] == 1.5 and ph["total_s"] == 2913.5
     assert round(pre["seconds"] + w["seconds"] + ph["post"]["seconds"] + ph["exit_s"], 1) == 2913.5  # every second placed
     assert [x["rows"] for x in t["by_subject"]] == [20, 10, 6]
+    assert ph["whole_run"] == {"seconds": 2913.5, "passes": 9, "rows": 36, "s_a_pass": round(2913.5 / 9, 1),
+                               "passes_an_hour": round(3600 * 9 / 2913.5, 2)}
+    mf = P.minutes_for(ph, 30)
+    assert mf["seconds_needed"] == round(694 + 30 * t["s_a_pass_pure"] + 337) and mf["minutes"] == -(-mf["seconds_needed"] * 1.1 // 60)
     v, e = P.verdict({"setup": {"download_s": 108.0}, "checkpoint": {"reload_ready_s": 600.0}}, ph)
-    assert v.startswith(f"{t['s_a_pass_pure']} s a pass of pure training") and "205.2 s a pass across the training window" in v
+    assert v.startswith(f"whole run {round(2913.5 / 9, 1)} s a pass (9 passes, 36 rows in 2913.5 s); training window "
+                        f"{t['s_a_pass_pure']} s a pass of pure training") and "205.2 s a pass across the training window" in v
     assert e["first_session"]["overhead_s"] == round(108 + 694 + 337 + 371)
     assert e["actions_comparison"]["kaggle_vs_actions"] == [round(205.8 / 9, 1), round(205.8 / 18, 1)]
 
@@ -152,6 +157,7 @@ def test_the_r2_rerun_is_measured_from_its_summary_and_phases():
     ({"summary": {**SUMMARY, "passes": 0}}, "nothing to divide"),
     ({"drop": ("memory guard:",)}, "no 'memory guard:' line"),
     ({"drop": ("subject rows passes",)}, "no subject table"),
+    ({"total": None}, "the run's own length is unknown"),
 ])
 def test_a_missing_or_broken_piece_keeps_speed_not_measured(case, why):
     ph = P.phases(r2_run(**case))
@@ -186,6 +192,7 @@ def test_the_report_states_window_and_overhead_apart():
     rep = P.report(res)
     assert "Speed (training window):** 9 passes over 36 rows in a window of 1847.0 s" in rep
     assert "Phase overhead (outside the window):** before it 694.0 s" in rep and "after it 371.0 s" in rep
+    assert "Whole run:** 9 passes over 36 rows in 2913.5 s" in rep and "--measure-minutes" in rep
     assert "speed not measured" not in rep
 
 
