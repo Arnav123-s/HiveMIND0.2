@@ -85,13 +85,26 @@ token) in Colab's Secrets, and the manager's start signal.
    folder `R1-results-<time>` inside the Drive recovery folder. Those come back into the repo: the quarantine keys
    are committed, and the manifests are updated with the gate result.
 
-### R2. Stage probe on Kaggle (CPU session; at most 3 h)
-`HIVE_STORE=hf DNA=t80 python3 scripts/stage_probe.py --rows rows.jsonl` covers env, store, install, practice,
-gate, train_cpu and upload. It writes `runs/probe/probe-<host>.json` and puts it in the store.
-- It measures seconds per practice task, seconds per gate task, CPU seconds per training row, peak memory, setup
-  time and store speed.
-- It prints an estimate for a g81-shaped generation on this machine.
-- Also upload the built runtime (`~/.cache/hive/ternary/ik_llama.cpp/build/bin`) to the store (F7).
+### R2. Training-speed probe on Kaggle (CPU session; about 1.5–2 h)
+**One run:** open `kaggle/r2_probe.ipynb` in the owner's Kaggle account (Accelerator: None, Internet: On, secret
+`HF_TOKEN`) and Run All. It runs `scripts/r2_probe.py`, which trains **one real g82 child** for a bounded time.
+- **The child:** `g82code`, with parent `g80code`, trunk `g81trunk`, organ code.
+- **The command:** the archived workflow's own t80 command, `--pairs --layers last14 --no-checkpoint --int8-base
+  --read 40 --judged 10`.
+- **Its inputs:** parent, trunk and rows from the store at the verified revision `71f3b5ba…`, each SHA-256-checked.
+
+It measures:
+1. seconds a step and steps an hour, with warm-up apart;
+2. peak RAM;
+3. checkpoint save time, size and reload time;
+4. useful steps in one 12-hour session, with every overhead included;
+5. CPU surprises.
+
+Results go to `/kaggle/working/r2/` as `report.md`, `results.json` and logs.
+**Known from the code before it runs:** the trainer saves only at the end of a run and keeps no optimizer state, so a
+child split across sessions is a restart from its saved edit (`--parent`, which pulls toward the trunk again), not a
+resume. The probe measures what that restart costs. (`scripts/stage_probe.py`, the earlier all-stages probe, stays
+for the inference stages.)
 
 ### R3. GPU probe (Colab L4 or A100, at most 1 h; and one Kaggle GPU session, at most 30 min)
 `python3 scripts/stage_probe.py --stages env,store,train_gpu --rows rows.jsonl`. **Outcome:** GPU seconds per row
