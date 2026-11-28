@@ -18,7 +18,7 @@ GitHub Actions stays off: every step below runs in a notebook or on the owner's 
   - Hugging Face Free (`asrinna118`) is the weight store.
   - HF Jobs is not available.
 - **Council inputs folded in:**
-  - **Neon:** a site-walking capability check before g82 (§5, R4), and a pre-flight gate on every launch
+  - **The researcher:** a site-walking capability check before g82 (§5, R4), and a pre-flight gate on every launch
     (§6).
   - **The verifier seat's audit:** the open-web false positive. 14 rows are quarantined (R1 found 8 for the g34 incident and a second incident of 6), the checker is fixed, g81 gets a
     behavioural web test, and the incidence is measured (§4, R1 and R4).
@@ -121,7 +121,7 @@ The report carries:
 - the F5 outcome: R1's validation on `g81code` and the two rebuilt cells, or the fallback if validation failed (§9).
 
 ### R6. Strict re-baseline, pre-flight, and launch g82 (after Muse's go-ahead)
-- **R6a, the strict re-sit (eval_v2, Neon's ruling).** Re-sit the exact g81 body on **its own gate seeds**,
+- **R6a, the strict re-sit (eval_v2, the researcher's ruling).** Re-sit the exact g81 body on **its own gate seeds**,
   `python training/exam.py sit --level mixed --tasks 8 --seed 2000081N --empty-memory` for N = 1..8. That is the
   full 32-task easy slice, plus 32 hard tasks, with the gate's inference settings (`AGENT_TEAM_SOLO=2`,
   `AGENT_TEAM_SOLO_ALONE=1`, `HIVE_TASK_SECONDS=900`). No preserved g81 answers exist to re-score: the archive holds
@@ -159,7 +159,7 @@ council prefers it, but then no single change could be credited or blamed.
 - **Fix** (`training/kinds/_common.py`: `_dumped`, `_states`): an answer must look like an answer, with no
   page/HTML/Wikidata JSON markers and no more than N numbers, where N is set per kind with room for honest dates and
   versions. It must also state each expected value.
-  - **Applied to every web kind (eval_v2, Neon's ruling 2026-11-28):** the hard `h_web`, `h_walk`, `h_age`,
+  - **Applied to every web kind (eval_v2, the researcher's ruling 2026-11-28):** the hard `h_web`, `h_walk`, `h_age`,
     `h_since`, `h_two`, and the easy `m_born`, `m_licence`, `m_pypi`, `m_csv`. The ruling named `m_born` and
     `m_licence`; `m_pypi` (the PyPI JSON lists every version) and `m_csv` (the page's HTML saved as `.csv` holds
     every price) were open to the same dump, so they follow the same standard.

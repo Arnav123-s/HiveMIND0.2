@@ -352,7 +352,7 @@ def test_a_cell_survives_the_round_trip_through_its_f16_gguf(tmp_path):
     assert set(merge.load(tmp_path / "rebuilt.safetensors")) == set(merge.load(tmp_path / "real.safetensors"))  # the trunk reads it
 
 
-# --- eval_v2: one answer standard for every web kind, easy too (Neon's ruling on m_born / m_licence) --------------
+# --- eval_v2: one answer standard for every web kind, easy too (the researcher's ruling on m_born / m_licence) --------------
 
 def test_the_easy_web_kinds_refuse_a_dump_and_take_an_answer(monkeypatch, tmp_path):
     import random
@@ -393,7 +393,7 @@ def test_the_easy_web_kinds_refuse_a_dump_and_take_an_answer(monkeypatch, tmp_pa
     assert not check(bad, "")[0]
 
 
-# --- eval_v2 re-baseline (Neon's ruling): both verdicts from one sitting, the floor by delta -----------------------
+# --- eval_v2 re-baseline (the researcher's ruling): both verdicts from one sitting, the floor by delta -----------------------
 
 def test_a_web_check_records_both_verdicts_on_the_same_answer(monkeypatch):
     check = _web_check(monkeypatch)

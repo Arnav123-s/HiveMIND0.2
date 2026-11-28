@@ -28,7 +28,7 @@
   "per_kind": null,
   "eval_v2_floor": null,
   "decision": "pending: strict re-sit of g81 on its gate seeds (RESUME-G81 R6a), then scripts/rebaseline.py",
-  "rule": "Neon's ruling 2026-11-28: delta = 32 - easy_v2_strict; 0 -> floor 30/32; 1-2 -> 30 - delta with recovery targets; 3+ -> STOP, back to the manager"
+  "rule": "the researcher's ruling 2026-11-28: delta = 32 - easy_v2_strict; 0 -> floor 30/32; 1-2 -> 30 - delta with recovery targets; 3+ -> STOP, back to the manager"
  },
  "r1": {
   "run": "2026-11-28, Colab, R1-results-20261128-031438 in the Drive recovery folder; evidence copied to docs/r1/",
