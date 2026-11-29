@@ -92,8 +92,11 @@ def verify_playwright():
     try:
         r = subprocess.run(
             [sys.executable, "-c",
-             "from playwright.sync_api import sync_playwright; p=sync_playwright().__enter__();"
-             " b=p.chromium.launch(); b.close(); p.__exit__(None,None,None); print('ok')"],
+             "from playwright.sync_api import sync_playwright\n"
+             "with sync_playwright() as p:\n"
+             "    b = p.chromium.launch()\n"
+             "    b.close()\n"
+             "print('ok')"],
             capture_output=True, text=True, timeout=30,
         )
         if r.returncode == 0 and "ok" in r.stdout:

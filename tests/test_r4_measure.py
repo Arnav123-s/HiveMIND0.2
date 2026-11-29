@@ -216,3 +216,90 @@ def test_the_notebook_installs_playwright_and_verifies_before_running():
     assert "playwright" not in grep_line, f"playwright still excluded from install: {grep_line!r}"
     # playwright install chromium must appear in the same cell
     assert "playwright" in install_cell and "install" in install_cell and "chromium" in install_cell
+
+
+def test_verify_playwright_uses_context_manager_not_dunder_exit(monkeypatch):
+    """Regression: the old code called p.__exit__(None,None,None) on the Playwright object returned
+    by sync_playwright().__enter__(), which raises AttributeError because that object has no __exit__.
+    The fix uses `with sync_playwright() as p:` so __exit__ is called on the context-manager wrapper.
+
+    Two checks:
+    1. STRUCTURAL: the snippet passed to subprocess must use `with sync_playwright()` and must NOT
+       call __exit__ directly — this directly detects the bug pattern.
+       OLD snippet: "p=sync_playwright().__enter__(); ...; p.__exit__(None,None,None)"
+         → "with sync_playwright()" absent → assertion fails ✗  (test fails on old code)
+       NEW snippet: "with sync_playwright() as p:\n    b = p.chromium.launch()..."
+         → "with sync_playwright()" present, ".__exit__" absent → both pass ✓
+
+    2. BEHAVIOURAL: exec the full snippet with sys.modules patched so the playwright import resolves
+       to a fake whose Playwright object has NO __exit__ attribute (matches real API shape).
+       OLD snippet body calls p.__exit__(...) → AttributeError → AssertionError ✗
+       NEW snippet body uses `with`, __exit__ called only on the context-manager wrapper → no error ✓
+    """
+    import sys as _sys
+    import types as _types
+
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        snippet = args[2] if len(args) > 2 else ""
+        captured["snippet"] = snippet
+
+        class _FakeResult:
+            returncode = 0
+            stdout = "ok\n"
+            stderr = ""
+
+        return _FakeResult()
+
+    monkeypatch.setattr(M.subprocess, "run", fake_run)
+    M.verify_playwright()
+    snippet = captured.get("snippet", "")
+
+    # 1. structural check
+    assert "with sync_playwright()" in snippet, (
+        f"snippet does not use context manager — old __enter__/__exit__ pattern still present: {snippet!r}"
+    )
+    assert ".__exit__" not in snippet, (
+        f"snippet calls __exit__ directly on Playwright object — this is the bug: {snippet!r}"
+    )
+
+    # 2. behavioural check: inject a fake playwright module so the import in the snippet resolves,
+    #    then exec the snippet; a fake Playwright object with NO __exit__ is returned by __enter__.
+    class _FakeBrowser:
+        def close(self): pass
+
+    class _FakePlaywright:
+        """Real Playwright object: has chromium, has NO __exit__."""
+        @property
+        def chromium(self):
+            class _Ch:
+                def launch(self_inner): return _FakeBrowser()
+            return _Ch()
+
+    class _FakeCtxManager:
+        """sync_playwright() returns this; __enter__ returns _FakePlaywright (no __exit__ on it)."""
+        def __enter__(self): return _FakePlaywright()
+        def __exit__(self, *a): pass
+
+    fake_pw_module = _types.ModuleType("playwright.sync_api")
+    fake_pw_module.sync_playwright = _FakeCtxManager
+
+    saved = {}
+    for key in ("playwright", "playwright.sync_api"):
+        saved[key] = _sys.modules.get(key)
+        _sys.modules[key] = fake_pw_module
+
+    try:
+        exec(compile(snippet, "<verify_snippet>", "exec"), {"print": print})  # noqa: S102
+    except AttributeError as exc:
+        raise AssertionError(
+            f"snippet raised AttributeError with real API shape (no __exit__ on Playwright object): {exc}\n"
+            f"snippet was:\n{snippet}"
+        ) from exc
+    finally:
+        for key, val in saved.items():
+            if val is None:
+                _sys.modules.pop(key, None)
+            else:
+                _sys.modules[key] = val
