@@ -16,6 +16,7 @@ it (gpu = torch.cuda.is_available() and not int8_base), as the repo's own Colab 
 The verdict is "trained" only if the trainer itself says it trained on the GPU and stepped; it fails closed.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -139,10 +140,21 @@ def verify_edit(saved, parent):
 def report(res):
     g = (res.get("gpus") or [{}])[0]
     s = res.get("steady") or {}
+    ph = res.get("phases") or {}
+    tt = res.get("train_threads")
     L = ["# R3: one real g82 child on this GPU", "", f"GPU: {g.get('name', 'none')}, {g.get('vram_gb', '?')} GB VRAM (driver {g.get('driver', '?')}).",
-         f"Trainer imports: {'ok' if (res.get('imports') or {}).get('ok') else 'FAILED'} (torch {(res.get('imports') or {}).get('torch', '?')}).", "",
+         f"Trainer imports: {'ok' if (res.get('imports') or {}).get('ok') else 'FAILED'} (torch {(res.get('imports') or {}).get('torch', '?')}).",
+         f"Machine: {(res.get('machine') or {}).get('cpu', '?')}."
+         + (f" Training threads: {tt} (pinned to physical core count, OMP_NUM_THREADS={tt})." if tt else ""), "",
          f"**Fit verdict: {res.get('verdict', 'not reached')}**: {res.get('verdict_why', '')}", ""]
-    if s.get("seconds_a_step"):
+    if ph.get("throughput"):
+        t, w = ph["throughput"], ph["window"]
+        L.append(f"- **Speed (phase-based):** {t['passes']} passes over {t['rows']} rows in a window of {w['seconds']} s "
+                 f"(trainer counter {w['trainer_counter_s']} s). **{t['s_a_pass_pure']} s a pass of pure training** "
+                 f"({t['passes_an_hour_pure']} passes an hour); {t['s_a_pass_window']} s a pass across the window.")
+        wr = ph["whole_run"]
+        L.append(f"  Whole run: {wr['passes']} passes in {wr['seconds']} s: {wr['s_a_pass']} s a pass ({wr['passes_an_hour']} passes an hour).")
+    elif s.get("seconds_a_step"):
         L.append(f"- **Speed:** {s['seconds_a_step']} s a step ({s['seconds_a_row']} s a row): **{s['steps_an_hour']} steps an hour, "
                  f"{round(s['steps_an_hour'] * 4)} rows an hour**, after a warm-up of {s['warmup_steps']} steps ({s['warmup_seconds']} s). "
                  f"By thirds: {s['by_third_seconds_a_step']} s a step.")
@@ -171,7 +183,7 @@ def main(argv):
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     res = {"store": P.STORE, "store_revision": P.STORE_REVISION, "child": P.CHILD, "measure_minutes": measure, "blockers": [],
-           "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+           "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "train_threads": None}
 
     def save():
         (out / "results.json").write_text(json.dumps(res, indent=1, default=str))
@@ -185,6 +197,7 @@ def main(argv):
         return 1
 
     res["machine"] = P.machine(work)
+    res["train_threads"] = int(res["machine"].get("physical_cores") or os.cpu_count() or 2)
     res["imports"] = P.import_check()  # first, before anything is downloaded (R2 run 1)
     if not res["imports"]["ok"]:
         return stop("environment: the trainer's import chain fails (nothing was downloaded): " + res["imports"].get("error", "?").splitlines()[-1])
@@ -215,7 +228,7 @@ def main(argv):
     save()
     vram = VramSampler().start()
     main_run = P.run(command(files["rows"], files["parent"], files["trunk"], int(measure)), out / "train-main.log",
-                     timeout_s=(measure + 45) * 60, env={"HIVE_GPU": "1"})
+                     timeout_s=(measure + 45) * 60, env={"HIVE_GPU": "1", "OMP_NUM_THREADS": str(res["train_threads"])})
     res["peak_vram_gb"] = vram.stop()
     (out / "vram.csv").write_text("seconds,gpu_used_gb\n" + "".join(f"{t},{g}\n" for t, g in vram.samples))
     (out / "memory.csv").write_text("seconds,tree_rss_gb,available_gb,swap_used_gb\n" + "".join(",".join(map(str, x)) + "\n" for x in main_run["memory"]))
@@ -227,6 +240,9 @@ def main(argv):
     res["surprises"] = pm["surprises"]
     res["verdict"], res["verdict_why"] = verdict(main_run["exit"], pm)
     res["steady"] = P.steady(pm["steps"]) if res["verdict"] == "trained" else None
+    ph = P.phases(main_run)
+    res["phases"] = {k: v for k, v in ph.items() if k != "blockers"}
+    res["blockers"] += [f"speed: {b}" for b in ph["blockers"]]
     if res["verdict"] != "trained":
         res["blockers"].append(f"fit verdict {res['verdict']}: {res['verdict_why']}")
         save()
@@ -240,7 +256,8 @@ def main(argv):
     shutil.copyfile(adapter, keep)
     check = verify_edit(keep, files["parent"])
     rr = P.run(command(files["rows"], keep, files["trunk"], int(reload_min), name=RELOAD_NAME, parent_cell=P.CHILD["name"], read=0, judged=0, limit=40),
-               out / "train-reload.log", timeout_s=(reload_min + 30) * 60, env={"HIVE_GPU": "1"})
+               out / "train-reload.log", timeout_s=(reload_min + 30) * 60,
+               env={"HIVE_GPU": "1", "OMP_NUM_THREADS": str(res["train_threads"])})
     pr = parse_gpu(rr)
     ok = check["ok"] and pr["gpu_ready_at_s"] is not None and rr["exit"] == 0 and not pr["oom"]
     res["reload"] = {"ok": ok, "edit_check": check, "ready_s": pr["gpu_ready_at_s"], "exit": rr["exit"],

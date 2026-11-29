@@ -135,3 +135,55 @@ def test_the_notebook_keeps_colabs_torch_checks_imports_first_and_holds_no_token
     assert 'userdata.get("HF_TOKEN")' in code and not re.search(r"hf_[A-Za-z0-9]{20,}", code)
     for c in cells:
         compile(c, "cell", "exec")
+
+
+# --- phase-based speed (Part 3) and thread pin (Part 2) tests --------------------------------------------------
+
+FAKE_PHASE_GPU = textwrap.dedent('''
+    import sys, time, json
+    print("this cell leans to code: 300 of its rows are that organ's", flush=True)
+    print("this machine: NVIDIA L4 (22 GB), trained on the GPU", flush=True)
+    print("memory guard: 20.0 GB available, a row skipped when it would leave less than 1.0 GB (a piece taken as 0.50 MB to start, then as measured)", flush=True)
+    for step in range(5, 55, 5):
+        t = step * 20
+        print(f"step {step} ({step}% done, 5 subjects left) loss 0.0100 {t}s, most memory 6.1 GB, on the GPU 16.0 GB", flush=True)
+    print("subject                      rows passes  first   last", flush=True)
+    print("code       20     10  1.200  0.900", flush=True)
+    print("lessons kept back (never trained on), by kind   rows before  after", flush=True)
+    print("h_web      4  1.100  1.000", flush=True)
+    print("frozen layers skipped on 0 of 10 passes (their output kept)", flush=True)
+    summary = {"member": "t80+g82code", "seconds_a_row": 20.0, "passes": 10, "seconds": 180, "rows": 20, "used": 20,
+               "steps": 10, "memory_gb": 6.5, "subjects": [], "kept_back": {}}
+    print(json.dumps(summary, indent=1), flush=True)
+''')
+
+
+def test_the_r3_phase_based_speed_is_reported_when_phases_parse(tmp_path):
+    """When P.phases() succeeds, report() must show the phase-based throughput, not just step records."""
+    pytest.importorskip("psutil")
+    fake = tmp_path / "t.py"
+    fake.write_text(FAKE_PHASE_GPU)
+    r = P.run([sys.executable, str(fake)], tmp_path / "log", timeout_s=60, sample_s=0.05)
+    ph = P.phases(r)
+    assert ph["blockers"] == [], f"phases() blockers: {ph['blockers']}"
+    assert ph["throughput"]["passes"] == 10
+    res = {"gpus": [{"name": "NVIDIA L4", "vram_gb": 22.5, "driver": "550"}], "machine": {}, "imports": {"ok": True, "torch": "2.0"},
+           "verdict": "trained", "verdict_why": "10 step records on the GPU, exit 0", "train_threads": 2,
+           "phases": {k: v for k, v in ph.items() if k != "blockers"},
+           "steady": P.steady(P.parse(r)["steps"]), "peak_vram_gb": 16.0, "trainer_gpu_peak_gb": 16.0, "peak_ram_gb": 8.0,
+           "blockers": [], "reload": {"ok": True, "why": "ok", "ready_s": 10.0}}
+    rep = G.report(res)
+    assert "Speed (phase-based):" in rep and "10 passes" in rep
+    assert "Training threads: 2" in rep and "OMP_NUM_THREADS=2" in rep
+
+
+def test_the_r3_train_thread_count_is_in_results(tmp_path, monkeypatch):
+    """main() stores train_threads in results.json (Part 2: thread pin)."""
+    monkeypatch.setattr(P, "import_check", lambda: {"ok": True, "torch": "2.0", "transformers": "4.0", "peft": "0.7",
+                                                    "torchvision_installed": False, "seconds": 0.1})
+    monkeypatch.setattr(G, "gpus", lambda: [{"name": "NVIDIA L4", "vram_gb": 22.5, "driver": "550"}])
+    monkeypatch.setattr(P, "token", lambda: pytest.fail("dry run reads no token"))
+    out = tmp_path / "out"
+    assert G.main(["--dry-run", "--work", str(tmp_path / "w"), "--out", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    assert "train_threads" in res and isinstance(res["train_threads"], int) and res["train_threads"] > 0

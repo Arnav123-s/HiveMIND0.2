@@ -19,7 +19,11 @@ time, and measures it. Nothing it makes is uploaded or kept as a cell: it is a m
     token      HF_TOKEN from Kaggle Secrets, else the environment; never printed, never written
 
 What it answers (results.json and report.md in --out):
-    1. seconds a step and steps an hour, steady state, with the warm-up (start to first steps) reported apart
+    1. training-window throughput from the trainer's end-of-run summary JSON (passes, rows, seconds, seconds_a_row,
+       rows and passes by subject) and the phase timestamps: s a pass across the whole window and across pure pass
+       time, apart from the phase overhead (load / read / judged, the held-back measures, the GGUF write). The trainer
+       prints step records only every 5 optimizer updates, so a short run has none; with no summary or no phase
+       timestamps the verdict is "speed not measured" and the missing piece is named
     2. peak RAM during training (the process tree, sampled every 2 s, beside the trainer's own ru_maxrss)
     3. checkpoint: save time and size (the trainer's own save of the cell), reload time (a second, short run that
        starts from the saved cell as its parent: the cost of starting a new session from a checkpoint)
@@ -56,6 +60,15 @@ ACTIONS_SECONDS_A_ROW = (9.0, 18.0)  # g81's train job on GitHub's 4-vCPU runner
 STEP = re.compile(r"^step (\d+) \((\d+)% done.*?\) loss ([\d.]+) (\d+)s, most memory ([\d.]+) GB"
                   r"(?:, available ([\d.]+) GB, swap used ([\d.]+) GB, a piece ([\d.]+) MB, (\d+) rows skipped)?")
 READY = re.compile(r"^memory guard: ")  # printed once the DNA, the edit and the rows are all in place: training starts
+# The phase markers, each a line training/grow.py train prints (it stamps none itself: run() stamps every line).
+# A short run makes fewer than 5 optimizer updates, so it prints NO step records (Kaggle R2 re-run, 2026-11-28: 9 passes,
+# none): the speed comes from the end-of-run summary JSON and these markers instead.
+KEPT_FIRST = re.compile(r"^lessons kept back: \d+, of \d+ kinds, never trained on; (\d+) of their rows measured in (\d+) s")
+JUDGED = re.compile(r"^judged: \d+ pairs of answers")
+READ = re.compile(r"kept from the middle band$")
+TABLE = re.compile(r"^subject\s+rows passes\s+first\s+last$")  # printed once the passes are over
+KEPT_TABLE = re.compile(r"^lessons kept back \(never trained on\), by kind\s+rows before\s+after$")  # after the re-measure
+SUMMARY_FIELDS = ("seconds", "passes", "seconds_a_row")
 SURPRISES = {
     "fp32_fallback": re.compile(r"no quick 16-bit arithmetic"),
     "row_too_slow": re.compile(r"one row has taken more than"),
@@ -312,24 +325,179 @@ def steady(steps, warm_share=0.3):
             "by_third_seconds_a_step": [round(slope(t), 2) if len(t) >= 2 and slope(t) else None for t in thirds]}
 
 
-def extrapolate(download_s, ready_s, reload_ready_s, sec_a_step, save_s):
-    """Useful steps in one 12-hour session. Every Kaggle session starts empty, so each pays the downloads again; the
-    first then pays the cold start of a fresh child (READY_S), each later one the cold start of a restart from the saved
-    edit (RELOAD_READY_S, measured; READY_S if not); every session ends with a save; SAFETY_HOURS are kept back."""
-    if not sec_a_step:
+def summary(lines):
+    """(index, dict) of the trainer's end-of-run summary: the last JSON object holding SUMMARY_FIELDS.
+    grow.py train prints json.dumps(train(...), indent=1), so the outer braces are unindented bare '{' / '}'
+    lines; compact single-line JSON (tests) is also accepted. (None, None) if neither form is found."""
+    # first try: compact single-line JSON on one line
+    for k in range(len(lines) - 1, -1, -1):
+        txt = lines[k][1].strip()
+        if txt.startswith("{"):
+            try:
+                d = json.loads(txt)
+                if isinstance(d, dict) and all(f in d for f in SUMMARY_FIELDS):
+                    return k, d
+            except ValueError:
+                pass
+    # second try: multi-line pretty-printed JSON (indent=1 → outer braces at column 0, inner lines have ≥1 space)
+    end_k = next((k for k in range(len(lines) - 1, -1, -1) if lines[k][1] == "}"), None)
+    if end_k is not None:
+        start_k = next((k for k in range(end_k - 1, -1, -1) if lines[k][1] == "{"), None)
+        if start_k is not None:
+            block = "\n".join(ln[1] for ln in lines[start_k:end_k + 1])
+            try:
+                d = json.loads(block)
+                if isinstance(d, dict) and all(f in d for f in SUMMARY_FIELDS):
+                    return start_k, d
+            except ValueError:
+                pass
+    return None, None
+
+
+def _partial_summary(lines):
+    """Regex-extracted values for SUMMARY_FIELDS from individual log lines. Used in blockers as UNVERIFIED partials
+    when summary() finds no complete JSON block: they come from individual trainer log lines, not a parsed object."""
+    found = {}
+    for _, ln in lines:
+        for field in SUMMARY_FIELDS:
+            if field not in found:
+                m = re.search(r'"' + field + r'":\s*([\d.]+)', ln)
+                if m:
+                    found[field] = m.group(1)
+    return found
+
+
+def _at(lines, rx, start=0, stop=None):
+    """(index, stamp) of the first line from START (before STOP) that RX matches, else (None, None)."""
+    for k in range(start, len(lines) if stop is None else stop):
+        if rx.search(lines[k][1]):
+            return k, lines[k][0]
+    return None, None
+
+
+def phases(r):
+    """The run cut into its phases by the probe's own stamps, and the training window's throughput from the
+    trainer's summary. Fail closed: any missing or unparseable piece is a named blocker and no speed is given.
+
+    pre       0 -> 'memory guard:'                   DNA, edits and rows loaded, raw reading and judged pairs drawn,
+                                                     the held-back lessons measured the first time (its own line says how long)
+    window    'memory guard:' -> the last line before the summary   what the trainer's own counter ('seconds') covers:
+              passes     'memory guard:' -> the subject table
+              remeasure  the line before 'lessons kept back (...), by kind' -> that line: the held-back lessons again
+              rest       the window's remainder: the tables printed, the edit saved
+    post      the window's end -> the summary line   the GGUF written (no output: the trainer captures the converter)
+    exit      the summary line -> the process' end"""
+    lines, blockers = r.get("lines") or [], []
+    k_sum, summ = summary(lines)
+    k_ready, ready = _at(lines, READY)
+    out = {"blockers": blockers}
+    if summ is None:
+        partials = _partial_summary(lines)
+        partial_str = ("; UNVERIFIED partial values from individual log lines: "
+                       + ", ".join(f"{f}={partials[f]}" for f in SUMMARY_FIELDS if f in partials)) if partials else ""
+        blockers.append("no end-of-run summary JSON in the trainer's output (looked for a compact single-line object "
+                        "and for an indented block whose outer '{' / '}' are at column 0, both holding "
+                        + ", ".join(SUMMARY_FIELDS) + "); the run did not finish, or the JSON format changed"
+                        + partial_str)
+    if ready is None:
+        blockers.append("no 'memory guard:' line: the start of the training window has no timestamp")
+    if blockers:
+        return out
+    if k_ready >= k_sum or k_sum == 0:
+        blockers.append("the 'memory guard:' line does not come before the summary: the phase timestamps are unusable")
+        return out
+    k_tab, tab = _at(lines, TABLE, k_ready, k_sum)
+    if tab is None:
+        blockers.append("no subject table after 'memory guard:': the end of the passes has no timestamp")
+        return out
+    end = lines[k_sum - 1][0]
+    k_kt, kt = _at(lines, KEPT_TABLE, k_tab, k_sum)
+    remeasure = round(kt - lines[k_kt - 1][0], 1) if kt is not None else 0.0
+    _k, first = _at(lines, KEPT_FIRST, 0, k_ready)
+    first_s = int(KEPT_FIRST.search(lines[_k][1]).group(2)) if first is not None else None
+    try:
+        passes, seconds, sar = int(summ["passes"]), float(summ["seconds"]), float(summ["seconds_a_row"])
+    except (TypeError, ValueError):
+        blockers.append(f"the summary's passes / seconds / seconds_a_row are not numbers: {[summ.get(f) for f in SUMMARY_FIELDS]}")
+        return out
+    window, pass_s = round(end - ready, 1), round(tab - ready, 1)
+    if passes <= 0 or window <= 0 or pass_s <= 0:
+        blockers.append(f"nothing to divide: {passes} passes in a window of {window} s ({pass_s} s of passes)")
+        return out
+    subjects = summ.get("subjects") or []
+    rows = sum(int(x.get("rows", 0)) for x in subjects) if subjects else summ.get("used")
+    total = r.get("seconds")
+    if not isinstance(total, (int, float)) or total <= 0:
+        blockers.append(f"the run's own length is unknown ({total!r}): no whole-run throughput")
+        return out
+    out.update({
+        "pre": {"seconds": ready, "first_held_back_measure_s": first_s,
+                "load_read_judged_s": round(ready - first_s, 1) if first_s is not None else None,
+                "judged_line_at_s": _at(lines, JUDGED, 0, k_ready)[1], "read_line_at_s": _at(lines, READ, 0, k_ready)[1]},
+        "window": {"seconds": window, "trainer_counter_s": seconds, "passes_s": pass_s, "held_back_remeasure_s": remeasure,
+                   "rest_s": round(window - pass_s - remeasure, 1), "start_at_s": ready, "end_at_s": end},
+        "post": {"seconds": round(lines[k_sum][0] - end, 1), "what": "the GGUF written after the trainer's counter stops"},
+        "exit_s": round(total - lines[k_sum][0], 1) if total is not None else None,
+        "total_s": total,
+        "whole_run": {"seconds": total, "passes": passes, "rows": rows, "s_a_pass": round(total / passes, 1),
+                      "passes_an_hour": round(3600 * passes / total, 2)},
+        "throughput": {"passes": passes, "rows": rows, "rows_given": summ.get("rows"), "steps": summ.get("steps"),
+                       "s_a_pass_window": round(window / passes, 1), "s_a_pass_pure": round(pass_s / passes, 1),
+                       "passes_an_hour_pure": round(3600 * passes / pass_s, 2), "trainer_seconds_a_row": sar,
+                       "by_subject": [{"subject": x.get("subject"), "rows": x.get("rows"), "passes": x.get("passes")} for x in subjects]},
+    })
+    return out
+
+
+def extrapolate(download_s, pre_s, reload_pre_s, s_a_pass, remeasure_s, post_s, seconds_a_row=None):
+    """Useful passes (one row each) in one 12-hour session. Every Kaggle session starts empty, so each pays the downloads
+    again; the first pays the cold start of a fresh child (PRE_S), each later one that of a restart from the saved edit
+    (RELOAD_PRE_S, measured; PRE_S if not); every session ends with the held-back re-measure and the GGUF write;
+    SAFETY_HOURS are kept back. S_A_PASS is the pure pass time (the window without the re-measure)."""
+    if not s_a_pass:
         return None
     session = (SESSION_HOURS - SAFETY_HOURS) * 3600
-    first_over = download_s + (ready_s or 0) + (save_s or 0)
-    later_over = download_s + (reload_ready_s if reload_ready_s is not None else (ready_s or 0)) + (save_s or 0)
-    first = max(0.0, session - first_over)
-    later = max(0.0, session - later_over)
-    return {"session_hours": SESSION_HOURS, "kept_back_hours": SAFETY_HOURS,
-            "first_session": {"overhead_s": round(first_over), "steps": int(first / sec_a_step), "rows": int(first / sec_a_step) * 4},
-            "each_later_session": {"overhead_s": round(later_over), "steps": int(later / sec_a_step), "rows": int(later / sec_a_step) * 4,
-                                   "note": "downloads paid again (a Kaggle session keeps no cache) + " +
-                                   ("the measured cold start of a restart from the saved edit" if reload_ready_s is not None else "the fresh cold start (reload not measured)")},
-            "actions_comparison": {"actions_seconds_a_step": [x * 4 for x in ACTIONS_SECONDS_A_ROW],
-                                   "kaggle_vs_actions": [round(sec_a_step / (x * 4), 2) for x in ACTIONS_SECONDS_A_ROW]}}
+    end = (remeasure_s or 0) + (post_s or 0)
+    first_over = download_s + (pre_s or 0) + end
+    later_over = download_s + (reload_pre_s if reload_pre_s is not None else (pre_s or 0)) + end
+    first = int(max(0.0, session - first_over) / s_a_pass)
+    later = int(max(0.0, session - later_over) / s_a_pass)
+    e = {"session_hours": SESSION_HOURS, "kept_back_hours": SAFETY_HOURS,
+         "first_session": {"overhead_s": round(first_over), "passes": first, "rows": first},
+         "each_later_session": {"overhead_s": round(later_over), "passes": later, "rows": later,
+                                "note": "downloads paid again (a Kaggle session keeps no cache) + " +
+                                ("the measured cold start of a restart from the saved edit" if reload_pre_s is not None else "the fresh cold start (reload not measured)")}}
+    if seconds_a_row:
+        e["actions_comparison"] = {"actions_seconds_a_row": list(ACTIONS_SECONDS_A_ROW),
+                                   "kaggle_vs_actions": [round(seconds_a_row / x, 1) for x in ACTIONS_SECONDS_A_ROW],
+                                   "note": "the trainer's own seconds_a_row on both (its counter over its passes)"}
+    return e
+
+
+def minutes_for(ph, passes=30, margin=0.10):
+    """The trainer's --minutes that gives PASSES passes on this machine, from a measured run: the trainer stops passing
+    once (now - its start) > minutes*60 - the first held-back measure's time, so it needs the time before the window,
+    PASSES pure passes and the re-measure it keeps back for, plus MARGIN. The probe's stamps start before the
+    trainer's own clock, so this errs long."""
+    t, pre, w = ph.get("throughput"), ph.get("pre"), ph.get("window")
+    if not (t and pre and w):
+        return None
+    keep = pre.get("first_held_back_measure_s") or w["held_back_remeasure_s"]
+    need = pre["seconds"] + passes * t["s_a_pass_pure"] + keep
+    return {"passes": passes, "minutes": int(-(-need * (1 + margin) // 60)), "seconds_needed": round(need), "margin": margin}
+
+
+def verdict(res, ph):
+    """(verdict, extrapolation). 'speed not measured' unless the summary AND the phase timestamps were read."""
+    if ph.get("blockers") or not ph.get("throughput"):
+        return "speed not measured: " + "; ".join(ph.get("blockers") or ["no phases"]), None
+    t, w = ph["throughput"], ph["window"]
+    e = extrapolate((res.get("setup") or {}).get("download_s", 0), ph["pre"]["seconds"], (res.get("checkpoint") or {}).get("reload_ready_s"),
+                    t["s_a_pass_pure"], w["held_back_remeasure_s"], ph["post"]["seconds"], t["trainer_seconds_a_row"])
+    wr = ph["whole_run"]
+    return (f"whole run {wr['s_a_pass']} s a pass ({wr['passes']} passes, {wr['rows']} rows in {wr['seconds']} s); training window "
+            f"{t['s_a_pass_pure']} s a pass of pure training ({t['passes_an_hour_pure']} passes an hour), {t['s_a_pass_window']} s a pass "
+            f"across the training window; about {e['first_session']['passes']} passes in a first 12-hour session"), e
 
 
 # --- the report --------------------------------------------------------------------------------------------------
@@ -338,8 +506,10 @@ def report(res):
     m, s, e, ck = res.get("machine", {}), res.get("steady") or {}, res.get("extrapolation") or {}, res.get("checkpoint", {})
     peak = res.get("peak_ram_gb")
     L = ["# R2: training speed on this machine (one real g82 child, bounded)", ""]
+    tt = res.get("train_threads")
     L.append(f"Machine: {m.get('cpu', '?')}, {m.get('logical_cpus')} logical CPUs ({m.get('physical_cores', '?')} cores), "
-             f"{m.get('ram_gb', '?')} GB RAM, fast 16-bit math: {'yes' if m.get('avx512_bf16') or m.get('amx') else 'NO (the trainer falls back to 32-bit)'}.")
+             f"{m.get('ram_gb', '?')} GB RAM, fast 16-bit math: {'yes' if m.get('avx512_bf16') or m.get('amx') else 'NO (the trainer falls back to 32-bit)'}."
+             + (f" Training threads: {tt} (pinned to physical core count, OMP_NUM_THREADS={tt})." if tt else ""))
     imp = res.get("imports") or {}
     if imp:
         L.append(f"Trainer imports: {'ok' if imp.get('ok') else 'FAILED'} in {imp.get('seconds')} s (torch {imp.get('torch', '?')}, "
@@ -347,21 +517,42 @@ def report(res):
     if res.get("verdict"):
         L += ["", f"**Verdict: {res['verdict']}**"]
     L += ["", "## The answers", ""]
-    if s.get("seconds_a_step"):
+    ph = res.get("phases") or {}
+    if ph.get("throughput"):
+        t, w, pre, post = ph["throughput"], ph["window"], ph["pre"], ph["post"]
+        L.append(f"1. **Speed (training window):** {t['passes']} passes over {t['rows']} rows in a window of {w['seconds']} s "
+                 f"(the trainer's own counter: {w['trainer_counter_s']} s, {t['trainer_seconds_a_row']} s a row). "
+                 f"**{t['s_a_pass_window']} s a pass across the window; {t['s_a_pass_pure']} s a pass of pure pass time** "
+                 f"({w['passes_s']} s; {t['passes_an_hour_pure']} passes an hour). Inside the window: held-back re-measure "
+                 f"{w['held_back_remeasure_s']} s, tables and edit save {w['rest_s']} s. By subject: "
+                 + (", ".join(f"{x['subject']} {x['rows']} rows / {x['passes']} passes" for x in t["by_subject"]) or "not given") + ".")
+        wr = ph["whole_run"]
+        L.append(f"   **Whole run:** {wr['passes']} passes over {wr['rows']} rows in {wr['seconds']} s: **{wr['s_a_pass']} s a pass** "
+                 f"({wr['passes_an_hour']} passes an hour), every phase included.")
+        mf = minutes_for(ph)
+        if mf:
+            L.append(f"   **Sizing:** for {mf['passes']} passes on this machine, `--measure-minutes {mf['minutes']}` "
+                     f"({mf['seconds_needed']} s needed, +{mf['margin']:.0%}).")
+        L.append(f"   **Phase overhead (outside the window):** before it {pre['seconds']} s (load, raw reading and judged pairs "
+                 f"{pre['load_read_judged_s']} s; first held-back measure {pre['first_held_back_measure_s']} s); after it {post['seconds']} s "
+                 f"({post['what']}); exit {ph.get('exit_s')} s; whole run {ph.get('total_s')} s.")
+    elif s.get("seconds_a_step"):
         L.append(f"1. **Speed:** {s['seconds_a_step']} s a step ({s['seconds_a_row']} s a row), **{s['steps_an_hour']} steps an hour** after "
                  f"warm-up. Warm-up: the first {s['warmup_steps']} steps took {s['warmup_seconds']} s of training time; before that, "
                  f"{res.get('setup', {}).get('trainer_ready_s', '?')} s to load the DNA, the edits and the rows. By thirds of the run: {s['by_third_seconds_a_step']} s a step.")
     else:
-        L.append("1. **Speed:** not measured: the run printed too few step records (see the blockers below and train-main.log).")
+        L.append("1. **Speed:** not measured: no end-of-run summary or no phase timestamps (see the blockers below and train-main.log).")
     L.append(f"2. **Peak RAM:** {peak} GB for the whole process tree (sampled), the trainer's own peak {res.get('trainer_maxrss_gb')} GB; "
              f"least available {res.get('min_available_gb')} GB; most swap {res.get('max_swap_gb')} GB.")
-    L.append(f"3. **Checkpoint:** save phase {ck.get('save_phase_s')} s (the trainer's own end of run: the edit saved, the GGUF made, "
-             f"the kept-back lessons measured again); edit {ck.get('adapter_mb')} MB, GGUF {ck.get('gguf_mb')} MB. "
+    L.append(f"3. **Checkpoint:** GGUF write after the trainer's counter {ck.get('save_phase_s')} s (the edit's own save and the "
+             f"held-back re-measure are inside the window, item 1); edit {ck.get('adapter_mb')} MB, GGUF {ck.get('gguf_mb')} MB. "
              f"Reload (a new run starting from the saved edit): ready to train after {ck.get('reload_ready_s')} s.")
     if e:
-        L.append(f"4. **One 12-hour session:** about **{e['first_session']['steps']} steps ({e['first_session']['rows']} rows)** in the first, "
-                 f"**{e['each_later_session']['steps']}** in each later one ({SAFETY_HOURS} h kept back). On GitHub's runners a step took "
-                 f"{e['actions_comparison']['actions_seconds_a_step']} s: this machine is {e['actions_comparison']['kaggle_vs_actions']} times that.")
+        L.append(f"4. **One 12-hour session:** about **{e['first_session']['passes']} passes (rows)** in the first, "
+                 f"**{e['each_later_session']['passes']}** in each later one ({SAFETY_HOURS} h kept back; overhead "
+                 f"{e['first_session']['overhead_s']} s / {e['each_later_session']['overhead_s']} s)."
+                 + (f" On GitHub's runners a row took {e['actions_comparison']['actions_seconds_a_row']} s: this machine is "
+                    f"{e['actions_comparison']['kaggle_vs_actions']} times that." if e.get("actions_comparison") else ""))
     sp = res.get("surprises") or {}
     L.append("5. **Surprises:** " + (", ".join(f"{k} ({v})" for k, v in sp.items()) if sp else "none recorded") +
              f". Thread scaling (matrix products a second by threads): {res.get('threads', {}).get('matmuls_per_s_by_threads')}.")
@@ -392,13 +583,14 @@ def main(argv):
     if opts.get("--threads"):
         os.environ["AGENT_TEAM_THREADS"] = str(int(opts["--threads"]))
     res = {"store": STORE, "store_revision": STORE_REVISION, "child": CHILD, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-           "measure_minutes": measure, "blockers": []}
+           "measure_minutes": measure, "blockers": [], "train_threads": None}
 
     def save():
         (out / "results.json").write_text(json.dumps(res, indent=1, default=str))
         (out / "report.md").write_text(report(res))
 
     res["machine"] = machine(work)
+    res["train_threads"] = int(opts.get("--threads") or res["machine"].get("physical_cores") or os.cpu_count() or 2)
     res["imports"] = import_check()
     if not res["imports"]["ok"]:
         res["blockers"].append("environment: the trainer's import chain fails (nothing was downloaded): "
@@ -439,29 +631,34 @@ def main(argv):
     res["setup"] = {"download_s": round(time.time() - t_setup, 1)}
     save()
     # the main measurement: the trainer's own clock is `measure` minutes; a hard stop well after it
-    main_run = run(command(files["rows"], files["parent"], files["trunk"], int(measure)), out / "train-main.log", timeout_s=(measure + 45) * 60)
+    main_run = run(command(files["rows"], files["parent"], files["trunk"], int(measure)), out / "train-main.log",
+                   timeout_s=(measure + 45) * 60, env={"OMP_NUM_THREADS": str(res["train_threads"])})
     pm = parse(main_run)
     res["main_run"] = {"exit": main_run["exit"], "seconds": main_run["seconds"], "killed_by_timeout": main_run["killed_by_timeout"],
                        "step_records": len(pm["steps"]), "last_step": pm["steps"][-1]["step"] if pm["steps"] else None}
     res["setup"]["trainer_ready_s"] = pm["ready_at_s"]
-    res["steady"] = steady(pm["steps"])
+    ph = phases(main_run)
+    res["phases"] = {k: v for k, v in ph.items() if k != "blockers"}
+    res["steady"] = steady(pm["steps"])  # step records: only a run of 5+ optimizer updates prints any
     res["surprises"] = pm["surprises"]
     mem = main_run["memory"]
     res["peak_ram_gb"] = max((x[1] for x in mem), default=None)
     res["min_available_gb"] = min((x[2] for x in mem), default=None)
     res["max_swap_gb"] = max((x[3] for x in mem), default=None)
     res["trainer_maxrss_gb"] = max((s["maxrss_gb"] for s in pm["steps"]), default=None)
+    if res["trainer_maxrss_gb"] is None:
+        _k, summ = summary(main_run["lines"])
+        res["trainer_maxrss_gb"] = (summ or {}).get("memory_gb")
     with open(out / "memory.csv", "w") as f:
         f.write("seconds,tree_rss_gb,available_gb,swap_used_gb\n" + "".join(",".join(map(str, x)) + "\n" for x in mem))
     if main_run["exit"] not in (0,):
         res["blockers"].append(f"the main run ended with exit {main_run['exit']}" + (" (killed: out of memory, or the probe's hard stop)" if main_run["exit"] == -9 else "")
                                + ": see train-main.log")
-    if not res["steady"]:
-        res["blockers"].append(f"only {len(pm['steps'])} step records (one every 5 steps): too few for a speed")
+    res["blockers"] += [f"speed: {b}" for b in ph["blockers"]]
     cell_dir = ROOT / "runs" / "grow" / f"{CHILD['dna']}+{CHILD['name']}"
     adapter = cell_dir / "adapter_model.safetensors"
     gguf = ROOT / "cells" / "members" / f"{CHILD['dna']}+{CHILD['name']}.gguf"
-    res["checkpoint"] = {"save_phase_s": pm["save_phase_s"], "adapter_mb": round(adapter.stat().st_size / 2**20, 1) if adapter.exists() else None,
+    res["checkpoint"] = {"save_phase_s": (ph.get("post") or {}).get("seconds"), "adapter_mb": round(adapter.stat().st_size / 2**20, 1) if adapter.exists() else None,
                          "gguf_mb": round(gguf.stat().st_size / 2**20, 1) if gguf.exists() else None}
     save()
     # reload: a short run that starts from the saved edit, as a new session would; raw reading off so it measures loading
@@ -469,19 +666,17 @@ def main(argv):
         keep = work / "probe-parent.safetensors"
         shutil.copyfile(adapter, keep)
         rr = run(command(files["rows"], keep, files["trunk"], int(reload_min), name=RELOAD_NAME, parent_cell=CHILD["name"], read=0, judged=0, limit=40),
-                 out / "train-reload.log", timeout_s=(reload_min + 30) * 60)
+                 out / "train-reload.log", timeout_s=(reload_min + 30) * 60, env={"OMP_NUM_THREADS": str(res["train_threads"])})
         pr = parse(rr)
         res["checkpoint"].update(reload_ready_s=pr["ready_at_s"], reload_exit=rr["exit"], reload_seconds=rr["seconds"])
+        rph = phases(rr)
+        if not rph["blockers"]:
+            res["checkpoint"]["reload_phases"] = {k: v for k, v in rph.items() if k != "blockers"}
         if pr["ready_at_s"] is None:
             res["blockers"].append("the reload run never reached training: see train-reload.log")
     else:
         res["blockers"].append("no saved edit to reload from: reload not measured")
-    s = res["steady"] or {}
-    res["extrapolation"] = extrapolate(res["setup"]["download_s"], pm["ready_at_s"], res["checkpoint"].get("reload_ready_s"),
-                                       s.get("seconds_a_step"), pm["save_phase_s"])
-    e = res["extrapolation"]
-    res["verdict"] = (f"{s['steps_an_hour']} steps an hour; about {e['first_session']['steps']} steps in a first 12-hour session"
-                      if e else "speed not measured")
+    res["verdict"], res["extrapolation"] = verdict(res, ph)
     res["finished"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     save()
     print(report(res))
