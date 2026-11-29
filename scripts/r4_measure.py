@@ -38,6 +38,15 @@ RUNS = ROOT / "runs" / "exam"  # training/exam.RUNS: where sit_one keeps each ta
 FORBIDDEN = {"train", "practice", "dream", "gather", "rows"}  # grow.py subcommands that make or use training rows
 SITTING_ENV = {"AGENT_TEAM_SOLO": "2", "AGENT_TEAM_SOLO_ALONE": "1", "HIVE_LIGHT": "1", "AGENT_TEAM_ENGINE": "gguf"}  # the gate's own (grow.yml env)
 
+# infrastructure error detection: patterns that identify an environment/import fault, not a genuine task failure
+INFRA_ERROR_PATTERNS = (
+    "ModuleNotFoundError: No module named",
+    "Error: browserType.launch: Executable doesn't exist",
+    "playwright._impl._errors.Error",
+    "ImportError:",
+)
+NOT_MEASURED = "NOT MEASURED: infrastructure error"
+
 
 def store():
     g82 = json.loads((ROOT / "manifests" / "g82.json").read_text())["store"]
@@ -75,6 +84,36 @@ def check_command(cmd):
     if "train" in words or "--int8-base" in words:
         raise SystemExit(f"r4: refused, not a measurement: {' '.join(words)}")
     return cmd
+
+
+def verify_playwright():
+    """(ok, error_str): playwright is importable and chromium launches. Must pass before any task sits.
+    Called in --dry-run (gates the whole run) and again immediately before sittings."""
+    try:
+        r = subprocess.run(
+            [sys.executable, "-c",
+             "from playwright.sync_api import sync_playwright; p=sync_playwright().__enter__();"
+             " b=p.chromium.launch(); b.close(); p.__exit__(None,None,None); print('ok')"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if r.returncode == 0 and "ok" in r.stdout:
+            return True, None
+        err = (r.stderr + r.stdout).strip()[-300:]
+        return False, f"playwright/chromium check: {err}"
+    except Exception as e:  # noqa: BLE001
+        return False, f"playwright/chromium check raised: {e}"
+
+
+def infra_error_in_log(log_path):
+    """First INFRA_ERROR_PATTERNS line from a sitting's log, or None. Marks a sitting as NOT MEASURED."""
+    try:
+        text = Path(log_path).read_text(errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if any(p in line for p in INFRA_ERROR_PATTERNS):
+            return line.strip()[:300]
+    return None
 
 
 def plan(seats=range(1, 9), seconds=900, capability=True, held=True):
@@ -161,11 +200,17 @@ def run_logged(name, cmd, logs, env, timeout_s):
     return {"exit": code, "seconds": round(time.time() - t0, 1), "log": f"logs/{name}.log"}
 
 
-def read_held(held_dir, raw, contaminated):
-    """Per task and per kind, from the held_<seat>.json files only; a task not of a held-out kind is never scored."""
+def read_held(held_dir, raw, contaminated, infra_errors=None):
+    """Per task and per kind, from the held_<seat>.json files only; a task not of a held-out kind is never scored.
+    infra_errors: {sitting_name: error_str} for seats whose subprocess hit an infrastructure fault.
+    Tasks from an infra-errored seat are excluded from scoring; their kinds are marked NOT MEASURED."""
     from training import kinds
+    infra_errors = infra_errors or {}
     tasks, rejected = [], []
     for f in sorted(Path(held_dir).glob("held_*.json")):
+        seat_num = f.stem.split("_")[-1]
+        if f"held-seat-{seat_num}" in infra_errors:
+            continue  # this seat's data is from an infrastructure fault, not a genuine attempt
         shutil.copyfile(f, raw / f.name)
         for t in json.loads(f.read_text()).get("tasks", []):
             if t.get("maker") not in kinds.HELD_OUT:
@@ -176,19 +221,32 @@ def read_held(held_dir, raw, contaminated):
     for t in tasks:
         by[t["maker"]]["sat"] += 1
         by[t["maker"]]["passed"] += bool(t["ok"])
+    ie_sample = (next(iter(infra_errors.values()))[:200]) if infra_errors else None
     per_kind = {}
     for k in sorted(kinds.HELD_OUT):
         v = by.get(k, {"passed": 0, "sat": 0})
-        per_kind[k] = v | {"status": "CONTAMINATED: has training rows, not a held-out score" if contaminated.get(k) else
-                           ("measured" if v["sat"] else "not sat")}
+        if contaminated.get(k):
+            status = "CONTAMINATED: has training rows, not a held-out score"
+        elif v["sat"] > 0:
+            status = "measured"
+        elif ie_sample is not None:
+            status = f"{NOT_MEASURED}: {ie_sample}"  # 0 sat because seats errored, not because kind was absent
+        else:
+            status = "not sat"
+        per_kind[k] = v | {"status": status}
     clean = [t for t in tasks if not contaminated.get(t["maker"])]
+    not_measured = sum(1 for v in per_kind.values() if v["status"].startswith(NOT_MEASURED))
     return {"tasks": tasks, "per_kind": per_kind, "rejected_not_held_out": rejected,
             "held_out_score": {"passed": sum(bool(t["ok"]) for t in clean), "sat": len(clean),
-                               "kinds_measured": sum(1 for k, v in per_kind.items() if v["status"] == "measured")}}
+                               "kinds_measured": sum(1 for k, v in per_kind.items() if v["status"] == "measured"),
+                               "kinds_not_measured": not_measured}}
 
 
-def read_capability(summary, runs_dir, raw):
-    """The capability check's own summary, reported only if every task it scored has its exam.json behind it."""
+def read_capability(summary, runs_dir, raw, infra_error=None):
+    """The capability check's own summary, reported only if every task it scored has its exam.json behind it.
+    infra_error: if set, the sitting hit an infrastructure fault; verdict is NOT MEASURED, never a score."""
+    if infra_error:
+        return {"verdict": "NOT MEASURED", "why": f"infrastructure error: {infra_error[:300]}"}
     if not Path(summary).exists():
         return {"verdict": None, "why": "no summary written: see logs/capability-walk.log"}
     s = json.loads(Path(summary).read_text())
@@ -213,15 +271,18 @@ def report(res):
     L.append(f"Integrity: {'ok' if res.get('integrity_ok') else 'FAILED'}: {i.get('held_tasks')} held-out tasks, all of the "
              f"{len(i.get('held_out_kinds', []))} held-out kinds; none has a lesson; practice excludes them.")
     c = res.get("capability") or {}
+    cv = c.get("verdict") or "not reported"
     L += ["", "## (a) Site-walking capability check", "",
-          f"**Verdict: {c.get('verdict') or 'not reported'}**" + (f" (hive {c.get('hive')}; by arm {c.get('by_arm')})" if c.get("verdict") else f": {c.get('why', 'not run')}")]
+          f"**Verdict: {cv}**" + (f" (hive {c.get('hive')}; by arm {c.get('by_arm')})" if c.get("verdict") not in (None, "NOT MEASURED") else f": {c.get('why', 'not run')}")]
     if c.get("solved_but_not_by_the_hive"):
         L.append(f"Solved by a cell or member but not by the hive: {c['solved_but_not_by_the_hive']}")
     h = res.get("held") or {}
     L += ["", "## (b) The fixed held-out exam (kinds never practised)", ""]
     if h:
         sc = h["held_out_score"]
-        L.append(f"**{sc['passed']} of {sc['sat']} tasks** across {sc['kinds_measured']} measured kinds.")
+        nm = sc.get("kinds_not_measured", 0)
+        nm_note = f" ({nm} kind(s) NOT MEASURED due to infrastructure errors, not counted)" if nm else ""
+        L.append(f"**{sc['passed']} of {sc['sat']} tasks** across {sc['kinds_measured']} measured kinds{nm_note}.")
         L += ["", "| kind | passed | sat | status |", "|---|---:|---:|---|"]
         L += [f"| {k} | {v['passed']} | {v['sat']} | {v['status']} |" for k, v in h["per_kind"].items()]
         if h["rejected_not_held_out"]:
@@ -268,6 +329,10 @@ def main(argv):
     res["roster"] = roster()
     if opts.get("--dry-run"):
         res["dry_run"] = True
+        pw_ok, pw_err = verify_playwright()
+        res["playwright_ok"] = pw_ok
+        if not pw_ok:
+            return stop(f"playwright/browser verification failed: {pw_err}; fix this before running tasks")
         save()
         print(report(res))
         return 0
@@ -296,20 +361,34 @@ def main(argv):
                       "fetch": run_logged("ternary-fetch", [sys.executable, "-m", "team.ternary", "fetch"], out / "logs", env, 3600)}
     if any(v["exit"] != 0 for v in res["runtime"].values()):
         return stop("the ternary runtime could not be installed or its models fetched: see logs/ternary-*.log")
+    pw_ok, pw_err = verify_playwright()
+    if not pw_ok:
+        return stop(f"playwright/browser verification failed before any task sat: {pw_err}")
     save()
     res["sittings"] = {}
+    res["infra_errors"] = {}
     for name, cmd in cmds:
         res["sittings"][name] = run_logged(name, cmd, out / "logs", env, timeout_s=seconds * 40 + 1800)
+        ie = infra_error_in_log(out / "logs" / f"{name}.log")
+        if ie:
+            res["infra_errors"][name] = ie
         save()
+    cap_infra = res["infra_errors"].get("capability-walk")
+    held_infra = {k: v for k, v in res["infra_errors"].items() if k.startswith("held-seat-")}
     if not opts.get("--skip-capability"):
-        res["capability"] = read_capability(ROOT / "runs" / "capcheck" / "summary-walk.json", RUNS / "capcheck" / "walk", out / "raw")
-        if res["capability"]["verdict"] is None:
+        res["capability"] = read_capability(ROOT / "runs" / "capcheck" / "summary-walk.json", RUNS / "capcheck" / "walk", out / "raw",
+                                            infra_error=cap_infra)
+        if res["capability"]["verdict"] in (None, "NOT MEASURED"):
             res["blockers"].append("capability: " + res["capability"]["why"])
     if not opts.get("--skip-held"):
-        res["held"] = read_held(ROOT / "training" / "reports" / "exams", out / "raw", res["contamination"])
+        res["held"] = read_held(ROOT / "training" / "reports" / "exams", out / "raw", res["contamination"],
+                                infra_errors=held_infra)
         for d in RUNS.glob("exam_held_*"):
             shutil.copytree(d, out / "raw" / d.name, dirs_exist_ok=True)
-        if not res["held"]["tasks"]:
+        if held_infra:
+            res["blockers"].append(f"held: {len(held_infra)} seat(s) had infrastructure errors; "
+                                   f"tasks from these seats are NOT MEASURED, not scored: {sorted(held_infra)}")
+        elif not res["held"]["tasks"]:
             res["blockers"].append("held: no held-out task was sat (see logs/held-seat-*.log)")
     res["finished"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     save()

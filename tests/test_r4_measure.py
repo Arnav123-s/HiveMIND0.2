@@ -97,7 +97,8 @@ def test_held_scores_come_from_held_out_kinds_only_and_contamination_is_named(tm
     assert r["rejected_not_held_out"] == ["x_m_born_0"]
     assert r["per_kind"]["h_edit"] == {"passed": 1, "sat": 1, "status": "measured"}
     assert r["per_kind"]["h_two"]["status"].startswith("CONTAMINATED")
-    assert r["held_out_score"] == {"passed": 1, "sat": 2, "kinds_measured": 2}  # h_edit + h_sim; h_two left out
+    sc = r["held_out_score"]
+    assert sc["passed"] == 1 and sc["sat"] == 2 and sc["kinds_measured"] == 2 and sc["kinds_not_measured"] == 0  # h_edit + h_sim; h_two left out
     assert (raw / "held_1.json").exists() and (raw / "held_2.json").exists()
     assert r["per_kind"]["h_quotes"]["status"] == "not sat"
 
@@ -126,6 +127,7 @@ def test_no_capability_verdict_without_its_raw_files(tmp_path):
 
 def test_a_dry_run_checks_integrity_and_plans_without_downloading(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "fetch_body", lambda *a, **k: pytest.fail("a dry run fetches nothing"))
+    monkeypatch.setattr(M, "verify_playwright", lambda: (True, None))
     assert M.main(["--dry-run", "--work", str(tmp_path / "w"), "--out", str(tmp_path / "o")]) == 0
     res = json.loads((tmp_path / "o" / "results.json").read_text())
     assert res["integrity_ok"] and res["dry_run"] and len(res["plan"]) == 9 and res["roster"].startswith("t80+g81trunk,")
@@ -142,3 +144,75 @@ def test_the_notebook_checks_integrity_before_running_and_holds_no_token():
     assert 'userdata.get("HF_TOKEN")' in code and not re.search(r"hf_[A-Za-z0-9]{20,}", code)
     for c in cells:
         compile(c, "cell", "exec")
+
+
+# --- new fail-closed tests ---
+
+def test_infra_error_in_log_detects_modulenotfounderror(tmp_path):
+    log = tmp_path / "task.log"
+    log.write_text("starting task\nModuleNotFoundError: No module named 'playwright'\ntask exited 1\n")
+    result = M.infra_error_in_log(log)
+    assert result is not None and "playwright" in result
+
+
+def test_infra_error_in_log_returns_none_for_clean_log(tmp_path):
+    log = tmp_path / "task.log"
+    log.write_text("task started\ntask passed\n")
+    assert M.infra_error_in_log(log) is None
+
+
+def test_held_read_with_infra_error_gives_not_measured_per_kind(tmp_path):
+    held, raw = tmp_path / "held", tmp_path / "raw"
+    held.mkdir(); raw.mkdir()
+    # seat 1 is healthy — h_edit passes
+    _held_file(held, 1, [{"id": "x_h_edit_0", "maker": "h_edit", "kind": "k", "ok": True}])
+    # seat 2 has an infra error — its file exists but should be skipped
+    _held_file(held, 2, [{"id": "x_h_sim_0", "maker": "h_sim", "kind": "k", "ok": False}])
+    infra = {"held-seat-2": "ModuleNotFoundError: No module named 'playwright'"}
+    r = M.read_held(held, raw, contaminated={}, infra_errors=infra)
+    # h_edit from seat 1 is measured normally
+    assert r["per_kind"]["h_edit"]["status"] == "measured"
+    # h_sim from seat 2 was skipped; with infra errors present, unseen kinds get NOT_MEASURED
+    assert r["per_kind"]["h_sim"]["status"].startswith(M.NOT_MEASURED)
+    # infra-errored seat's file must NOT be in raw/
+    assert not (raw / "held_2.json").exists()
+    sc = r["held_out_score"]
+    assert sc["kinds_not_measured"] > 0 and sc["kinds_measured"] >= 1
+
+
+def test_a_run_level_summary_does_not_report_zero_as_score_when_all_infra_errors(tmp_path):
+    held, raw = tmp_path / "held", tmp_path / "raw"
+    held.mkdir(); raw.mkdir()
+    # write seat files for all 8 seats but mark every seat as infra-errored
+    for seat in range(1, 9):
+        _held_file(held, seat, [{"id": f"x_h_edit_{seat}", "maker": "h_edit", "kind": "k", "ok": False}])
+    infra = {f"held-seat-{s}": "ModuleNotFoundError: No module named 'playwright'" for s in range(1, 9)}
+    r = M.read_held(held, raw, contaminated={}, infra_errors=infra)
+    sc = r["held_out_score"]
+    assert sc["sat"] == 0
+    assert sc["kinds_measured"] == 0
+    assert sc["kinds_not_measured"] > 0
+    # every kind with 0 sat and infra errors must be NOT_MEASURED, never "not sat" or "measured"
+    for k, v in r["per_kind"].items():
+        assert v["status"].startswith(M.NOT_MEASURED), f"{k}: expected NOT_MEASURED, got {v['status']!r}"
+
+
+def test_verify_playwright_fails_closed_in_dry_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(M, "fetch_body", lambda *a, **k: pytest.fail("a dry run fetches nothing"))
+    monkeypatch.setattr(M, "verify_playwright", lambda: (False, "playwright not installed"))
+    rc = M.main(["--dry-run", "--work", str(tmp_path / "w"), "--out", str(tmp_path / "o")])
+    assert rc == 1
+    res = json.loads((tmp_path / "o" / "results.json").read_text())
+    assert res.get("playwright_ok") is False
+    assert any("playwright" in b for b in res.get("blockers", []))
+
+
+def test_the_notebook_installs_playwright_and_verifies_before_running():
+    nb = json.loads((ROOT / "colab" / "r4_measure.ipynb").read_text())
+    cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+    install_cell = next(c for c in cells if "grep -viE" in c)
+    # playwright must NOT appear in the grep exclusion filter
+    grep_line = next(line for line in install_cell.splitlines() if "grep -viE" in line)
+    assert "playwright" not in grep_line, f"playwright still excluded from install: {grep_line!r}"
+    # playwright install chromium must appear in the same cell
+    assert "playwright" in install_cell and "install" in install_cell and "chromium" in install_cell
