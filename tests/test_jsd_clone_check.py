@@ -241,43 +241,51 @@ def test_fetch_cells_sha_mismatch_raises(tmp_path, monkeypatch):
 
 
 def test_fetch_cells_uses_cache_when_sha_matches(tmp_path, monkeypatch):
-    """fetch_cells skips download when cached file has correct SHA."""
+    """fetch_cells skips download for a cell whose adapter file is already present with correct SHA."""
     adapters_dir = tmp_path / "adapters"
     adapters_dir.mkdir()
 
-    # Pre-place a file with the correct SHA for the first cell
-    cell = M.CELLS[0]
-    dest = adapters_dir / f"t80+{cell}.gguf"
-    import hashlib
-    real_sha = M.CELL_SHAS[cell]
-    # We can't create a file with the real SHA, so use monkeypatching
-    dest.write_bytes(b"fake")
+    cell_a = M.CELLS[0]  # first cell: will be "cached"
+    cell_b = M.CELLS[1]  # second cell: file absent → download → SHA mismatch → SystemExit
+    sha_a = M.CELL_SHAS[cell_a]
 
+    dest_a = adapters_dir / f"t80+{cell_a}.gguf"
+    dest_a.write_bytes(b"fake_content")  # file exists; sha256 will be patched to match
+
+    # Patch team.ternary at both sys.modules and parent-module attribute level
+    import team as team_pkg
     fake_ternary = types.ModuleType("team.ternary")
     fake_ternary.ADAPTERS = adapters_dir
+    monkeypatch.setitem(sys.modules, "team.ternary", fake_ternary)
+    monkeypatch.setattr(team_pkg, "ternary", fake_ternary, raising=False)
+
+    # Patch training.hf_store at both levels
+    import training as training_pkg
     fake_hf_store = types.ModuleType("training.hf_store")
     fake_hf_store.path_in_store = lambda name: f"g81/{name}"
-
-    monkeypatch.setitem(sys.modules, "team.ternary", fake_ternary)
     monkeypatch.setitem(sys.modules, "training.hf_store", fake_hf_store)
+    monkeypatch.setattr(training_pkg, "hf_store", fake_hf_store, raising=False)
 
     download_calls = []
 
     def fake_download(**kwargs):
         download_calls.append(kwargs["filename"])
-        path = tmp_path / "dl.gguf"
-        path.write_bytes(b"wrong")
-        return str(path)
+        out = tmp_path / "downloaded.gguf"
+        out.write_bytes(b"wrong_bytes")
+        return str(out)
 
-    # monkeypatch sha256 to return the correct hash for the cached file
-    monkeypatch.setattr(M, "sha256", lambda p: real_sha if str(p) == str(dest) else "bad")
+    # sha256 returns the correct digest only for dest_a (the cached cell)
+    monkeypatch.setattr(M, "sha256", lambda p: sha_a if str(p) == str(dest_a) else "wrong")
 
-    # Only the first cell should be cached; the rest will fail on SHA mismatch
+    # second cell's download produces a SHA mismatch → SystemExit
     with pytest.raises(SystemExit, match="SHA mismatch"):
         M.fetch_cells(tmp_path, tok=None, download=fake_download)
 
-    # First cell was not downloaded (cached)
-    assert all(M.CELLS[0] not in d for d in download_calls)
+    # cell_a should NOT appear in download_calls (it was served from cache)
+    cell_a_store_name = f"t80.{cell_a}.gguf"
+    assert all(cell_a_store_name not in d for d in download_calls), (
+        f"cell_a was re-downloaded despite cache hit; download_calls={download_calls}"
+    )
 
 
 # --- _completion_probs ----------------------------------------------------------------------------------------
