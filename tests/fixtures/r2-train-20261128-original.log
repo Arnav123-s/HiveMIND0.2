@@ -1,0 +1,1715 @@
+     11.6  quarantine: 14 row(s) left out (training/data/QUARANTINE.jsonl)
+     11.6  
+     11.6  Fetching 18 files:   0%|          | 0/18 [00:00<?, ?it/s]
+     11.6  Fetching 18 files: 100%|██████████| 18/18 [00:00<00:00, 1173.76it/s]
+     12.6  this CPU has no quick 16-bit arithmetic (no AVX512-BF16, no AMX): the cell is trained in 32-bit numbers
+    170.3  the DNA held ternary: one byte per weight and one scale per 128 (the word vectors and the output layer too); the worst group is 0.0000 of its scale off; 8.5 GB held
+    174.1  the child starts as its parent pulled 0.1 of the way to the trunk (t80.g81trunk.safetensors); at least 1.000 of every matrix is kept at rank 16
+    174.2  the child starts as its parent (t80.g80code.safetensors): 98 of its matrices inherited
+    229.4  this cell leans to code: 12247 of its rows are that organ's, weighed 3 times in the pick
+    229.4  258 rows are new to this line (generation g82's own, 309 of them its parent's mistakes corrected), each a subject of its own
+    229.4  1012 rows are longer than 1152 pieces and are left out
+    258.5  judged: 10 pairs of answers people voted on
+    693.7  read: the time for measuring raw pieces is up after 9 of 120
+    693.7  read: 120 raw pieces drawn, 9 measured (the DNA's error from 1.52 to 3.06), 6 kept from the middle band
+    693.7  20023 rows, 19027 within 1152 pieces (mean 484); LoRA rank 16 on layers 22-35 of prism-ml/Ternary-Bonsai-8B-unpacked
+    693.7  this machine: Intel(R) Xeon(R) CPU @ 2.20GHz, 4 threads; trained in 32-bit numbers
+    693.9  19027 rows in 151 subjects; each pass picks a subject by its loss (own organ up to x3 by its share, read and judged 3% each), a row met at most 4 times
+    693.9  23 new hard subjects (3 of them web kinds, met first) are studied until their loss is under 0.3: 75% of the passes, a row met up to 32 times
+   1031.1  lessons kept back: 62, of 31 kinds, never trained on; 7 of their rows measured in 337 s, 3 too long
+   1031.1  memory guard: 19.5 GB available, a row skipped when it would leave less than 1.0 GB (a piece taken as 10.06 MB to start, then as measured)
+   2540.5  time is up after 9 passes: the cell is saved as it is
+   2540.6  memory: most 16.36 GB, least available 5.49 GB, most swap 0.0 GB, a piece 15.605 MB (the formula's 10.062)
+   2540.6  subject                                                                      rows passes  first   last
+   2540.6  a number with given properties · mend · new                                     2      1  0.004  0.004
+   2540.6  several facts fetched and laid out as a file · mend · new                       2      1  0.128  0.128
+   2540.6  a fact from a site and a date sum on it · mend · new                            3      1  0.040  0.040
+   2540.6  a fact read and a date sum on it · mend · new                                   2      1  0.025  0.025
+   2540.6  a fact found on the open web · mend · new                                       2      1  0.144  0.144
+   2540.6  the blanks of a table filled by a rule · mend · new                             4      1  0.030  0.030
+   2540.6  the most frequent words of a text · mend · new                                  5      1  0.020  0.020
+   2540.6  judged                                                                         10      1  2.455  2.455
+   2540.6  read                                                                            6      1  1.766  1.766
+   2540.6  write and run a program · first                                                80      0      -      -
+   2540.6  done                                                                         8912      0      -      -
+   2540.6  a unit conversion · first                                                      79      0      -      -
+   2540.6  reason over a small table · first                                             183      0      -      -
+   2540.6  follow a form to the letter · first                                           138      0      -      -
+   2540.6  the weekday of a date · first                                                 128      0      -      -
+   2540.6  the weekday of a date · fix                                                     1      0      -      -
+   2540.6  a module of two functions, with hidden tests · first                          316      0      -      -
+   2540.6  a join over two small tables · first                                          174      0      -      -
+   2540.6  a join over two small tables · fix                                              5      0      -      -
+   2540.6  a module of two functions, with hidden tests · fix                             32      0      -      -
+   2540.6  a number with given properties · first                                        181      0      -      -
+   2540.6  several orders in one message · first                                         104      0      -      -
+   2540.6  several orders in one message · fix                                             5      0      -      -
+   2540.6  a fact read from a source · first                                              71      0      -      -
+   2540.6  follow a form to the letter · fix                                               8      0      -      -
+   2540.6  sum up a text · first                                                         156      0      -      -
+   2540.6  sum up a text · fix                                                             5      0      -      -
+   2540.6  several orders in one message · pair                                            6      0      -      -
+   2540.6  translate a sentence · first                                                  104      0      -      -
+   2540.6  a number with given properties · fix                                            4      0      -      -
+   2540.6  a number with given properties · pair                                          20      0      -      -
+   2540.6  a sum in words · first                                                        141      0      -      -
+   2540.6  a sum in words · pair                                                          11      0      -      -
+   2540.6  write and run a program · pair                                                  2      0      -      -
+   2540.6  follow a form to the letter · pair                                             13      0      -      -
+   2540.6  a module of two functions, with hidden tests · pair                            54      0      -      -
+   2540.6  translate a sentence · pair                                                    12      0      -      -
+   2540.6  a thing to know · first                                                       132      0      -      -
+   2540.6  days between two dates · first                                                139      0      -      -
+   2540.6  a fact read from a source · pair                                                9      0      -      -
+   2540.6  reason over a small table · pair                                                9      0      -      -
+   2540.6  mend a program · first                                                        103      0      -      -
+   2540.6  a thing to know · pair                                                         11      0      -      -
+   2540.6  sum up a text · pair                                                            4      0      -      -
+   2540.6  several tasks in one · first                                                  941      0      -      -
+   2540.6  days between two dates · pair                                                   5      0      -      -
+   2540.6  several tasks in one · pair                                                   220      0      -      -
+   2540.6  a unit conversion · pair                                                        3      0      -      -
+   2540.6  the weekday of a date · pair                                                   10      0      -      -
+   2540.6  mend a program · pair                                                           1      0      -      -
+   2540.6  several tasks in one · fix                                                    279      0      -      -
+   2540.6  operate a website · first                                                      15      0      -      -
+   2540.6  scrape a page to a file · first                                                38      0      -      -
+   2540.6  walk a site over several pages · first                                         23      0      -      -
+   2540.6  a fact read and a date sum on it · first                                       42      0      -      -
+   2540.6  a fact from a site and a date sum on it · first                               140      0      -      -
+   2540.6  several facts fetched and laid out as a file · first                          141      0      -      -
+   2540.6  a log read and counted into a file · first                                    155      0      -      -
+   2540.6  a fact found on the open web · first                                          155      0      -      -
+   2540.6  several facts fetched and laid out as a file · fix                              6      0      -      -
+   2540.6  walk a site over several pages · fix                                            3      0      -      -
+   2540.6  operate a website · fix                                                         2      0      -      -
+   2540.6  a fact read and a date sum on it · fix                                          4      0      -      -
+   2540.6  a fact found on the open web · fix                                              3      0      -      -
+   2540.6  scrape a page to a file · fix                                                   5      0      -      -
+   2540.6  a fact from a site and a date sum on it · fix                                   5      0      -      -
+   2540.6  scrape a page to a file · pair                                                 26      0      -      -
+   2540.6  several facts fetched and laid out as a file · pair                             9      0      -      -
+   2540.6  a fact from a site and a date sum on it · pair                                 10      0      -      -
+   2540.6  a fact read and a date sum on it · pair                                         8      0      -      -
+   2540.6  a log read and counted into a file · fix                                        2      0      -      -
+   2540.6  walk a site over several pages · pair                                           6      0      -      -
+   2540.6  a fact found on the open web · pair                                            16      0      -      -
+   2540.6  a table grouped, each group's total and mean saved · first                    102      0      -      -
+   2540.6  a long table turned wide · first                                              105      0      -      -
+   2540.6  a table cut to one row a key, the latest kept · first                         126      0      -      -
+   2540.6  the blanks of a table filled by a rule · first                                186      0      -      -
+   2540.6  the percent change between two columns, rounded by a rule · first             174      0      -      -
+   2540.6  JSON lines read and counted by a nested field · first                         353      0      -      -
+   2540.6  emails and phones found in a messy message · first                            252      0      -      -
+   2540.6  names turned and sorted · first                                               318      0      -      -
+   2540.6  the most frequent words of a text · first                                     255      0      -      -
+   2540.6  a server log's matching lines counted by class · first                        283      0      -      -
+   2540.6  a markdown table turned into CSV · first                                      277      0      -      -
+   2540.6  a text split into sentences · first                                           204      0      -      -
+   2540.6  a class with rules, with hidden tests · first                                 372      0      -      -
+   2540.6  a state machine from a table, with hidden tests · first                       345      0      -      -
+   2540.6  a cache that forgets the least recently used, with hidden tests · first       414      0      -      -
+   2540.6  a parser for a tiny language, with hidden tests · first                       320      0      -      -
+   2540.6  an order of tasks by their dependencies, with hidden tests · first            381      0      -      -
+   2540.6  the regions of a grid, with hidden tests · first                              312      0      -      -
+   2540.6  a parser for a tiny language, with hidden tests · fix                          12      0      -      -
+   2540.6  a table cut to one row a key, the latest kept · fix                             1      0      -      -
+   2540.6  an order of tasks by their dependencies, with hidden tests · fix                4      0      -      -
+   2540.6  a text split into sentences · fix                                               7      0      -      -
+   2540.6  emails and phones found in a messy message · fix                                2      0      -      -
+   2540.6  the percent change between two columns, rounded by a rule · pair               23      0      -      -
+   2540.6  a state machine from a table, with hidden tests · fix                          19      0      -      -
+   2540.6  the blanks of a table filled by a rule · fix                                    4      0      -      -
+   2540.6  the regions of a grid, with hidden tests · fix                                  6      0      -      -
+   2540.6  a table cut to one row a key, the latest kept · pair                            5      0      -      -
+   2540.6  the percent change between two columns, rounded by a rule · fix                 7      0      -      -
+   2540.6  a long table turned wide · pair                                                11      0      -      -
+   2540.6  a table grouped, each group's total and mean saved · pair                       9      0      -      -
+   2540.6  a cache that forgets the least recently used, with hidden tests · fix          20      0      -      -
+   2540.6  names turned and sorted · fix                                                  15      0      -      -
+   2540.6  a long table turned wide · fix                                                  2      0      -      -
+   2540.6  a server log's matching lines counted by class · fix                            9      0      -      -
+   2540.6  the blanks of a table filled by a rule · pair                                   3      0      -      -
+   2540.6  names turned and sorted · pair                                                  1      0      -      -
+   2540.6  JSON lines read and counted by a nested field · fix                             6      0      -      -
+   2540.6  a markdown table turned into CSV · pair                                        11      0      -      -
+   2540.6  an order of tasks by their dependencies, with hidden tests · pair              16      0      -      -
+   2540.6  a parser for a tiny language, with hidden tests · pair                         13      0      -      -
+   2540.6  a class with rules, with hidden tests · fix                                    11      0      -      -
+   2540.6  a cache that forgets the least recently used, with hidden tests · pair         13      0      -      -
+   2540.6  the most frequent words of a text · pair                                       10      0      -      -
+   2540.6  a state machine from a table, with hidden tests · pair                          1      0      -      -
+   2540.6  the most frequent words of a text · fix                                         3      0      -      -
+   2540.6  a class with rules, with hidden tests · pair                                   21      0      -      -
+   2540.6  a text split into sentences · pair                                             23      0      -      -
+   2540.6  translate a sentence · fix                                                     23      0      -      -
+   2540.6  a markdown table turned into CSV · fix                                         15      0      -      -
+   2540.6  emails and phones found in a messy message · pair                               3      0      -      -
+   2540.6  the regions of a grid, with hidden tests · pair                                12      0      -      -
+   2540.6  a table grouped, each group's total and mean saved · fix                        2      0      -      -
+   2540.6  operate a website · pair                                                        3      0      -      -
+   2540.6  a thing to know · fix                                                           3      0      -      -
+   2540.6  several tasks in one · mend · new                                             116      0      -      -
+   2540.6  a fact read from a source · mend · new                                          1      0      -      -
+   2540.6  scrape a page to a file · mend · new                                           11      0      -      -
+   2540.6  a module of two functions, with hidden tests · mend · new                      23      0      -      -
+   2540.6  sum up a text · mend · new                                                      1      0      -      -
+   2540.6  a join over two small tables · mend · new                                       2      0      -      -
+   2540.6  a log read and counted into a file · mend · new                                 1      0      -      -
+   2540.6  the weekday of a date · mend · new                                              1      0      -      -
+   2540.6  JSON lines read and counted by a nested field · mend · new                      4      0      -      -
+   2540.6  a table cut to one row a key, the latest kept · mend · new                      2      0      -      -
+   2540.6  a long table turned wide · mend · new                                           4      0      -      -
+   2540.6  a table grouped, each group's total and mean saved · mend · new                 2      0      -      -
+   2540.6  the percent change between two columns, rounded by a rule · mend · new          7      0      -      -
+   2540.6  an order of tasks by their dependencies, with hidden tests · mend · new        16      0      -      -
+   2540.6  a parser for a tiny language, with hidden tests · mend · new                    4      0      -      -
+   2540.6  a cache that forgets the least recently used, with hidden tests · mend · new    6      0      -      -
+   2540.6  a state machine from a table, with hidden tests · mend · new                    2      0      -      -
+   2540.6  a class with rules, with hidden tests · mend · new                              8      0      -      -
+   2540.6  follow a form to the letter · mend · new                                        4      0      -      -
+   2540.6  a text split into sentences · mend · new                                        3      0      -      -
+   2540.6  the regions of a grid, with hidden tests · mend · new                           6      0      -      -
+   2540.6  translate a sentence · mend · new                                               7      0      -      -
+   2540.6  a markdown table turned into CSV · mend · new                                   7      0      -      -
+   2883.1  lessons kept back (never trained on), by kind                                rows before  after
+   2883.1  JSON lines read and counted by a nested field                                   0      -      -
+   2883.1  a cache that forgets the least recently used, with hidden tests                 0      -      -
+   2883.1  a class with rules, with hidden tests                                           0      -      -
+   2883.1  a fact found on the open web                                                    1  0.001  0.001
+   2883.1  a fact from a site and a date sum on it                                         0      -      -
+   2883.1  a fact read and a date sum on it                                                2  0.001  0.001
+   2883.1  a join over two small tables                                                    0      -      -
+   2883.1  a log read and counted into a file                                              0      -      -
+   2883.1  a long table turned wide                                                        0      -      -
+   2883.1  a markdown table turned into CSV                                                0      -      -
+   2883.1  a module of two functions, with hidden tests                                    0      -      -
+   2883.1  a number with given properties                                                  0      -      -
+   2883.1  a parser for a tiny language, with hidden tests                                 0      -      -
+   2883.1  a server log's matching lines counted by class                                  0      -      -
+   2883.1  a state machine from a table, with hidden tests                                 0      -      -
+   2883.1  a table cut to one row a key, the latest kept                                   0      -      -
+   2883.1  a table grouped, each group's total and mean saved                              0      -      -
+   2883.1  a text split into sentences                                                     0      -      -
+   2883.1  an order of tasks by their dependencies, with hidden tests                      0      -      -
+   2883.1  emails and phones found in a messy message                                      0      -      -
+   2883.1  follow a form to the letter                                                     0      -      -
+   2883.1  names turned and sorted                                                         0      -      -
+   2883.1  operate a website                                                               1  0.006  0.006
+   2883.1  scrape a page to a file                                                         1  0.004  0.004
+   2883.1  several facts fetched and laid out as a file                                    1  0.000  0.000
+   2883.1  several tasks in one                                                            0      -      -
+   2883.1  the blanks of a table filled by a rule                                          0      -      -
+   2883.1  the most frequent words of a text                                               0      -      -
+   2883.1  the percent change between two columns, rounded by a rule                       0      -      -
+   2883.1  the regions of a grid, with hidden tests                                        0      -      -
+   2883.1  walk a site over several pages                                                  1  0.000  0.000
+   2883.2  frozen layers skipped on 2 of 12 passes (their output kept from the first pass of each row, 0.11 GB on disk)
+   2911.3  {
+   2911.3   "member": "t80+g82code",
+   2911.3   "leans": "code",
+   2911.3   "dtype": "bf16",
+   2911.3   "loss_chunk_tokens": 0,
+   2911.3   "checkpoint": false,
+   2911.3   "seconds_a_row": 205.8,
+   2911.3   "ternary_edit": false,
+   2911.3   "foresee": false,
+   2911.3   "pairs": 1,
+   2911.3   "int8_base": true,
+   2911.3   "read": 6,
+   2911.3   "judged": 10,
+   2911.3   "parent": "t80.g80code.safetensors",
+   2911.3   "parent_cell": "g80code",
+   2911.3   "trunk": "t80.g81trunk.safetensors",
+   2911.3   "mended": 309,
+   2911.3   "new_rows": 258,
+   2911.3   "shard": "",
+   2911.3   "base": "prism-ml/Ternary-Bonsai-8B-unpacked",
+   2911.3   "rows": 20023,
+   2911.3   "used": 19027,
+   2911.3   "passes": 9,
+   2911.3   "epochs": 0.0,
+   2911.3   "rank": 16,
+   2911.3   "lr": 0.0002,
+   2911.3   "layers": [
+   2911.3    22,
+   2911.3    35
+   2911.3   ],
+   2911.3   "steps": 3,
+   2911.3   "seconds": 1852,
+   2911.3   "loss_first": 1.2809,
+   2911.3   "loss_last": 0.4516,
+   2911.3   "when": "2026-11-28 21:18",
+   2911.3   "memory_gb": 16.4,
+   2911.3   "gpu": "",
+   2911.3   "subjects": [
+   2911.3    {
+   2911.3     "subject": "a number with given properties \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.0045,
+   2911.3     "loss_last": 0.0045,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several facts fetched and laid out as a file \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.1275,
+   2911.3     "loss_last": 0.1275,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact from a site and a date sum on it \u00b7 mend \u00b7 new",
+   2911.3     "rows": 3,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.0401,
+   2911.3     "loss_last": 0.0401,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read and a date sum on it \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.0249,
+   2911.3     "loss_last": 0.0249,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact found on the open web \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.1438,
+   2911.3     "loss_last": 0.1438,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the blanks of a table filled by a rule \u00b7 mend \u00b7 new",
+   2911.3     "rows": 4,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.0297,
+   2911.3     "loss_last": 0.0297,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the most frequent words of a text \u00b7 mend \u00b7 new",
+   2911.3     "rows": 5,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 0.0204,
+   2911.3     "loss_last": 0.0204,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "judged",
+   2911.3     "rows": 10,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 2.4547,
+   2911.3     "loss_last": 2.4547
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "read",
+   2911.3     "rows": 6,
+   2911.3     "passes": 1,
+   2911.3     "loss_first": 1.7658,
+   2911.3     "loss_last": 1.7658
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "write and run a program \u00b7 first",
+   2911.3     "rows": 80,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "done",
+   2911.3     "rows": 8912,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a unit conversion \u00b7 first",
+   2911.3     "rows": 79,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "reason over a small table \u00b7 first",
+   2911.3     "rows": 183,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "follow a form to the letter \u00b7 first",
+   2911.3     "rows": 138,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the weekday of a date \u00b7 first",
+   2911.3     "rows": 128,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the weekday of a date \u00b7 fix",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a module of two functions, with hidden tests \u00b7 first",
+   2911.3     "rows": 316,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a join over two small tables \u00b7 first",
+   2911.3     "rows": 174,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a join over two small tables \u00b7 fix",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a module of two functions, with hidden tests \u00b7 fix",
+   2911.3     "rows": 32,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a number with given properties \u00b7 first",
+   2911.3     "rows": 181,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several orders in one message \u00b7 first",
+   2911.3     "rows": 104,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several orders in one message \u00b7 fix",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read from a source \u00b7 first",
+   2911.3     "rows": 71,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "follow a form to the letter \u00b7 fix",
+   2911.3     "rows": 8,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "sum up a text \u00b7 first",
+   2911.3     "rows": 156,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "sum up a text \u00b7 fix",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several orders in one message \u00b7 pair",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "translate a sentence \u00b7 first",
+   2911.3     "rows": 104,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a number with given properties \u00b7 fix",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a number with given properties \u00b7 pair",
+   2911.3     "rows": 20,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a sum in words \u00b7 first",
+   2911.3     "rows": 141,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a sum in words \u00b7 pair",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "write and run a program \u00b7 pair",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "follow a form to the letter \u00b7 pair",
+   2911.3     "rows": 13,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a module of two functions, with hidden tests \u00b7 pair",
+   2911.3     "rows": 54,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "translate a sentence \u00b7 pair",
+   2911.3     "rows": 12,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a thing to know \u00b7 first",
+   2911.3     "rows": 132,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "days between two dates \u00b7 first",
+   2911.3     "rows": 139,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read from a source \u00b7 pair",
+   2911.3     "rows": 9,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "reason over a small table \u00b7 pair",
+   2911.3     "rows": 9,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "mend a program \u00b7 first",
+   2911.3     "rows": 103,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a thing to know \u00b7 pair",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "sum up a text \u00b7 pair",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several tasks in one \u00b7 first",
+   2911.3     "rows": 941,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "days between two dates \u00b7 pair",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several tasks in one \u00b7 pair",
+   2911.3     "rows": 220,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a unit conversion \u00b7 pair",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the weekday of a date \u00b7 pair",
+   2911.3     "rows": 10,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "mend a program \u00b7 pair",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several tasks in one \u00b7 fix",
+   2911.3     "rows": 279,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "operate a website \u00b7 first",
+   2911.3     "rows": 15,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "scrape a page to a file \u00b7 first",
+   2911.3     "rows": 38,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "walk a site over several pages \u00b7 first",
+   2911.3     "rows": 23,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read and a date sum on it \u00b7 first",
+   2911.3     "rows": 42,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact from a site and a date sum on it \u00b7 first",
+   2911.3     "rows": 140,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several facts fetched and laid out as a file \u00b7 first",
+   2911.3     "rows": 141,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a log read and counted into a file \u00b7 first",
+   2911.3     "rows": 155,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact found on the open web \u00b7 first",
+   2911.3     "rows": 155,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several facts fetched and laid out as a file \u00b7 fix",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "walk a site over several pages \u00b7 fix",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "operate a website \u00b7 fix",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read and a date sum on it \u00b7 fix",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact found on the open web \u00b7 fix",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "scrape a page to a file \u00b7 fix",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact from a site and a date sum on it \u00b7 fix",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "scrape a page to a file \u00b7 pair",
+   2911.3     "rows": 26,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several facts fetched and laid out as a file \u00b7 pair",
+   2911.3     "rows": 9,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact from a site and a date sum on it \u00b7 pair",
+   2911.3     "rows": 10,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read and a date sum on it \u00b7 pair",
+   2911.3     "rows": 8,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a log read and counted into a file \u00b7 fix",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "walk a site over several pages \u00b7 pair",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact found on the open web \u00b7 pair",
+   2911.3     "rows": 16,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table grouped, each group's total and mean saved \u00b7 first",
+   2911.3     "rows": 102,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a long table turned wide \u00b7 first",
+   2911.3     "rows": 105,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table cut to one row a key, the latest kept \u00b7 first",
+   2911.3     "rows": 126,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the blanks of a table filled by a rule \u00b7 first",
+   2911.3     "rows": 186,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the percent change between two columns, rounded by a rule \u00b7 first",
+   2911.3     "rows": 174,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "JSON lines read and counted by a nested field \u00b7 first",
+   2911.3     "rows": 353,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "emails and phones found in a messy message \u00b7 first",
+   2911.3     "rows": 252,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "names turned and sorted \u00b7 first",
+   2911.3     "rows": 318,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the most frequent words of a text \u00b7 first",
+   2911.3     "rows": 255,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a server log's matching lines counted by class \u00b7 first",
+   2911.3     "rows": 283,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a markdown table turned into CSV \u00b7 first",
+   2911.3     "rows": 277,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a text split into sentences \u00b7 first",
+   2911.3     "rows": 204,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a class with rules, with hidden tests \u00b7 first",
+   2911.3     "rows": 372,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a state machine from a table, with hidden tests \u00b7 first",
+   2911.3     "rows": 345,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a cache that forgets the least recently used, with hidden tests \u00b7 first",
+   2911.3     "rows": 414,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a parser for a tiny language, with hidden tests \u00b7 first",
+   2911.3     "rows": 320,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "an order of tasks by their dependencies, with hidden tests \u00b7 first",
+   2911.3     "rows": 381,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the regions of a grid, with hidden tests \u00b7 first",
+   2911.3     "rows": 312,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a parser for a tiny language, with hidden tests \u00b7 fix",
+   2911.3     "rows": 12,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table cut to one row a key, the latest kept \u00b7 fix",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "an order of tasks by their dependencies, with hidden tests \u00b7 fix",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a text split into sentences \u00b7 fix",
+   2911.3     "rows": 7,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "emails and phones found in a messy message \u00b7 fix",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the percent change between two columns, rounded by a rule \u00b7 pair",
+   2911.3     "rows": 23,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a state machine from a table, with hidden tests \u00b7 fix",
+   2911.3     "rows": 19,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the blanks of a table filled by a rule \u00b7 fix",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the regions of a grid, with hidden tests \u00b7 fix",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table cut to one row a key, the latest kept \u00b7 pair",
+   2911.3     "rows": 5,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the percent change between two columns, rounded by a rule \u00b7 fix",
+   2911.3     "rows": 7,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a long table turned wide \u00b7 pair",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table grouped, each group's total and mean saved \u00b7 pair",
+   2911.3     "rows": 9,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a cache that forgets the least recently used, with hidden tests \u00b7 fix",
+   2911.3     "rows": 20,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "names turned and sorted \u00b7 fix",
+   2911.3     "rows": 15,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a long table turned wide \u00b7 fix",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a server log's matching lines counted by class \u00b7 fix",
+   2911.3     "rows": 9,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the blanks of a table filled by a rule \u00b7 pair",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "names turned and sorted \u00b7 pair",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "JSON lines read and counted by a nested field \u00b7 fix",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a markdown table turned into CSV \u00b7 pair",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "an order of tasks by their dependencies, with hidden tests \u00b7 pair",
+   2911.3     "rows": 16,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a parser for a tiny language, with hidden tests \u00b7 pair",
+   2911.3     "rows": 13,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a class with rules, with hidden tests \u00b7 fix",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a cache that forgets the least recently used, with hidden tests \u00b7 pair",
+   2911.3     "rows": 13,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the most frequent words of a text \u00b7 pair",
+   2911.3     "rows": 10,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a state machine from a table, with hidden tests \u00b7 pair",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the most frequent words of a text \u00b7 fix",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a class with rules, with hidden tests \u00b7 pair",
+   2911.3     "rows": 21,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a text split into sentences \u00b7 pair",
+   2911.3     "rows": 23,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "translate a sentence \u00b7 fix",
+   2911.3     "rows": 23,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a markdown table turned into CSV \u00b7 fix",
+   2911.3     "rows": 15,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "emails and phones found in a messy message \u00b7 pair",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the regions of a grid, with hidden tests \u00b7 pair",
+   2911.3     "rows": 12,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table grouped, each group's total and mean saved \u00b7 fix",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "operate a website \u00b7 pair",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a thing to know \u00b7 fix",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "several tasks in one \u00b7 mend \u00b7 new",
+   2911.3     "rows": 116,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a fact read from a source \u00b7 mend \u00b7 new",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "scrape a page to a file \u00b7 mend \u00b7 new",
+   2911.3     "rows": 11,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a module of two functions, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 23,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "sum up a text \u00b7 mend \u00b7 new",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a join over two small tables \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a log read and counted into a file \u00b7 mend \u00b7 new",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the weekday of a date \u00b7 mend \u00b7 new",
+   2911.3     "rows": 1,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "JSON lines read and counted by a nested field \u00b7 mend \u00b7 new",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table cut to one row a key, the latest kept \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a long table turned wide \u00b7 mend \u00b7 new",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a table grouped, each group's total and mean saved \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the percent change between two columns, rounded by a rule \u00b7 mend \u00b7 new",
+   2911.3     "rows": 7,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "an order of tasks by their dependencies, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 16,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a parser for a tiny language, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a cache that forgets the least recently used, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a state machine from a table, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 2,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a class with rules, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 8,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "follow a form to the letter \u00b7 mend \u00b7 new",
+   2911.3     "rows": 4,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a text split into sentences \u00b7 mend \u00b7 new",
+   2911.3     "rows": 3,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "the regions of a grid, with hidden tests \u00b7 mend \u00b7 new",
+   2911.3     "rows": 6,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "translate a sentence \u00b7 mend \u00b7 new",
+   2911.3     "rows": 7,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null
+   2911.3    },
+   2911.3    {
+   2911.3     "subject": "a markdown table turned into CSV \u00b7 mend \u00b7 new",
+   2911.3     "rows": 7,
+   2911.3     "passes": 0,
+   2911.3     "loss_first": null,
+   2911.3     "loss_last": null,
+   2911.3     "new_hard": true
+   2911.3    }
+   2911.3   ],
+   2911.3   "kept_back": {
+   2911.3    "JSON lines read and counted by a nested field": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a cache that forgets the least recently used, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a class with rules, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a fact found on the open web": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 1,
+   2911.3     "before": 0.0012,
+   2911.3     "after": 0.0012
+   2911.3    },
+   2911.3    "a fact from a site and a date sum on it": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a fact read and a date sum on it": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 2,
+   2911.3     "before": 0.0009,
+   2911.3     "after": 0.0009
+   2911.3    },
+   2911.3    "a join over two small tables": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a log read and counted into a file": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a long table turned wide": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a markdown table turned into CSV": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a module of two functions, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a number with given properties": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a parser for a tiny language, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a server log's matching lines counted by class": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a state machine from a table, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a table cut to one row a key, the latest kept": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a table grouped, each group's total and mean saved": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "a text split into sentences": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "an order of tasks by their dependencies, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "emails and phones found in a messy message": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "follow a form to the letter": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "names turned and sorted": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "operate a website": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 1,
+   2911.3     "before": 0.0059,
+   2911.3     "after": 0.0059
+   2911.3    },
+   2911.3    "scrape a page to a file": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 1,
+   2911.3     "before": 0.0036,
+   2911.3     "after": 0.0035
+   2911.3    },
+   2911.3    "several facts fetched and laid out as a file": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 1,
+   2911.3     "before": 0.0004,
+   2911.3     "after": 0.0004
+   2911.3    },
+   2911.3    "several tasks in one": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "the blanks of a table filled by a rule": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "the most frequent words of a text": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "the percent change between two columns, rounded by a rule": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "the regions of a grid, with hidden tests": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 0,
+   2911.3     "before": null,
+   2911.3     "after": null
+   2911.3    },
+   2911.3    "walk a site over several pages": {
+   2911.3     "lessons": 2,
+   2911.3     "rows": 1,
+   2911.3     "before": 0.0003,
+   2911.3     "after": 0.0003
+   2911.3    }
+   2911.3   },
+   2911.3   "rows_by_kind": {
+   2911.3    "JSON lines read and counted by a nested field": {
+   2911.3     "given": 4,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a cache that forgets the least recently used, with hidden tests": {
+   2911.3     "given": 8,
+   2911.3     "too_long": 2,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a class with rules, with hidden tests": {
+   2911.3     "given": 8,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a fact found on the open web": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "a fact from a site and a date sum on it": {
+   2911.3     "given": 3,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "a fact read and a date sum on it": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "a fact read from a source": {
+   2911.3     "given": 1,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a join over two small tables": {
+   2911.3     "given": 3,
+   2911.3     "too_long": 1,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a log read and counted into a file": {
+   2911.3     "given": 1,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a long table turned wide": {
+   2911.3     "given": 4,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a markdown table turned into CSV": {
+   2911.3     "given": 7,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a module of two functions, with hidden tests": {
+   2911.3     "given": 24,
+   2911.3     "too_long": 1,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a number with given properties": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "a parser for a tiny language, with hidden tests": {
+   2911.3     "given": 4,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a server log's matching lines counted by class": {
+   2911.3     "given": 13,
+   2911.3     "too_long": 13,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a state machine from a table, with hidden tests": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a table cut to one row a key, the latest kept": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a table grouped, each group's total and mean saved": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "a text split into sentences": {
+   2911.3     "given": 3,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "an order of tasks by their dependencies, with hidden tests": {
+   2911.3     "given": 16,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "follow a form to the letter": {
+   2911.3     "given": 4,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "scrape a page to a file": {
+   2911.3     "given": 11,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "several facts fetched and laid out as a file": {
+   2911.3     "given": 2,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "several tasks in one": {
+   2911.3     "given": 141,
+   2911.3     "too_long": 25,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "sum up a text": {
+   2911.3     "given": 1,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "the blanks of a table filled by a rule": {
+   2911.3     "given": 4,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "the most frequent words of a text": {
+   2911.3     "given": 5,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 1
+   2911.3    },
+   2911.3    "the percent change between two columns, rounded by a rule": {
+   2911.3     "given": 7,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "the regions of a grid, with hidden tests": {
+   2911.3     "given": 11,
+   2911.3     "too_long": 5,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "the weekday of a date": {
+   2911.3     "given": 1,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    },
+   2911.3    "translate a sentence": {
+   2911.3     "given": 7,
+   2911.3     "too_long": 0,
+   2911.3     "skipped_memory": 0,
+   2911.3     "trained": 0
+   2911.3    }
+   2911.3   },
+   2911.3   "memory": {
+   2911.3    "peak_gb": 16.36,
+   2911.3    "min_available_gb": 5.49,
+   2911.3    "swap_peak_gb": 0.0,
+   2911.3    "rows_skipped": 0,
+   2911.3    "skipped_by_subject": {},
+   2911.3    "cost_per_piece_mb": 15.605,
+   2911.3    "formula_per_piece_mb": 10.062,
+   2911.3    "spare_gb": 1.0
+   2911.3   },
+   2911.3   "file": "/tmp/HiveMIND0.2/cells/members/t80+g82code.gguf",
+   2911.3   "megabytes": 38.0
+   2911.3  }

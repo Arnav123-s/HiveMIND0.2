@@ -301,3 +301,95 @@ def test_the_notebook_drops_the_mismatched_vision_packages_and_checks_imports_be
     dry = next(i for i, c in enumerate(cells) if "--dry-run" in c)
     assert '"uninstall", "-y", "-q", "torchvision", "torchaudio"' in cells[install]
     assert "--import-check" in cells[install] and install < dry
+
+
+# --- real fixture tests (regression guard for the multi-line JSON parser) ------------------------------------
+
+FIXTURE_DIR = ROOT / "tests" / "fixtures"
+
+
+def load_log_fixture(path):
+    """Read a stamped log file (format '{stamp:9.1f}  {line}') into the [(stamp, text), ...] list that run() produces.
+    Returns {"lines": [...], "seconds": last_stamp + 0.1, "exit": 0, "killed_by_timeout": False, "memory": []}."""
+    lines = []
+    rx = re.compile(r"^\s*([\d.]+)  (.*)")
+    for raw in Path(path).read_text().splitlines():
+        m = rx.match(raw)
+        if m:
+            lines.append((float(m.group(1)), m.group(2)))
+    total = (lines[-1][0] + 0.1) if lines else 0.0
+    return {"lines": lines, "seconds": total, "exit": 0, "killed_by_timeout": False, "memory": []}
+
+
+def test_the_original_r2_fixture_parses_fully():
+    """Fixture 1: 2026-11-28 original run, 9 passes. The multi-line JSON parser must find the summary and phases."""
+    r = load_log_fixture(FIXTURE_DIR / "r2-train-20261128-original.log")
+    _k, summ = P.summary(r["lines"])
+    assert summ is not None, "summary() returned None — multi-line JSON not assembled"
+    assert summ["passes"] == 9 and summ["seconds"] == 1852 and abs(summ["seconds_a_row"] - 205.8) < 0.1
+    ph = P.phases(r)
+    assert ph["blockers"] == [], f"unexpected blockers: {ph['blockers']}"
+    w = ph["window"]
+    assert w["passes_s"] > 0 and w["held_back_remeasure_s"] > 0
+    assert ph["throughput"]["passes"] == 9
+    assert abs(w["seconds"] - summ["seconds"]) <= 2  # phase window ≈ trainer's counter
+
+
+def test_the_r2_rerun_fixture_parses_fully():
+    """Fixture 2: 2026-11-29 re-run, 24 passes. Had one step record but still must parse via summary JSON."""
+    r = load_log_fixture(FIXTURE_DIR / "r2-train-20261129-rerun.log")
+    _k, summ = P.summary(r["lines"])
+    assert summ is not None, "summary() returned None — multi-line JSON not assembled"
+    assert summ["passes"] == 24 and summ["seconds"] == 4779 and abs(summ["seconds_a_row"] - 199.1) < 0.1
+    ph = P.phases(r)
+    assert ph["blockers"] == [], f"unexpected blockers: {ph['blockers']}"
+    w = ph["window"]
+    assert w["passes_s"] > 0 and w["held_back_remeasure_s"] > 0
+    assert ph["throughput"]["passes"] == 24
+    assert abs(w["seconds"] - summ["seconds"]) <= 2
+
+
+def test_the_summary_parser_handles_multiline_json_and_reports_unverified_partials():
+    """Discriminating condition: grow.py prints json.dumps(..., indent=1) so the outer '{' / '}' are bare unindented
+    lines; json.loads('{') raises ValueError. The old single-line path silently skips both and returns (None, None)."""
+    # multi-line block: the form grow.py actually prints (indent=1, outer braces at column 0)
+    multiline = [
+        (1.0, "memory guard: 20.0 GB available"),
+        (5.0, "{"),
+        (5.0, ' "seconds": 500,'),
+        (5.0, ' "passes": 5,'),
+        (5.0, ' "seconds_a_row": 100.0'),
+        (5.0, "}"),
+    ]
+    k, s = P.summary(multiline)
+    assert s is not None and s["seconds"] == 500 and s["passes"] == 5 and k == 1
+    # single-line compact JSON still works (backward compat; used by synthetic test fixtures)
+    compact = [(1.0, json.dumps({"seconds": 500, "passes": 5, "seconds_a_row": 100.0}))]
+    _k2, s2 = P.summary(compact)
+    assert s2 is not None and s2["seconds"] == 500
+    # when no JSON block exists, _partial_summary finds UNVERIFIED values in individual log lines
+    no_summary = [
+        (1.0, 'memory guard: ...'),
+        (5.0, ' "seconds": 300,'),
+        (5.0, ' "passes": 3,'),
+    ]
+    partials = P._partial_summary(no_summary)
+    assert partials.get("seconds") == "300" and partials.get("passes") == "3"
+    # phases() blocker message names the specific check and includes UNVERIFIED partials
+    ph = P.phases({"lines": no_summary, "seconds": 10.0})
+    assert ph["blockers"]
+    b = ph["blockers"][0]
+    assert "compact single-line" in b and "column 0" in b and "UNVERIFIED" in b
+    assert "seconds=300" in b and "passes=3" in b
+
+
+def test_the_train_thread_count_is_stored_in_results(tmp_path, monkeypatch):
+    """main() must store train_threads in results.json (Part 2: thread pin to physical core count)."""
+    monkeypatch.setattr(P, "import_check", lambda: {"ok": True, "torch": "2.0", "transformers": "4.0", "peft": "0.7",
+                                                    "torchvision_installed": False, "seconds": 0.1})
+    out = tmp_path / "out"
+    assert P.main(["--dry-run", "--work", str(tmp_path / "w"), "--out", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    assert "train_threads" in res and isinstance(res["train_threads"], int) and res["train_threads"] > 0
+    rep = (out / "report.md").read_text()
+    assert f"Training threads: {res['train_threads']}" in rep and "OMP_NUM_THREADS" in rep

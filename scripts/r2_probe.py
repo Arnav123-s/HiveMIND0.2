@@ -326,19 +326,45 @@ def steady(steps, warm_share=0.3):
 
 
 def summary(lines):
-    """(index, dict) of the trainer's end-of-run summary: the last line that is a JSON object holding SUMMARY_FIELDS
-    (grow.py main prints json.dumps(train(...)) on one line, after the GGUF is written). (None, None) if there is none."""
+    """(index, dict) of the trainer's end-of-run summary: the last JSON object holding SUMMARY_FIELDS.
+    grow.py train prints json.dumps(train(...), indent=1), so the outer braces are unindented bare '{' / '}'
+    lines; compact single-line JSON (tests) is also accepted. (None, None) if neither form is found."""
+    # first try: compact single-line JSON on one line
     for k in range(len(lines) - 1, -1, -1):
         txt = lines[k][1].strip()
-        if not txt.startswith("{"):
-            continue
-        try:
-            d = json.loads(txt)
-        except ValueError:
-            continue
-        if isinstance(d, dict) and all(f in d for f in SUMMARY_FIELDS):
-            return k, d
+        if txt.startswith("{"):
+            try:
+                d = json.loads(txt)
+                if isinstance(d, dict) and all(f in d for f in SUMMARY_FIELDS):
+                    return k, d
+            except ValueError:
+                pass
+    # second try: multi-line pretty-printed JSON (indent=1 → outer braces at column 0, inner lines have ≥1 space)
+    end_k = next((k for k in range(len(lines) - 1, -1, -1) if lines[k][1] == "}"), None)
+    if end_k is not None:
+        start_k = next((k for k in range(end_k - 1, -1, -1) if lines[k][1] == "{"), None)
+        if start_k is not None:
+            block = "\n".join(ln[1] for ln in lines[start_k:end_k + 1])
+            try:
+                d = json.loads(block)
+                if isinstance(d, dict) and all(f in d for f in SUMMARY_FIELDS):
+                    return start_k, d
+            except ValueError:
+                pass
     return None, None
+
+
+def _partial_summary(lines):
+    """Regex-extracted values for SUMMARY_FIELDS from individual log lines. Used in blockers as UNVERIFIED partials
+    when summary() finds no complete JSON block: they come from individual trainer log lines, not a parsed object."""
+    found = {}
+    for _, ln in lines:
+        for field in SUMMARY_FIELDS:
+            if field not in found:
+                m = re.search(r'"' + field + r'":\s*([\d.]+)', ln)
+                if m:
+                    found[field] = m.group(1)
+    return found
 
 
 def _at(lines, rx, start=0, stop=None):
@@ -366,8 +392,13 @@ def phases(r):
     k_ready, ready = _at(lines, READY)
     out = {"blockers": blockers}
     if summ is None:
-        blockers.append("no end-of-run summary JSON in the trainer's output (it prints one line holding "
-                        + ", ".join(SUMMARY_FIELDS) + "): the run did not finish, or its format changed")
+        partials = _partial_summary(lines)
+        partial_str = ("; UNVERIFIED partial values from individual log lines: "
+                       + ", ".join(f"{f}={partials[f]}" for f in SUMMARY_FIELDS if f in partials)) if partials else ""
+        blockers.append("no end-of-run summary JSON in the trainer's output (looked for a compact single-line object "
+                        "and for an indented block whose outer '{' / '}' are at column 0, both holding "
+                        + ", ".join(SUMMARY_FIELDS) + "); the run did not finish, or the JSON format changed"
+                        + partial_str)
     if ready is None:
         blockers.append("no 'memory guard:' line: the start of the training window has no timestamp")
     if blockers:
@@ -475,8 +506,10 @@ def report(res):
     m, s, e, ck = res.get("machine", {}), res.get("steady") or {}, res.get("extrapolation") or {}, res.get("checkpoint", {})
     peak = res.get("peak_ram_gb")
     L = ["# R2: training speed on this machine (one real g82 child, bounded)", ""]
+    tt = res.get("train_threads")
     L.append(f"Machine: {m.get('cpu', '?')}, {m.get('logical_cpus')} logical CPUs ({m.get('physical_cores', '?')} cores), "
-             f"{m.get('ram_gb', '?')} GB RAM, fast 16-bit math: {'yes' if m.get('avx512_bf16') or m.get('amx') else 'NO (the trainer falls back to 32-bit)'}.")
+             f"{m.get('ram_gb', '?')} GB RAM, fast 16-bit math: {'yes' if m.get('avx512_bf16') or m.get('amx') else 'NO (the trainer falls back to 32-bit)'}."
+             + (f" Training threads: {tt} (pinned to physical core count, OMP_NUM_THREADS={tt})." if tt else ""))
     imp = res.get("imports") or {}
     if imp:
         L.append(f"Trainer imports: {'ok' if imp.get('ok') else 'FAILED'} in {imp.get('seconds')} s (torch {imp.get('torch', '?')}, "
@@ -550,13 +583,14 @@ def main(argv):
     if opts.get("--threads"):
         os.environ["AGENT_TEAM_THREADS"] = str(int(opts["--threads"]))
     res = {"store": STORE, "store_revision": STORE_REVISION, "child": CHILD, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-           "measure_minutes": measure, "blockers": []}
+           "measure_minutes": measure, "blockers": [], "train_threads": None}
 
     def save():
         (out / "results.json").write_text(json.dumps(res, indent=1, default=str))
         (out / "report.md").write_text(report(res))
 
     res["machine"] = machine(work)
+    res["train_threads"] = int(opts.get("--threads") or res["machine"].get("physical_cores") or os.cpu_count() or 2)
     res["imports"] = import_check()
     if not res["imports"]["ok"]:
         res["blockers"].append("environment: the trainer's import chain fails (nothing was downloaded): "
@@ -597,7 +631,8 @@ def main(argv):
     res["setup"] = {"download_s": round(time.time() - t_setup, 1)}
     save()
     # the main measurement: the trainer's own clock is `measure` minutes; a hard stop well after it
-    main_run = run(command(files["rows"], files["parent"], files["trunk"], int(measure)), out / "train-main.log", timeout_s=(measure + 45) * 60)
+    main_run = run(command(files["rows"], files["parent"], files["trunk"], int(measure)), out / "train-main.log",
+                   timeout_s=(measure + 45) * 60, env={"OMP_NUM_THREADS": str(res["train_threads"])})
     pm = parse(main_run)
     res["main_run"] = {"exit": main_run["exit"], "seconds": main_run["seconds"], "killed_by_timeout": main_run["killed_by_timeout"],
                        "step_records": len(pm["steps"]), "last_step": pm["steps"][-1]["step"] if pm["steps"] else None}
@@ -631,7 +666,7 @@ def main(argv):
         keep = work / "probe-parent.safetensors"
         shutil.copyfile(adapter, keep)
         rr = run(command(files["rows"], keep, files["trunk"], int(reload_min), name=RELOAD_NAME, parent_cell=CHILD["name"], read=0, judged=0, limit=40),
-                 out / "train-reload.log", timeout_s=(reload_min + 30) * 60)
+                 out / "train-reload.log", timeout_s=(reload_min + 30) * 60, env={"OMP_NUM_THREADS": str(res["train_threads"])})
         pr = parse(rr)
         res["checkpoint"].update(reload_ready_s=pr["ready_at_s"], reload_exit=rr["exit"], reload_seconds=rr["seconds"])
         rph = phases(rr)
