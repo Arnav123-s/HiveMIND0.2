@@ -245,11 +245,23 @@ def eval_row(
 # S_trunk arm
 # ---------------------------------------------------------------------------
 
-def arm_trunk(url: str, tasks: list, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> list:
-    """Run every task through the trunk (no cell adapter).  Returns list of row dicts."""
+def arm_trunk(
+    url: str,
+    tasks: list,
+    max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
+    system_prompt: str | None = None,
+) -> list:
+    """Run every task through the trunk (no cell adapter).  Returns list of row dicts.
+
+    Pass the same system_prompt to every arm in a Gate 0 run to satisfy the pinning contract
+    (clause 9 of the Gate 0 contract).  None means no system message (bare DNA default).
+    """
     rows = []
     for task in tasks:
-        messages = [{"role": "user", "content": task["prompt"]}]
+        messages = []
+        if system_prompt is not None:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": task["prompt"]})
         row = eval_row(
             url, task["id"], "S_trunk", messages,
             task["check_fn"], task.get("answer"),
@@ -263,17 +275,26 @@ def arm_trunk(url: str, tasks: list, max_new_tokens: int = DEFAULT_MAX_NEW_TOKEN
 # S_trunk@k arm — PACE compute-matched baseline
 # ---------------------------------------------------------------------------
 
-def arm_trunk_k(url: str, tasks: list, k: int, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> list:
+def arm_trunk_k(
+    url: str,
+    tasks: list,
+    k: int,
+    max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
+    system_prompt: str | None = None,
+) -> list:
     """S_trunk@k: trunk sampled k times per task, oracle best (PASS if any sample passes).
 
     k should equal the number of forward passes the collective arm makes per task.
     This is the PACE compute-matched baseline: the collective arm earns nothing if the trunk
-    already solves it k-shot.
+    already solves it k-shot.  Pass the same system_prompt as other arms (Gate 0 pinning contract).
     """
     rows = []
     arm_name = f"S_trunk@{k}"
     for task in tasks:
-        messages = [{"role": "user", "content": task["prompt"]}]
+        messages = []
+        if system_prompt is not None:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": task["prompt"]})
         sample_rows = []
         for _ in range(k):
             row = eval_row(
@@ -310,15 +331,22 @@ def arm_collective(
     decode_fn,
     arm_name: str = "S_collective",
     max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
+    system_prompt: str | None = None,
 ) -> list:
     """Run the collective arm.  `decode_fn(url, messages, max_new_tokens)` returns a _decode()-style dict.
 
     The caller (e.g. fusion_probe.py) owns the multi-cell logic; this wrapper enforces the contract
     (loop detection, token cap, INFRA_ERROR retry) around whatever decode_fn produces.
+
+    decode_fn MUST return aggregate tokens_generated across all turns/seats/repairs for this task
+    (Gate 0 aggregate token budget clause).  Pass the same system_prompt as other arms.
     """
     rows = []
     for task in tasks:
-        messages = [{"role": "user", "content": task["prompt"]}]
+        messages = []
+        if system_prompt is not None:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": task["prompt"]})
         last_error = None
         for attempt in range(MAX_RETRIES + 1):
             try:

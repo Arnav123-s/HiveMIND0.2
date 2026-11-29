@@ -93,6 +93,50 @@ it has gained something a compute-matched trunk would not have achieved alone.
 
 ---
 
+## Gate 0 Contract (Amendment 1 — 2026-11-29)
+
+Gate 0 is the fair gate that runs before/after on each seed in the generation's paired gate.
+These clauses apply whenever Gate 0 compares arms (bare DNA vs cells, trunk vs collective).
+
+### 8. Cold adapter switches required
+
+Gate 0 runs with **cold adapter switches**: the server must load each cell adapter fresh before
+each arm's evaluation (no warm-start residue from a prior arm's KV cache).  
+Layer-split KV-cache sharing is **explicitly NOT a prerequisite** and is out of scope for Gate 0.  
+Operational requirement: restart the ik_llama.cpp server (or swap adapters with `cache_prompt=False`
+per the pin warning in `docs/AGENTS.md`) between arm runs.
+
+### 9. Pinned prompt, system message, fixtures, and sampling across arms
+
+All arms in the same Gate 0 run MUST receive **identical inputs**:
+
+- **System message**: pass the same `system_prompt` (or `None`) to `arm_trunk`, `arm_trunk_k`,
+  and `arm_collective`.  Bare DNA and cells currently get different default system orders inside
+  `team/solo.py`; `fair_exam.py`'s arm functions are independent of that path, so the caller
+  pins it here.  `arm_trunk`, `arm_trunk_k`, and `arm_collective` now accept `system_prompt: str | None = None`;
+  prepend a `{"role": "system", ...}` message when provided.
+- **Fixtures and task set**: identical tasks list for all arms.
+- **Sampling**: `temperature=0.0`, `top_k=0`, `top_p=1.0` (already enforced by `_decode()`; not caller-settable).
+- **Retrieval and tool list** (Gate 0 runner): see blocker `GATE0_RUNNER_TOOLS_RETRIEVAL` — out of scope for this PR; callers must not pass tools to either arm until that ledger item is resolved.
+
+### 10. ONE aggregate generated-token budget per task per arm
+
+The token budget (`max_new_tokens`) applies to the **aggregate** tokens generated per task per arm,
+across all turns, seats, and repairs.  For `arm_trunk` and `arm_trunk_k` this is naturally one call.
+For `arm_collective`, `decode_fn` MUST return `tokens_generated` as the **sum across all
+turns/seats/repairs** for that task — not just the final turn.  The harness enforces the loop-halt
+and token-cap checks on the aggregate text; callers are responsible for aggregating before returning.
+
+### 11. Infrastructure timeouts recorded separately from wrong answers
+
+`INFRA_ERROR` rows (server crash, watchdog, HTTP error after all retries) are **excluded** from
+the pass-rate denominator and from wrong-answer counts.  They are emitted in the row stream with
+`score=0` but are not counted in `summarise()`.  A Gate 0 report MUST include a separate
+`infra_errors` count alongside `pass`, `wrong_clean`, `loop_halt`, `token_cap_trunc` counts.
+This is already implemented; callers must not suppress `INFRA_ERROR` rows or fold them into wrong answers.
+
+---
+
 ## API
 
 ```python
@@ -138,3 +182,4 @@ with `{text, tokens_generated, tok_per_s, capped}`.  The harness enforces contra
 | `TOKEN_APPROX` | ASSUMPTION | 32-token loop-halt uses whitespace-split words as a token proxy. The ternary server does not expose per-token IDs in `/v1/chat/completions`. The approximation may miss loops in languages without whitespace delimiters (e.g. Chinese). Current task distribution is English-dominant. |
 | `EXPECTED_TOK_S` | ASSUMPTION | Default `expected_tok_per_s=10.0` is a conservative floor from stage_probe measurements. Callers should pass a calibrated value from recent runs. |
 | `R4_TRANSCRIPTS_NOT_IN_REPO` | BLOCKER (triage_timeouts.py) | R4 attempt-3 transcripts lived in the Colab session that ran them; they were not committed. `triage_timeouts.py` works on any `--dir` given, and emits a named-blocker row for each missing transcript ID. Classification counts are therefore 0 / 0 / N (all UNREADABLE) on the repo alone. |
+| `GATE0_RUNNER_TOOLS_RETRIEVAL` | LEDGER (Gate 0 runner) | Full tools/retrieval/sampling pinning across arms requires the Gate 0 runner (not `fair_exam.py`) to control which tools and retrieval context each arm receives. `arm_trunk` and `arm_trunk_k` currently call the ternary server directly with no tools; `arm_collective` delegates to `decode_fn`. Pinning tools and retrieval is a Gate 0 runner responsibility — callers must not pass tools to either arm until a Gate 0 runner PR implements and tests the pinned tool lists. This item is out of scope for Job 16. |
