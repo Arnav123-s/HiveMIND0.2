@@ -92,15 +92,59 @@ def build_tasks(exam_rows: list) -> list:
 # Adapter management (ik_llama.cpp /lora-adapters, AGENTS.md §3 safety rules)
 # ---------------------------------------------------------------------------
 
+def _cell_name_from_path(p: Path) -> str:
+    """Extract the cell name from any GGUF naming convention.
+
+    Examples:
+        t80+g81trunk.gguf          → 'g81trunk'   (members/ naming)
+        g81_t80.g81trunk.gguf      → 'g81trunk'   (cache/ naming: store_path.replace('/', '_'))
+        t80.g81trunk.gguf          → 'g81trunk'   (store name)
+    """
+    stem = p.stem
+    if "+" in stem:
+        return stem.split("+", 1)[1]
+    if "." in stem:
+        return stem.rsplit(".", 1)[1]
+    return stem
+
+
 def swap_adapter(url: str, gguf_path: str | None, retries: int = 3) -> None:
     """Cold-swap the LoRA adapter on the ik_llama.cpp server.
 
     Pass gguf_path=None to unload all adapters (bare DNA / B0 mode).
+    Adapters must be pre-loaded at server startup with --lora ... --lora-init-without-apply.
+    Matches by cell name (not path) so download-cache paths work alongside members/ paths.
     Uses cache_prompt=False on the NEXT request (caller's responsibility per AGENTS.md #2854).
     Never enables -fa / --flash-attn (AGENTS.md §3 warning).
     """
     endpoint = url.rstrip("/") + "/lora-adapters"
-    body: list = [] if gguf_path is None else [{"id": 0, "path": str(gguf_path), "scale": 1.0}]
+
+    if gguf_path is None:
+        body: list = []
+    else:
+        # GET currently loaded adapters, find target by cell name, POST all with target at 1.0
+        req_get = urllib.request.Request(endpoint, method="GET")
+        try:
+            with urllib.request.urlopen(req_get, timeout=15) as r:
+                loaded = json.load(r)
+        except Exception as exc:
+            raise RuntimeError(f"swap_adapter: GET /lora-adapters failed: {exc}")
+
+        target_cell = _cell_name_from_path(Path(str(gguf_path)))
+        target_id: int | None = None
+        for a in loaded:
+            if _cell_name_from_path(Path(str(a.get("path", "")))) == target_cell:
+                target_id = a["id"]
+                break
+        if target_id is None:
+            raise RuntimeError(
+                f"swap_adapter: adapter '{target_cell}' not pre-loaded at server startup.\n"
+                f"Loaded adapters: {[a.get('path') for a in loaded]}\n"
+                "Ensure the adapter GGUF is in HIVE_ADAPTERS_HOME when the server starts."
+            )
+        body = [{"id": a["id"], "scale": 1.0 if a["id"] == target_id else 0.0}
+                for a in loaded]
+
     data = json.dumps(body).encode()
     req = urllib.request.Request(
         endpoint, data=data,

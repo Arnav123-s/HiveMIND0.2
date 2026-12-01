@@ -16,6 +16,40 @@ sys.path.insert(0, str(ROOT))
 
 
 # ---------------------------------------------------------------------------
+# _cell_name_from_path
+# ---------------------------------------------------------------------------
+
+class TestCellNameFromPath:
+    def test_members_naming(self):
+        from scripts.gate0_run import _cell_name_from_path
+        assert _cell_name_from_path(Path("t80+g81trunk.gguf")) == "g81trunk"
+
+    def test_cache_naming(self):
+        from scripts.gate0_run import _cell_name_from_path
+        # cache dir: store_path.replace("/", "_") → "g81_t80.g81trunk.gguf"
+        assert _cell_name_from_path(Path("g81_t80.g81trunk.gguf")) == "g81trunk"
+
+    def test_store_naming(self):
+        from scripts.gate0_run import _cell_name_from_path
+        assert _cell_name_from_path(Path("t80.g81sources.gguf")) == "g81sources"
+
+    def test_role_cells(self):
+        from scripts.gate0_run import _cell_name_from_path
+        for cell in ("g81trunk", "g81sources", "g81code", "g81data", "g81words"):
+            assert _cell_name_from_path(Path(f"t80+{cell}.gguf")) == cell
+            assert _cell_name_from_path(Path(f"g81_t80.{cell}.gguf")) == cell
+
+    def test_full_path_still_works(self):
+        from scripts.gate0_run import _cell_name_from_path
+        assert _cell_name_from_path(
+            Path("/content/members/t80+g81code.gguf")
+        ) == "g81code"
+        assert _cell_name_from_path(
+            Path("/content/cells/g81_t80.g81code.gguf")
+        ) == "g81code"
+
+
+# ---------------------------------------------------------------------------
 # Shared real-shape fixtures
 # ---------------------------------------------------------------------------
 
