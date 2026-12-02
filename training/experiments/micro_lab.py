@@ -301,12 +301,16 @@ class BiVote:
     stagger=True -> stateless hash-phased initialization and reset.
     servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
+    matched_snr=True -> gamma=0.98 with noise-matched real-valued raw votes.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
-                 stagger=False, servo=False, kawasaki=False):
+                 stagger=False, servo=False, kawasaki=False, matched_snr=False):
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
+        self.matched_snr = matched_snr
+        if matched_snr:
+            gamma = 0.98
         self.thresholds = []  # one FP32 value per row, only with servo
         self.swaps = 0
         self.ortho, self.pwm = ortho, pwm
@@ -349,7 +353,19 @@ class BiVote:
             [{"params": shared, "lr": lr_shared},
              {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
+        if matched_snr:
+            self.prev_votes = [None] * len(self.layers)
+            self.snr_rng = torch.Generator().manual_seed(seed + 2)
         self.install()
+    def _matched_vote(self, i, raw):
+        prev = self.prev_votes[i]
+        self.prev_votes[i] = raw.detach().clone()
+        if prev is None:
+            return 0.25 * raw
+        sigma = (raw - prev).square().mean(dim=1, keepdim=True).sqrt() / math.sqrt(2)
+        z = torch.randn(raw.shape, dtype=raw.dtype, generator=self.snr_rng)
+        return 0.25 * raw + 0.442 * sigma * z
+
     def _kappa(self, t):
         if t < 0.75 * self.total: return 0.5
         return 0.5 * max(0.0, 1.0 - (t - 0.75 * self.total) / (0.25 * self.total))
@@ -446,6 +462,8 @@ class BiVote:
                 gv = ns3(g) if self.ortho else g
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
+                if self.matched_snr:
+                    gt = self._matched_vote(i, gt)
                 val = self.gamma * self.evid[i].float() \
                     + eta * self.eta_mult[i] * gt
                 fl = torch.floor(val)
@@ -503,10 +521,12 @@ class BiVote:
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
-             stagger=False, servo=False, kawasaki=False):
-    if (stagger or servo or kawasaki) and trainer_name not in (
+             stagger=False, servo=False, kawasaki=False, matched_snr=False):
+    if (stagger or servo or kawasaki or matched_snr) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if matched_snr:
+        gamma = 0.98
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
     model = Tiny(d=dim)
     if trainer_name == "ste":
@@ -516,14 +536,14 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
-                    servo=servo, kawasaki=kawasaki)
+                    servo=servo, kawasaki=kawasaki, matched_snr=matched_snr)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
-                    stagger=stagger, servo=servo, kawasaki=kawasaki)
+                    stagger=stagger, servo=servo, kawasaki=kawasaki, matched_snr=matched_snr)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
-                    kawasaki=kawasaki)
+                    kawasaki=kawasaki, matched_snr=matched_snr)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -562,6 +582,7 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
+            **({"matched_snr": True} if matched_snr else {}),
             "swaps": getattr(tr, "swaps", 0),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
@@ -576,6 +597,8 @@ def main():
     ap.add_argument("--best", default="bin-routeA")
     for flag in ("stagger", "servo", "kawasaki"):
         ap.add_argument("--" + flag, action="store_true")
+    ap.add_argument("--matched-snr", action="store_true",
+                    help="force gamma=0.98 and replace raw votes with matched-SNR votes")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -602,10 +625,11 @@ def main():
     for task, tn, kw in cells:
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
-        if any((args.stagger, args.servo, args.kawasaki)):
+        if any((args.stagger, args.servo, args.kawasaki, args.matched_snr)):
             if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
                 continue
-            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki)
+            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
+                      matched_snr=args.matched_snr)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
