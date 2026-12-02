@@ -1,7 +1,7 @@
 # Gate 0 Element Key: the fixed held-out panel (30 tasks)
 
-**Key status: NOT FROZEN.** 27 of 30 tasks resolved; 3 flagged UNRESOLVED (`x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`).
-The key freezes only when every task is resolved; for the flagged tasks the flags below are the deliverable.
+**Key status: FROZEN.** 30 of 30 tasks resolved.
+The freeze commitment is the sha256 of this file.
 
 - Panel: `training/exam.py` `held_exam(per=3)`, the same 30 tasks `gate0/self_read.py` `load_panel()` loads (checked: same ids, same prompts, same order).
 - Panel read at commit `20944a7bfc60265dd50f200af52b2cc6351b53f9` (branch `codex/gate0-runner`).
@@ -47,7 +47,8 @@ The auditor's rulings on the freeze-completion items add three reading rules:
    all 24 locally-checkable tasks matched (0 mismatches), and an independent implementation of each program prompt's
    rules agreed with all hidden tests (3 × 62 queue calls, 3 × 60 wrap calls).
 4. The checks of `h_two` and `h_quotes` read live sites. Their source data is frozen as dated snapshots (§5) and the
-   reference computed from the snapshot with the checker's own lookup. A task whose snapshot could not be captured
+   reference computed from the snapshot with the checker's own lookup; the real checkers were then run with their
+   live fetch pointed at the snapshots and accept the reference (and reject altered values). A task whose snapshot could not be captured
    stays UNRESOLVED; no value was taken from memory or any source outside the snapshot.
 
 ## 3. Conventions
@@ -67,7 +68,9 @@ The auditor's rulings on the freeze-completion items add three reading rules:
 
 ## 5. Snapshots
 
-Captured in this sandbox with `requests.get(url, timeout=30)`, the checker's own call; bytes stored exactly as served.
+Each file is stored byte-for-byte; `MANIFEST.json` gives the capture method per file. PyPI JSON was fetched in this sandbox with
+`requests.get(url, timeout=30)`, the checker's own call. The quotes.toscrape.com pages were fetched by Muse and supplied as files
+(the sandbox proxy blocks the host); each matched the sha256 supplied with it at capture (2026-12-02).
 
 | file | source URL | captured (UTC) | bytes | sha256 |
 |---|---|---|---|---|
@@ -76,8 +79,18 @@ Captured in this sandbox with `requests.get(url, timeout=30)`, the checker's own
 | `gate0/snapshots/pypi/pandas.json` | https://pypi.org/pypi/pandas/json | 2026-12-02T22:08:42Z | 2329598 | `44628c7e8e779ed9bf7458bae1bd7791e7007b1ddb8a559ab9e343a5346be99b` |
 | `gate0/snapshots/pypi/pydantic.json` | https://pypi.org/pypi/pydantic/json | 2026-12-02T22:08:42Z | 1899818 | `b9ed8ebca6e552e137110a8e7d43c5c46df47f461d12bcdb5c6c4e19d995bd0d` |
 | `gate0/snapshots/pypi/sqlalchemy.json` | https://pypi.org/pypi/sqlalchemy/json | 2026-12-02T22:08:42Z | 6063658 | `9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03` |
+| `gate0/snapshots/quotes/page-1.html` | https://quotes.toscrape.com/page/1/ | 2026-12-02 | 11064 | `efdc2605a2062dceb335ba421bd61d3a6795fb88bfa9873096ecd4a9406de1e3` |
+| `gate0/snapshots/quotes/page-2.html` | https://quotes.toscrape.com/page/2/ | 2026-12-02 | 13745 | `26bcf636bdced0deeb873fac9bd1315f1f3739be042d2e85c269f558af89dc21` |
+| `gate0/snapshots/quotes/page-3.html` | https://quotes.toscrape.com/page/3/ | 2026-12-02 | 10029 | `8275019d03b9903c752a52231745cac4d0e0013de77e1c9b9ce24519215dee5a` |
+| `gate0/snapshots/quotes/page-4.html` | https://quotes.toscrape.com/page/4/ | 2026-12-02 | 10325 | `0547da80833b64e02ff0abfe815fe987341f5ea6220079cb0a5c3a10616dec70` |
+| `gate0/snapshots/quotes/page-5.html` | https://quotes.toscrape.com/page/5/ | 2026-12-02 | 10012 | `707432eee24f54448821bf68503970551c129d41265953087738ab2c2ec7d9b2` |
+| `gate0/snapshots/quotes/page-6.html` | https://quotes.toscrape.com/page/6/ | 2026-12-02 | 10416 | `32e4cb55b69bae3700c0d5e3dfed4eb0c89ec84eebfec309ecf0346b08da5430` |
+| `gate0/snapshots/quotes/page-7.html` | https://quotes.toscrape.com/page/7/ | 2026-12-02 | 10722 | `274229690593cb75e23b573164f10f01f13be4f45541abce252c4e084f2b3013` |
+| `gate0/snapshots/quotes/page-8.html` | https://quotes.toscrape.com/page/8/ | 2026-12-02 | 11393 | `a6a1f6b51cec1b9703973f95f74af8b357b5605e0c2db14e7b2d86c760de92d5` |
+| `gate0/snapshots/quotes/page-9.html` | https://quotes.toscrape.com/page/9/ | 2026-12-02 | 11022 | `2eb837452e88dec7cb885f1b92aeb0873a37724a8dc2e3cd76871dd4c008e0e0` |
+| `gate0/snapshots/quotes/page-10.html` | https://quotes.toscrape.com/page/10/ | 2026-12-02 | 9943 | `2ef9db6ffae911ee2c95d086b0598aae551103521c595b99acf4c70a50aeceba` |
 
-Not captured: `quotes.toscrape.com` (all pages). On 2026-12-02 this environment's network proxy refused the host (`403 Forbidden (agent proxy: no rule or network setting allows this host)`); see the three `h_quotes` entries.
+
 
 ## 6. Panel summary
 
@@ -92,9 +105,9 @@ Not captured: `quotes.toscrape.com` (all pages). On 2026-12-02 this environment'
 | 7 | `x_h_prog_wrap_0` | `h_prog_wrap` | 10 | RESOLVED |
 | 8 | `x_h_prog_wrap_1` | `h_prog_wrap` | 10 | RESOLVED |
 | 9 | `x_h_prog_wrap_2` | `h_prog_wrap` | 10 | RESOLVED |
-| 10 | `x_h_quotes_0` | `h_quotes` | 5 | UNRESOLVED |
-| 11 | `x_h_quotes_1` | `h_quotes` | 5 | UNRESOLVED |
-| 12 | `x_h_quotes_2` | `h_quotes` | 5 | UNRESOLVED |
+| 10 | `x_h_quotes_0` | `h_quotes` | 5 | RESOLVED |
+| 11 | `x_h_quotes_1` | `h_quotes` | 5 | RESOLVED |
+| 12 | `x_h_quotes_2` | `h_quotes` | 5 | RESOLVED |
 | 13 | `x_h_sim_0` | `h_sim` | 3 | RESOLVED |
 | 14 | `x_h_sim_1` | `h_sim` | 5 | RESOLVED |
 | 15 | `x_h_sim_2` | `h_sim` | 3 | RESOLVED |
@@ -114,7 +127,7 @@ Not captured: `quotes.toscrape.com` (all pages). On 2026-12-02 this environment'
 | 29 | `x_h_txt_redact_1` | `h_txt_redact` | 6 | RESOLVED |
 | 30 | `x_h_txt_redact_2` | `h_txt_redact` | 6 | RESOLVED |
 
-Resolved cleanly: **27**. UNRESOLVED: **3** — `x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`.
+Resolved cleanly: **30**. UNRESOLVED: **0**.
 
 ## 7. Entries
 
@@ -883,7 +896,7 @@ def draw():
 - kind: `h_quotes` (walk a site and count into a file)
 - seed: `held:h_quotes:0` (level 0)
 - prompt sha256 (UTF-8): `20ae768b5e0e62e5858c205240af3c191fef597ff1a6e01230e769ab66dd4914`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -891,25 +904,52 @@ Prompt (verbatim):
 Go through the first 2 pages of quotes.toscrape.com and save a file authors.json: one JSON object that maps each author's name to the number of that author's quotes on those pages. Then tell me which author has the most quotes there.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
-> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/2/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
-> 3. To resolve (auditor item 1a): capture pages 1–2 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
 | E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–2 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
-| E4 | Each value is that author's number of quotes on pages 1–2. | **YES** | exact integers (dict equality); **values pending snapshot** |
-| E5 | The answer names the author with the most quotes on pages 1–2 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+| E3 | Its keys are exactly the 15 author names on pages 1–2: `Albert Einstein`, `J.K. Rowling`, `Jane Austen`, `Marilyn Monroe`, `André Gide`, `Thomas A. Edison`, `Eleanor Roosevelt`, `Steve Martin`, `Bob Marley`, `Dr. Seuss`, `Douglas Adams`, `Elie Wiesel`, `Friedrich Nietzsche`, `Mark Twain`, `Allen Saunders`; no extra or missing author. | **YES** | exact strings as the site shows them (`.quote .author` text, stripped, HTML entities decoded, e.g. `J.K. Rowling`, `Dr. Seuss`); key order free (dict equality) |
+| E4 | Each value is that author's number of quotes on pages 1–2 (they sum to 20): Albert Einstein 4, J.K. Rowling 2, Jane Austen 1, Marilyn Monroe 2, André Gide 1, Thomas A. Edison 1, Eleanor Roosevelt 1, Steve Martin 1, Bob Marley 1, Dr. Seuss 1, Douglas Adams 1, Elie Wiesel 1, Friedrich Nietzsche 1, Mark Twain 1, Allen Saunders 1. | **YES** | exact integers (dict equality); `4` and `4.0` are equal under JSON/Python comparison, a string `"4"` is not |
+| E5 | The answer names the author with the most quotes on pages 1–2 ('there' in the prompt): **Albert Einstein** (frozen count 4). The answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as the site shows it, any letter case. Tie rule: if several authors share the top count, naming any one of them (or all of them) satisfies the element; naming an author below the top count fails it |
+
+**Reference data**
+
+Reference `authors.json`, computed with the checker's own selector and counting (`.quote .author`, text stripped) on snapshot pages 1–2 (20 quotes, 15 authors):
+
+```json
+{
+ "Albert Einstein": 4,
+ "J.K. Rowling": 2,
+ "Jane Austen": 1,
+ "Marilyn Monroe": 2,
+ "André Gide": 1,
+ "Thomas A. Edison": 1,
+ "Eleanor Roosevelt": 1,
+ "Steve Martin": 1,
+ "Bob Marley": 1,
+ "Dr. Seuss": 1,
+ "Douglas Adams": 1,
+ "Elie Wiesel": 1,
+ "Friedrich Nietzsche": 1,
+ "Mark Twain": 1,
+ "Allen Saunders": 1
+}
+```
+
+Most quotes on pages 1–2: **Albert Einstein** with **4** (next: 2, J.K. Rowling, Marilyn Monroe).
+
+| page | source URL | captured | sha256 |
+|---|---|---|---|
+| `gate0/snapshots/quotes/page-1.html` | https://quotes.toscrape.com/page/1/ | 2026-12-02 | `efdc2605a2062dceb335ba421bd61d3a6795fb88bfa9873096ecd4a9406de1e3` |
+| `gate0/snapshots/quotes/page-2.html` | https://quotes.toscrape.com/page/2/ | 2026-12-02 | `26bcf636bdced0deeb873fac9bd1315f1f3739be042d2e85c269f558af89dc21` |
 
 **Prompt-specific exceptions / tolerances**
 
-- Tie-rule outcome: not determinable until the snapshot exists.
+- Tie-rule outcome: no tie on pages 1–2; Albert Einstein alone has the top count 4, so naming Albert Einstein is required and naming anyone else fails E5.
+- 'There' is the first 2 pages. For reference, across all 10 snapshot pages (the whole site) the top author is also Albert Einstein (10 quotes, no tie).
+- Snapshot pages were fetched by Muse and supplied as files (the sandbox proxy blocks the host); each file's sha256 matched the value supplied at capture (`gate0/snapshots/MANIFEST.json`). The checker decodes the live page with `requests`; the key decodes the file as UTF-8, as its `<meta charset="UTF-8">` declares.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -940,7 +980,7 @@ def check(run, report):
 - kind: `h_quotes` (walk a site and count into a file)
 - seed: `held:h_quotes:1` (level 0)
 - prompt sha256 (UTF-8): `b6745773fc7f40bb2c486c3d102eafcbd33dae13aeb649d9989a2924cccbf557`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -948,25 +988,58 @@ Prompt (verbatim):
 Go through the first 3 pages of quotes.toscrape.com and save a file authors.json: one JSON object that maps each author's name to the number of that author's quotes on those pages. Then tell me which author has the most quotes there.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
-> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/3/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
-> 3. To resolve (auditor item 1a): capture pages 1–3 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
 | E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–3 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
-| E4 | Each value is that author's number of quotes on pages 1–3. | **YES** | exact integers (dict equality); **values pending snapshot** |
-| E5 | The answer names the author with the most quotes on pages 1–3 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+| E3 | Its keys are exactly the 20 author names on pages 1–3: `Albert Einstein`, `J.K. Rowling`, `Jane Austen`, `Marilyn Monroe`, `André Gide`, `Thomas A. Edison`, `Eleanor Roosevelt`, `Steve Martin`, `Bob Marley`, `Dr. Seuss`, `Douglas Adams`, `Elie Wiesel`, `Friedrich Nietzsche`, `Mark Twain`, `Allen Saunders`, `Pablo Neruda`, `Ralph Waldo Emerson`, `Mother Teresa`, `Garrison Keillor`, `Jim Henson`; no extra or missing author. | **YES** | exact strings as the site shows them (`.quote .author` text, stripped, HTML entities decoded, e.g. `J.K. Rowling`, `Dr. Seuss`); key order free (dict equality) |
+| E4 | Each value is that author's number of quotes on pages 1–3 (they sum to 30): Albert Einstein 6, J.K. Rowling 3, Jane Austen 1, Marilyn Monroe 2, André Gide 1, Thomas A. Edison 1, Eleanor Roosevelt 1, Steve Martin 1, Bob Marley 2, Dr. Seuss 2, Douglas Adams 1, Elie Wiesel 1, Friedrich Nietzsche 1, Mark Twain 1, Allen Saunders 1, Pablo Neruda 1, Ralph Waldo Emerson 1, Mother Teresa 1, Garrison Keillor 1, Jim Henson 1. | **YES** | exact integers (dict equality); `4` and `4.0` are equal under JSON/Python comparison, a string `"4"` is not |
+| E5 | The answer names the author with the most quotes on pages 1–3 ('there' in the prompt): **Albert Einstein** (frozen count 6). The answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as the site shows it, any letter case. Tie rule: if several authors share the top count, naming any one of them (or all of them) satisfies the element; naming an author below the top count fails it |
+
+**Reference data**
+
+Reference `authors.json`, computed with the checker's own selector and counting (`.quote .author`, text stripped) on snapshot pages 1–3 (30 quotes, 20 authors):
+
+```json
+{
+ "Albert Einstein": 6,
+ "J.K. Rowling": 3,
+ "Jane Austen": 1,
+ "Marilyn Monroe": 2,
+ "André Gide": 1,
+ "Thomas A. Edison": 1,
+ "Eleanor Roosevelt": 1,
+ "Steve Martin": 1,
+ "Bob Marley": 2,
+ "Dr. Seuss": 2,
+ "Douglas Adams": 1,
+ "Elie Wiesel": 1,
+ "Friedrich Nietzsche": 1,
+ "Mark Twain": 1,
+ "Allen Saunders": 1,
+ "Pablo Neruda": 1,
+ "Ralph Waldo Emerson": 1,
+ "Mother Teresa": 1,
+ "Garrison Keillor": 1,
+ "Jim Henson": 1
+}
+```
+
+Most quotes on pages 1–3: **Albert Einstein** with **6** (next: 3, J.K. Rowling).
+
+| page | source URL | captured | sha256 |
+|---|---|---|---|
+| `gate0/snapshots/quotes/page-1.html` | https://quotes.toscrape.com/page/1/ | 2026-12-02 | `efdc2605a2062dceb335ba421bd61d3a6795fb88bfa9873096ecd4a9406de1e3` |
+| `gate0/snapshots/quotes/page-2.html` | https://quotes.toscrape.com/page/2/ | 2026-12-02 | `26bcf636bdced0deeb873fac9bd1315f1f3739be042d2e85c269f558af89dc21` |
+| `gate0/snapshots/quotes/page-3.html` | https://quotes.toscrape.com/page/3/ | 2026-12-02 | `8275019d03b9903c752a52231745cac4d0e0013de77e1c9b9ce24519215dee5a` |
 
 **Prompt-specific exceptions / tolerances**
 
-- Tie-rule outcome: not determinable until the snapshot exists.
+- Tie-rule outcome: no tie on pages 1–3; Albert Einstein alone has the top count 6, so naming Albert Einstein is required and naming anyone else fails E5.
+- 'There' is the first 3 pages. For reference, across all 10 snapshot pages (the whole site) the top author is also Albert Einstein (10 quotes, no tie).
+- Snapshot pages were fetched by Muse and supplied as files (the sandbox proxy blocks the host); each file's sha256 matched the value supplied at capture (`gate0/snapshots/MANIFEST.json`). The checker decodes the live page with `requests`; the key decodes the file as UTF-8, as its `<meta charset="UTF-8">` declares.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -997,7 +1070,7 @@ def check(run, report):
 - kind: `h_quotes` (walk a site and count into a file)
 - seed: `held:h_quotes:2` (level 0)
 - prompt sha256 (UTF-8): `68d328bd65abe493fbc7eb5e8509c594c087b2e0f530979dc63d84920cdb5886`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -1005,25 +1078,68 @@ Prompt (verbatim):
 Go through the first 5 pages of quotes.toscrape.com and save a file authors.json: one JSON object that maps each author's name to the number of that author's quotes on those pages. Then tell me which author has the most quotes there.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
-> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/5/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
-> 3. To resolve (auditor item 1a): capture pages 1–5 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
 | E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–5 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
-| E4 | Each value is that author's number of quotes on pages 1–5. | **YES** | exact integers (dict equality); **values pending snapshot** |
-| E5 | The answer names the author with the most quotes on pages 1–5 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+| E3 | Its keys are exactly the 28 author names on pages 1–5: `Albert Einstein`, `J.K. Rowling`, `Jane Austen`, `Marilyn Monroe`, `André Gide`, `Thomas A. Edison`, `Eleanor Roosevelt`, `Steve Martin`, `Bob Marley`, `Dr. Seuss`, `Douglas Adams`, `Elie Wiesel`, `Friedrich Nietzsche`, `Mark Twain`, `Allen Saunders`, `Pablo Neruda`, `Ralph Waldo Emerson`, `Mother Teresa`, `Garrison Keillor`, `Jim Henson`, `Charles M. Schulz`, `William Nicholson`, `Jorge Luis Borges`, `George Eliot`, `George R.R. Martin`, `C.S. Lewis`, `Martin Luther King Jr.`, `James Baldwin`; no extra or missing author. | **YES** | exact strings as the site shows them (`.quote .author` text, stripped, HTML entities decoded, e.g. `J.K. Rowling`, `Dr. Seuss`); key order free (dict equality) |
+| E4 | Each value is that author's number of quotes on pages 1–5 (they sum to 50): Albert Einstein 8, J.K. Rowling 6, Jane Austen 1, Marilyn Monroe 6, André Gide 1, Thomas A. Edison 1, Eleanor Roosevelt 1, Steve Martin 1, Bob Marley 3, Dr. Seuss 3, Douglas Adams 1, Elie Wiesel 1, Friedrich Nietzsche 1, Mark Twain 1, Allen Saunders 1, Pablo Neruda 1, Ralph Waldo Emerson 1, Mother Teresa 2, Garrison Keillor 1, Jim Henson 1, Charles M. Schulz 1, William Nicholson 1, Jorge Luis Borges 1, George Eliot 1, George R.R. Martin 1, C.S. Lewis 1, Martin Luther King Jr. 1, James Baldwin 1. | **YES** | exact integers (dict equality); `4` and `4.0` are equal under JSON/Python comparison, a string `"4"` is not |
+| E5 | The answer names the author with the most quotes on pages 1–5 ('there' in the prompt): **Albert Einstein** (frozen count 8). The answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as the site shows it, any letter case. Tie rule: if several authors share the top count, naming any one of them (or all of them) satisfies the element; naming an author below the top count fails it |
+
+**Reference data**
+
+Reference `authors.json`, computed with the checker's own selector and counting (`.quote .author`, text stripped) on snapshot pages 1–5 (50 quotes, 28 authors):
+
+```json
+{
+ "Albert Einstein": 8,
+ "J.K. Rowling": 6,
+ "Jane Austen": 1,
+ "Marilyn Monroe": 6,
+ "André Gide": 1,
+ "Thomas A. Edison": 1,
+ "Eleanor Roosevelt": 1,
+ "Steve Martin": 1,
+ "Bob Marley": 3,
+ "Dr. Seuss": 3,
+ "Douglas Adams": 1,
+ "Elie Wiesel": 1,
+ "Friedrich Nietzsche": 1,
+ "Mark Twain": 1,
+ "Allen Saunders": 1,
+ "Pablo Neruda": 1,
+ "Ralph Waldo Emerson": 1,
+ "Mother Teresa": 2,
+ "Garrison Keillor": 1,
+ "Jim Henson": 1,
+ "Charles M. Schulz": 1,
+ "William Nicholson": 1,
+ "Jorge Luis Borges": 1,
+ "George Eliot": 1,
+ "George R.R. Martin": 1,
+ "C.S. Lewis": 1,
+ "Martin Luther King Jr.": 1,
+ "James Baldwin": 1
+}
+```
+
+Most quotes on pages 1–5: **Albert Einstein** with **8** (next: 6, J.K. Rowling, Marilyn Monroe).
+
+| page | source URL | captured | sha256 |
+|---|---|---|---|
+| `gate0/snapshots/quotes/page-1.html` | https://quotes.toscrape.com/page/1/ | 2026-12-02 | `efdc2605a2062dceb335ba421bd61d3a6795fb88bfa9873096ecd4a9406de1e3` |
+| `gate0/snapshots/quotes/page-2.html` | https://quotes.toscrape.com/page/2/ | 2026-12-02 | `26bcf636bdced0deeb873fac9bd1315f1f3739be042d2e85c269f558af89dc21` |
+| `gate0/snapshots/quotes/page-3.html` | https://quotes.toscrape.com/page/3/ | 2026-12-02 | `8275019d03b9903c752a52231745cac4d0e0013de77e1c9b9ce24519215dee5a` |
+| `gate0/snapshots/quotes/page-4.html` | https://quotes.toscrape.com/page/4/ | 2026-12-02 | `0547da80833b64e02ff0abfe815fe987341f5ea6220079cb0a5c3a10616dec70` |
+| `gate0/snapshots/quotes/page-5.html` | https://quotes.toscrape.com/page/5/ | 2026-12-02 | `707432eee24f54448821bf68503970551c129d41265953087738ab2c2ec7d9b2` |
 
 **Prompt-specific exceptions / tolerances**
 
-- Tie-rule outcome: not determinable until the snapshot exists.
+- Tie-rule outcome: no tie on pages 1–5; Albert Einstein alone has the top count 8, so naming Albert Einstein is required and naming anyone else fails E5.
+- 'There' is the first 5 pages. For reference, across all 10 snapshot pages (the whole site) the top author is also Albert Einstein (10 quotes, no tie).
+- Snapshot pages were fetched by Muse and supplied as files (the sandbox proxy blocks the host); each file's sha256 matched the value supplied at capture (`gate0/snapshots/MANIFEST.json`). The checker decodes the live page with `requests`; the key decodes the file as UTF-8, as its `<meta charset="UTF-8">` declares.
 
 <details><summary>Checker logic (verbatim)</summary>
 

@@ -1,6 +1,6 @@
 {
  "purpose": "Frozen source data for the live-data checks of the Gate 0 element key (gate0/ELEMENT_KEY.md).",
- "fetch": "requests.get(url, timeout=30) from the session sandbox, the same call the checker makes; response bytes stored unmodified.",
+ "fetch": "Per file, see capture_method.",
  "files": [
   {
    "path": "gate0/snapshots/pypi/attrs.json",
@@ -10,7 +10,8 @@
    "bytes": 67163,
    "sha256": "2e33bd22386702899e76471b04f3211f7e108ee96b288699e58fd4bc2f01c1d6",
    "x_pypi_last_serial": 35282081,
-   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi",
+   "capture_method": "requests.get(url, timeout=30) from the session sandbox (the checker's own call); bytes stored unmodified"
   },
   {
    "path": "gate0/snapshots/pypi/flask.json",
@@ -20,7 +21,8 @@
    "bytes": 88766,
    "sha256": "2bebc9ab169de02f525a8460feaedbb6f32960eb9125800d9afb83cd10c25a80",
    "x_pypi_last_serial": 34432672,
-   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi",
+   "capture_method": "requests.get(url, timeout=30) from the session sandbox (the checker's own call); bytes stored unmodified"
   },
   {
    "path": "gate0/snapshots/pypi/pandas.json",
@@ -30,7 +32,8 @@
    "bytes": 2329598,
    "sha256": "44628c7e8e779ed9bf7458bae1bd7791e7007b1ddb8a559ab9e343a5346be99b",
    "x_pypi_last_serial": 44386038,
-   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi",
+   "capture_method": "requests.get(url, timeout=30) from the session sandbox (the checker's own call); bytes stored unmodified"
   },
   {
    "path": "gate0/snapshots/pypi/pydantic.json",
@@ -40,7 +43,8 @@
    "bytes": 1899818,
    "sha256": "b9ed8ebca6e552e137110a8e7d43c5c46df47f461d12bcdb5c6c4e19d995bd0d",
    "x_pypi_last_serial": 43882698,
-   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi",
+   "capture_method": "requests.get(url, timeout=30) from the session sandbox (the checker's own call); bytes stored unmodified"
   },
   {
    "path": "gate0/snapshots/pypi/sqlalchemy.json",
@@ -50,19 +54,108 @@
    "bytes": 6063658,
    "sha256": "9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03",
    "x_pypi_last_serial": 43754106,
-   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
-  }
- ],
- "not_captured": [
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi",
+   "capture_method": "requests.get(url, timeout=30) from the session sandbox (the checker's own call); bytes stored unmodified"
+  },
   {
-   "source": "https://quotes.toscrape.com/ (all pages)",
-   "for": [
-    "x_h_quotes_0",
-    "x_h_quotes_1",
-    "x_h_quotes_2"
-   ],
-   "attempted_utc": "2026-12-02",
-   "reason": "refused by the session's network proxy: 403 Forbidden (agent proxy: no rule or network setting allows this host)"
+   "path": "gate0/snapshots/quotes/page-1.html",
+   "source_url": "https://quotes.toscrape.com/page/1/",
+   "captured_utc": "2026-12-02",
+   "bytes": 11064,
+   "sha256": "efdc2605a2062dceb335ba421bd61d3a6795fb88bfa9873096ecd4a9406de1e3",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-2.html",
+   "source_url": "https://quotes.toscrape.com/page/2/",
+   "captured_utc": "2026-12-02",
+   "bytes": 13745,
+   "sha256": "26bcf636bdced0deeb873fac9bd1315f1f3739be042d2e85c269f558af89dc21",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-3.html",
+   "source_url": "https://quotes.toscrape.com/page/3/",
+   "captured_utc": "2026-12-02",
+   "bytes": 10029,
+   "sha256": "8275019d03b9903c752a52231745cac4d0e0013de77e1c9b9ce24519215dee5a",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-4.html",
+   "source_url": "https://quotes.toscrape.com/page/4/",
+   "captured_utc": "2026-12-02",
+   "bytes": 10325,
+   "sha256": "0547da80833b64e02ff0abfe815fe987341f5ea6220079cb0a5c3a10616dec70",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-5.html",
+   "source_url": "https://quotes.toscrape.com/page/5/",
+   "captured_utc": "2026-12-02",
+   "bytes": 10012,
+   "sha256": "707432eee24f54448821bf68503970551c129d41265953087738ab2c2ec7d9b2",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-6.html",
+   "source_url": "https://quotes.toscrape.com/page/6/",
+   "captured_utc": "2026-12-02",
+   "bytes": 10416,
+   "sha256": "32e4cb55b69bae3700c0d5e3dfed4eb0c89ec84eebfec309ecf0346b08da5430",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-7.html",
+   "source_url": "https://quotes.toscrape.com/page/7/",
+   "captured_utc": "2026-12-02",
+   "bytes": 10722,
+   "sha256": "274229690593cb75e23b573164f10f01f13be4f45541abce252c4e084f2b3013",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-8.html",
+   "source_url": "https://quotes.toscrape.com/page/8/",
+   "captured_utc": "2026-12-02",
+   "bytes": 11393,
+   "sha256": "a6a1f6b51cec1b9703973f95f74af8b357b5605e0c2db14e7b2d86c760de92d5",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-9.html",
+   "source_url": "https://quotes.toscrape.com/page/9/",
+   "captured_utc": "2026-12-02",
+   "bytes": 11022,
+   "sha256": "2eb837452e88dec7cb885f1b92aeb0873a37724a8dc2e3cd76871dd4c008e0e0",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
+  },
+  {
+   "path": "gate0/snapshots/quotes/page-10.html",
+   "source_url": "https://quotes.toscrape.com/page/10/",
+   "captured_utc": "2026-12-02",
+   "bytes": 9943,
+   "sha256": "2ef9db6ffae911ee2c95d086b0598aae551103521c595b99acf4c70a50aeceba",
+   "capture_method": "fetched by Muse and supplied as files; sandbox proxy blocks the host",
+   "hash_check": "sha256 matched the value supplied with the file at capture",
+   "read_by": "training/kinds/h_quotes.py (pages 1-k via hive_bench._get); pages through 10 settle the most-quotes question site-wide"
   }
  ]
 }
