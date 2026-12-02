@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,7 +34,7 @@ def test_no_padding_generation():
             logits = torch.zeros(*x.shape, 256)
             logits[:, -1, 10] = 10
             return logits
-    assert r.exact_match(Echo(), [(b"a", b"\n"), (b"bc", b"\n")], "cpu") == 1
+    assert r.micro_lab.exact_match(Echo(), [("a", ""), ("bc", "")]) == 1
 
 
 def test_data_and_append(tmp_path):
@@ -46,3 +47,17 @@ def test_data_and_append(tmp_path):
     r.record(path, step=1)
     r.record(path, step=2)
     assert [json.loads(line)["step"] for line in path.read_text().splitlines()] == [1, 2]
+
+
+@pytest.mark.parametrize("arm,trainer", [("bivote", "bin-pwm"), ("ternary", "ternary"),
+                                         ("ste", "ste")])
+def test_micro_wrapper_matches_original(tmp_path, arm, trainer):
+    torch.set_num_threads(1)
+    original = r.micro_lab.run_cell("logic", trainer, 2, bs=8, eval_every=1)
+    path = tmp_path / "micro.jsonl"
+    r.run_micro(SimpleNamespace(steps=2, batch=8, interval=1, out=path), arm, "logic")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [row["event"] for row in rows] == ["start", "probe", "final"]
+    assert rows[-1]["provisional"] is False
+    for key in ("exact_match", "final_train_loss", "flips", "bit_balance"):
+        assert rows[-1][key] == original[key]

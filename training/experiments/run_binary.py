@@ -5,12 +5,16 @@ import math
 import os
 import random
 import time
-from collections import defaultdict
 from pathlib import Path
 
 import torch
 from torch import nn
 from torch.nn import functional as F
+
+if __package__:
+    from . import micro_lab
+else:
+    import micro_lab
 
 TARGETS = {"add": (.055, 1.381), "sub": (.094, 1.371),
            "mul": (.160, 1.217), "logic": (.551, .284), "copyrev": (.051, 1.610)}
@@ -133,86 +137,6 @@ class Decoder(nn.Module):
         return self.head(self.norm(self.blocks(self.emb(x))))
 
 
-def sample(task, rng):
-    # Explicit provisional formats; original lab generators are unavailable.
-    a, b = rng.randrange(100), rng.randrange(100)
-    if task == "add":
-        p, y = f"{a}+{b}=", str(a+b)
-    elif task == "sub":
-        p, y = f"{max(a,b)}-{min(a,b)}=", str(abs(a-b))
-    elif task == "mul":
-        p, y = f"{a}*{b}=", str(a*b)
-    elif task == "logic":
-        a, b = rng.randrange(2), rng.randrange(2)
-        op = rng.choice(["&", "|", "^"])
-        p, y = f"{a}{op}{b}=", str({"&": a&b, "|": a|b, "^": a^b}[op])
-    else:
-        s = "".join(rng.choice("0123456789") for _ in range(rng.randint(3, 8)))
-        rev = rng.choice([False, True])
-        p, y = ("rev:" if rev else "copy:")+s+"=", s[::-1] if rev else s
-    return p.encode(), (y+"\n").encode()
-
-
-def grouped(examples):
-    groups = defaultdict(list)
-    for p, y in examples:
-        groups[len(p), len(y)].append((p, y))
-    return groups.values()
-
-
-def micro_loss(model, examples, device, backward=False):
-    total = sum(len(y) for _, y in examples)
-    loss = 0.
-    for group in grouped(examples):
-        x = torch.tensor([list(p+y) for p,y in group], device=device)
-        n = len(group[0][0])
-        logits = model(x[:, :-1])[:, n-1:]
-        value = F.cross_entropy(logits.reshape(-1, 256), x[:, n:].reshape(-1),
-                                reduction="sum") / total
-        loss += value.detach().item()
-        if backward:
-            value.backward()
-            # Each forward has a fresh vote leaf; aggregate across length buckets.
-            for m in model.modules():
-                if isinstance(m, Projection) and m.vote is not None:
-                    g = m.vote.grad
-                    if getattr(m, "_acc", None) is None:
-                        m._acc = g.detach().clone()
-                    else:
-                        m._acc.add_(g)
-    if backward:
-        for m in model.modules():
-            if isinstance(m, Projection) and m.vote is not None:
-                m.vote.grad = m._acc
-                m._acc = None
-    return loss
-
-
-@torch.no_grad()
-def exact_match(model, examples, device):
-    # No padding: bucket only by prompt length, freely generate to EOS.
-    buckets = defaultdict(list)
-    for p, y in examples:
-        buckets[len(p)].append((p, y))
-    correct = 0
-    for group in buckets.values():
-        x = torch.tensor([list(p) for p, _ in group], device=device)
-        generated = [[] for _ in group]
-        for _ in range(48 - x.shape[1]):
-            scores = model(x)[:, -1]
-            if not torch.isfinite(scores).all():
-                raise FloatingPointError("nonfinite generation logits")
-            token = scores.argmax(-1)
-            for seq, t in zip(generated, token.tolist()):
-                if not seq or seq[-1] != 10:
-                    seq.append(t)
-            x = torch.cat((x, token[:, None]), 1)
-            if all(seq and seq[-1] == 10 for seq in generated):
-                break
-        correct += sum(bytes(seq) == y for seq, (_, y) in zip(generated, group))
-    return correct / len(examples)
-
-
 def record(path, **row):
     with path.open("a") as f:
         line = json.dumps(row, allow_nan=False)
@@ -229,12 +153,56 @@ def byte_batch(data, rng, batch, ctx, device):
     return x[:, :-1], x[:, 1:]
 
 
+def run_micro(args, arm, task):
+    """Use the original CPU lab components, with additional durable probes."""
+    torch.set_num_threads(1)
+    torch.manual_seed(1234)
+    model = micro_lab.Tiny(d=64)
+    steps = args.steps or 500
+    trainer_name = "bin-pwm" if arm == "bivote" else arm
+    if trainer_name == "bin-pwm":
+        tr = micro_lab.BiVote(model, gamma=0.95, tau=64, total_steps=steps,
+                              ortho=True, pwm=True)
+    elif trainer_name == "ternary":
+        tr = micro_lab.Vote(model, "ternary", votes=32)
+    else:
+        tr = micro_lab.STE(model)
+    i = micro_lab.TASKS.index(task)
+    rng = random.Random(555 + i)
+    held = micro_lab.held_set(task)
+    xp, yp = micro_lab.make_batch(task, random.Random(31337 + i), 256)
+    name = dict(arm=arm, trainer=trainer_name, task=task, dim=64, layers=3,
+                provisional=False, source="micro_lab.py")
+    record(args.out, **name, event="start", steps=steps, batch=args.batch,
+           linear_weights=sum(m.weight.numel() for m in model.qlinears()))
+    start = time.monotonic()
+    for step in range(1, steps + 1):
+        x, y = micro_lab.make_batch(task, rng, args.batch)
+        tr.begin()
+        loss = F.cross_entropy(model(x).reshape(-1, micro_lab.VOCAB), y.reshape(-1))
+        loss.backward()
+        tr.finish(model, done=step / steps)
+        if step % args.interval == 0 or step == steps:
+            em = micro_lab.exact_match(model, held)
+            with torch.no_grad():
+                probe = float(F.cross_entropy(model(xp).reshape(-1, micro_lab.VOCAB),
+                                              yp.reshape(-1)))
+            metrics = dict(exact_match=round(em, 4), final_train_loss=round(probe, 4),
+                           em=em, probe_loss=probe, flips=tr.flips, bit_balance=tr.balance())
+            if arm == "bivote":
+                metrics.update(target_em=TARGETS[task][0], target_loss=TARGETS[task][1])
+            record(args.out, **name, event="final" if step == steps else "probe",
+                   step=step, train_loss=loss.detach().item(),
+                   wall_seconds=time.monotonic()-start, **metrics)
+
+
 def run(args, arm, task=None):
+    if task is not None:
+        return run_micro(args, arm, task)
+    # Full-scale standalone port; the original train.py is still unavailable.
     device = torch.device(args.device)
     torch.manual_seed(1234)
-    d = 64 if task else args.dim
-    layers = 3 if task else args.layers
-    heads = 4 if task else args.heads
+    d, layers, heads = args.dim, args.layers, args.heads
     model = Decoder(d, layers, heads, arm).to(device)
     projections = [m for m in model.modules() if isinstance(m, Projection)]
     ab = [p for m in projections if arm == "bivote" for p in (m.alpha, m.beta)]
@@ -242,19 +210,13 @@ def run(args, arm, task=None):
     opt = torch.optim.AdamW([{"params": [p for p in model.parameters() if id(p) not in ids],
                               "lr": 1e-3}, {"params": ab, "lr": 3e-4}], weight_decay=0.)
     vote_rng = torch.Generator(device=device).manual_seed(777)
-    if task:
-        i = list(TARGETS).index(task)
-        rng = random.Random(555+i)
-        hr = random.Random(9000+i)
-        held = [sample(task, hr) for _ in range(256)]
-    else:
-        # Single immutable byte corpus and exact fixed tail; no implicit download.
-        data = torch.from_file(str(args.data), shared=False, size=args.data.stat().st_size,
-                               dtype=torch.uint8)
-        if args.held_bytes <= args.ctx or len(data)-args.held_bytes <= args.ctx:
-            raise ValueError("corpus or held tail too small")
-        train, held = data[:-args.held_bytes], data[-args.held_bytes:]
-        rng = torch.Generator().manual_seed(555)
+    # Single immutable byte corpus and fixed tail; no implicit download.
+    data = torch.from_file(str(args.data), shared=False, size=args.data.stat().st_size,
+                           dtype=torch.uint8)
+    if args.held_bytes <= args.ctx or len(data)-args.held_bytes <= args.ctx:
+        raise ValueError("corpus or held tail too small")
+    train, held = data[:-args.held_bytes], data[-args.held_bytes:]
+    rng = torch.Generator().manual_seed(555)
     name = {"arm": arm, "task": task, "dim": d, "layers": layers}
     linear = sum(m.bits.numel() if arm != "ste" else m.weight.numel() for m in projections)
     start = time.monotonic()
@@ -264,17 +226,13 @@ def run(args, arm, task=None):
            (linear+3)//4 if arm == "ternary" else 4*linear,
            provisional=True)
     step = 0
-    limit = args.steps or (500 if task else None)
+    limit = args.steps
     while True:
         opt.zero_grad(set_to_none=True)
-        if task:
-            loss = micro_loss(model, [sample(task, rng) for _ in range(args.batch)],
-                              device, backward=True)
-        else:
-            x, y = byte_batch(train, rng, args.batch, args.ctx, device)
-            loss_t = F.cross_entropy(model(x).flatten(0, 1), y.flatten())
-            loss_t.backward()
-            loss = loss_t.item()
+        x, y = byte_batch(train, rng, args.batch, args.ctx, device)
+        loss_t = F.cross_entropy(model(x).flatten(0, 1), y.flatten())
+        loss_t.backward()
+        loss = loss_t.item()
         if not math.isfinite(loss):
             raise FloatingPointError("nonfinite training loss")
         opt.step()
@@ -285,22 +243,17 @@ def run(args, arm, task=None):
             torch.cuda.synchronize()
         elapsed = time.monotonic()-start
         done = (limit is not None and step >= limit) or (
-            not task and limit is None and elapsed >= args.minutes*60)
+            limit is None and elapsed >= args.minutes*60)
         if step % args.interval == 0 or done:
             model.eval()
             with torch.no_grad():
-                if task:
-                    probe = micro_loss(model, held, device)
-                    metrics = {"probe_loss": probe, "em": exact_match(model, held, device),
-                               "target_em": TARGETS[task][0], "target_loss": TARGETS[task][1]}
-                else:
-                    hr = torch.Generator().manual_seed(9000)
-                    losses = []
-                    for _ in range(args.eval_batches):
-                        x, y = byte_batch(held, hr, args.batch, args.ctx, device)
-                        losses.append(F.cross_entropy(model(x).flatten(0,1), y.flatten()).item())
-                    probe = sum(losses)/len(losses)
-                    metrics = {"probe_loss": probe, "bpb": probe/math.log(2)}
+                hr = torch.Generator().manual_seed(9000)
+                losses = []
+                for _ in range(args.eval_batches):
+                    x, y = byte_batch(held, hr, args.batch, args.ctx, device)
+                    losses.append(F.cross_entropy(model(x).flatten(0,1), y.flatten()).item())
+                probe = sum(losses)/len(losses)
+                metrics = {"probe_loss": probe, "bpb": probe/math.log(2)}
             model.train()
             record(args.out, **name, event="final" if done else "probe", step=step,
                    train_loss=loss, wall_seconds=time.monotonic()-start, **metrics)
@@ -320,18 +273,21 @@ def main():
     p.add_argument("--batch", type=int)
     p.add_argument("--steps", type=int)
     p.add_argument("--minutes", type=float, default=80)
-    p.add_argument("--interval", type=int, default=50)
+    p.add_argument("--interval", type=int, default=100)
     p.add_argument("--eval-batches", type=int, default=8)
     p.add_argument("--data", type=Path)
     p.add_argument("--held-bytes", type=int)
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--device", default=None)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--route-d", action="store_true")
     args = p.parse_args()
     if args.route_d:
-        p.error("Route D algorithm is absent from the supplied spec")
-    if not args.allow_reconstruction:
-        p.error("original lab algorithms unavailable; see EQUAL_BYTES.md; use --allow-reconstruction only for exploratory runs")
+        p.error("Route D requires the missing original train.py chassis")
+    if not args.smoke and not args.allow_reconstruction:
+        p.error("full-scale train.py is unavailable; use --allow-reconstruction only for exploratory port runs")
+    if args.smoke and args.device not in (None, "cpu"):
+        p.error("the original micro lab is CPU-only")
+    args.device = args.device or ("cpu" if args.smoke else "cuda" if torch.cuda.is_available() else "cpu")
     if not args.smoke and (args.data is None or args.held_bytes is None):
         p.error("full scale requires original raw byte corpus and held-tail size")
     if args.arm == "all" and not args.smoke and args.steps is None:
@@ -343,7 +299,7 @@ def main():
     if not args.smoke and (args.dim % args.heads or args.dim // args.heads % 2):
         p.error("rotary requires even head width")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    for task in TARGETS if args.smoke else [None]:
+    for task in micro_lab.TASKS if args.smoke else [None]:
         for arm in ("bivote", "ternary", "ste") if args.arm == "all" else [args.arm]:
             run(args, arm, task)
 
