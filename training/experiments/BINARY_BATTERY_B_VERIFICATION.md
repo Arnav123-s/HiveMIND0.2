@@ -63,3 +63,14 @@ collection errors: three tests need the deliberately archived
 absent from parent and head; all four errors are listed in
 `tests/LEAN-DESELECT.tsv`. Neither archived workflows nor private fixtures
 were restored.
+
+Full suite continued past collection errors:
+`python -m pytest -q tests --continue-on-collection-errors` returned
+exit 1: 80 failed, 1066 passed, 21 skipped, 45 warnings, 4 errors in
+533.56s (0:08:53). All 80 failing test node IDs and all four collection
+errors exactly match the existing reviewed exclusions in
+`tests/LEAN-DESELECT.tsv`; there were no unlisted failures.
+
+The repository's supported `python scripts/lean_tests.py` run returned
+exit 0: 1066 passed, 21 skipped, 80 deselected, 45 warnings in 512.19s
+(0:08:32). No exclusion was added or changed for this repair.
