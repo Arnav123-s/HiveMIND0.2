@@ -140,3 +140,127 @@ def test_servo_epsilon_schedule_and_bounds():
     tr.flip_ema[0][:, 0] = torch.tensor([0., 1.])
     tr._servo_update(0, torch.tensor([[0.], [1.]]))
     torch.testing.assert_close(t[:, 0], torch.tensor([8., 127.]))
+
+
+@pytest.mark.parametrize("ortho,pwm,flips,checksum", [
+    (False, False, 1193, "38011a973e33dd324e2ff32cba4f4ce910e2f3433bd547e33cacca04b0885192"),
+    (True, False, 1196, "4f14f66a50aa8536a0952aa245603122da295cfad7b6dabcd2ee26aa178cf381"),
+    (True, True, 1181, "90d97bb0bfb08a313cc23e44813bda2b6b64d341c0e36b60d72910fb78d00517"),
+])
+def test_split_off_two_step_base_parity(ortho, pwm, flips, checksum):
+    # Golden from the actual requested base 6a92f61, torch 2.15 CPU.
+    torch.set_num_threads(1)
+    torch.manual_seed(1234)
+    model = lab.Tiny(d=16, layers=1)
+    tr = lab.BiVote(model, gamma=.92, tau=8, total_steps=2,
+                    ortho=ortho, pwm=pwm, split_filter=False)
+    rng = random.Random(555)
+    digest = hashlib.sha256()
+    for step in range(1, 3):
+        x, y = lab.make_batch("add", rng, 8)
+        tr.begin()
+        torch.nn.functional.cross_entropy(
+            model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        tr.finish(model, done=step/2)
+        for bit, counter in zip(tr.state, tr.evid):
+            digest.update(bit.to(torch.uint8).numpy().tobytes())
+            digest.update(counter.numpy().astype("<i2").tobytes())
+        for p in model.parameters():
+            digest.update(p.detach().numpy().tobytes())
+    assert tr.flips == flips
+    assert digest.hexdigest() == checksum
+
+
+def test_split_constant_minibatch_reduces_to_slow_filter():
+    torch.set_num_threads(1)
+    torch.manual_seed(123)
+    model = lab.Tiny(d=16, layers=1)
+    import copy
+    ref_model = copy.deepcopy(model)
+    tr = lab.BiVote(model, split_filter=True, tau=8, total_steps=4)
+    ref = lab.BiVote(ref_model, gamma=.98, tau=8, total_steps=4)
+    raw = ref._raw_vote
+    ref._raw_vote = lambda g: .25 * raw(g)
+    batch = lab.make_batch("logic", random.Random(14), 8)
+    x, y = batch
+    for step in range(1, 5):
+        _, ratio = tr.estimate_mean(model, batch, lambda: batch, lambda: batch)
+        assert ratio < 1e-6
+        tr.finish(model, done=step/4)
+        ref.begin()
+        ref_model.zero_grad(set_to_none=True)
+        torch.nn.functional.cross_entropy(
+            ref_model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        ref.finish(ref_model, done=step/4)
+        for residual, mean, counter, ref_counter, bits, ref_bits in zip(
+                tr.c_res, tr.c_mean, tr.evid, ref.evid, tr.state, ref.state):
+            assert residual.dtype == mean.dtype == torch.float32
+            assert residual.abs().max() < 1e-5
+            torch.testing.assert_close(mean + residual, counter.float())
+            assert torch.equal(counter, ref_counter)
+            assert torch.equal(bits, ref_bits)
+    assert tr.flips == ref.flips
+
+
+def test_split_determinism_and_accuracy(monkeypatch):
+    import math
+    torch.set_num_threads(1)
+    traces = []
+    finish = lab.BiVote.finish
+
+    def record(self, *args, **kwargs):
+        finish(self, *args, **kwargs)
+        digest = hashlib.sha256()
+        for arrays in (self.state, self.evid, self.c_mean, self.c_res, self.mean_vote):
+            for a in arrays:
+                digest.update(a.numpy().tobytes())
+        traces.append(digest.hexdigest())
+
+    monkeypatch.setattr(lab.BiVote, "finish", record)
+    kwargs = dict(bs=8, dim=16, tau=8, split_filter=True,
+                  seed=1234, eval_every=1, trace=True)
+    first = lab.run_cell("logic", "bin-bivote", 4, **kwargs)
+    second = lab.run_cell("logic", "bin-bivote", 4, **kwargs)
+    assert traces[:4] == traces[4:]
+    first.pop("wall_s")
+    second.pop("wall_s")
+    assert first == second
+    assert first["split_k"] == 8
+    assert first["m_t_accuracy_batches"] == 3
+    assert len(first["m_t_accuracy"]) == 3
+    assert all(math.isfinite(x["relative_rms"]) for x in first["m_t_accuracy"])
+
+
+def test_split_estimation_does_not_advance_training_stream(monkeypatch):
+    torch.set_num_threads(1)
+    real_batch = lab.make_batch
+    expected = random.Random(555 + lab.TASKS.index("logic"))
+    states = [expected.getstate()]
+    for _ in range(2):
+        real_batch("logic", expected, 8)
+        states.append(expected.getstate())
+    observed = []
+    forwards = []
+    original_forward = lab.Tiny.forward
+
+    def forward(self, x, *args, **kwargs):
+        if torch.is_grad_enabled():
+            assert all(p.grad is None for p in self.parameters())
+            forwards.append(x.clone())
+        return original_forward(self, x, *args, **kwargs)
+
+    monkeypatch.setattr(lab.Tiny, "forward", forward)
+
+    def batch(task, rng, bs):
+        if rng.getstate() in states[:-1]:
+            observed.append(rng.getstate())
+        return real_batch(task, rng, bs)
+
+    monkeypatch.setattr(lab, "make_batch", batch)
+    lab.run_cell("logic", "bin-bivote", 2, bs=8, dim=16, split_filter=True)
+    assert observed == states[:-1]
+    assert len(forwards) == 2 * (lab.SPLIT_K + lab.SPLIT_HELD)
+    replay = random.Random(555 + lab.TASKS.index("logic"))
+    for step in range(2):
+        x, _ = real_batch("logic", replay, 8)
+        assert torch.equal(forwards[step * (lab.SPLIT_K + lab.SPLIT_HELD)], x)
