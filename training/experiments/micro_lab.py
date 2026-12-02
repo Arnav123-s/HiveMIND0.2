@@ -285,6 +285,9 @@ def ns3(g, steps=3):
         x = a * x + B @ x
     return x.T if transposed else x
 
+SPLIT_K = 8
+SPLIT_HELD = 3
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -305,7 +308,8 @@ class BiVote:
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
-                 stagger=False, servo=False, kawasaki=False):
+                 stagger=False, servo=False, kawasaki=False, split_filter=False):
+        self.split_filter = split_filter
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
         self.thresholds = []  # one FP32 value per row, only with servo
         self.flip_ema = []    # another FP32 value per row (8 bytes/row total)
@@ -353,7 +357,45 @@ class BiVote:
             [{"params": shared, "lr": lr_shared},
              {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
+        if split_filter:
+            # The effective counter retains the original initialization.
+            self.c_mean = [e.float() for e in self.evid]
+            self.c_res = [torch.zeros_like(c) for c in self.c_mean]
+            self.mean_vote = [torch.zeros_like(c) for c in self.c_mean]
         self.install()
+    def _raw_vote(self, g):
+        gv = ns3(g) if self.ortho else g
+        rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
+        return (-gv / rms).clamp(-3, 3)
+
+    def _batch_votes(self, model, batch):
+        x, y = batch
+        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+        # No .grad writes, optimizer steps, installs or counter/RNG changes.
+        grads = torch.autograd.grad(loss, [m.weight for m in self.layers])
+        # BiVote.begin clears optimizer-owned grads only; the base trainer
+        # accumulates QLinear .grad across steps. Condition each hypothetical
+        # next vote on that same pre-existing gradient, without mutating it.
+        return [self._raw_vote(g if m.weight.grad is None else m.weight.grad + g)
+                for m, g in zip(self.layers, grads)]
+
+    def estimate_mean(self, model, draw_batch, draw_held=None):
+        """Estimate at the currently installed weights, before the real update."""
+        for m in self.mean_vote:
+            m.zero_()
+        for _ in range(SPLIT_K):
+            for m, v in zip(self.mean_vote, self._batch_votes(model, draw_batch())):
+                m.add_(v)
+        for m in self.mean_vote:
+            m.div_(SPLIT_K)
+        if draw_held is not None:
+            err2 = fresh2 = 0.0
+            for _ in range(SPLIT_HELD):
+                for m, v in zip(self.mean_vote, self._batch_votes(model, draw_held())):
+                    err2 += float((m - v).square().sum())
+                    fresh2 += float(v.square().sum())
+            return math.sqrt(err2 / max(fresh2, 1e-30))
+
     def _kappa(self, t):
         if t < 0.75 * self.total: return 0.5
         return 0.5 * max(0.0, 1.0 - (t - 0.75 * self.total) / (0.25 * self.total))
@@ -450,11 +492,16 @@ class BiVote:
                 inst = self._inst_bits[i]  # bits actually used this step
                 self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = ns3(g) if self.ortho else g
-                rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-                gt = (-gv / rms).clamp(-3, 3)
-                val = self.gamma * self.evid[i].float() \
-                    + eta * self.eta_mult[i] * gt
+                gt = self._raw_vote(g)
+                if self.split_filter:
+                    scale = eta * self.eta_mult[i]
+                    mean = self.mean_vote[i]
+                    self.c_mean[i].mul_(0.98).add_(mean, alpha=0.25 * scale)
+                    self.c_res[i].mul_(0.92).add_(gt - mean, alpha=scale)
+                    val = self.c_mean[i] + self.c_res[i]
+                else:
+                    val = self.gamma * self.evid[i].float() \
+                        + eta * self.eta_mult[i] * gt
                 fl = torch.floor(val)
                 frac = val - fl
                 sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
@@ -497,6 +544,14 @@ class BiVote:
                 rho = nf / st.numel()
                 if rho > 0.015: self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
+                if self.split_filter:
+                    # Quantize the sum once, using the original stochastic
+                    # rounding/clamp. Carry its correction in the slow counter
+                    # so the stored sum tracks the effective integer evidence.
+                    # On any flip discard both histories and use the same reset.
+                    self.c_mean[i].copy_(torch.where(flip, e.float(),
+                                                     e.float() - self.c_res[i]))
+                    self.c_res[i].masked_fill_(flip, 0)
                 self.evid[i] = e
             if self.trace and self.step_n % 50 == 0:
                 tot = sum(s.numel() for s in self.state)
@@ -514,13 +569,14 @@ class BiVote:
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
-             stagger=False, servo=False, kawasaki=False):
+             stagger=False, servo=False, kawasaki=False, split_filter=False,
+             seed=1234):
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki) and trainer_name not in (
+    if (stagger or servo or kawasaki or split_filter) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
-    torch.manual_seed(1234)  # same init for every trainer on this task/dim
+    torch.manual_seed(seed)  # same init for every trainer on this task/dim
     model = Tiny(d=dim)
     if trainer_name == "ste":
         tr = STE(model)
@@ -529,20 +585,25 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
-                    servo=servo, kawasaki=kawasaki)
+                    servo=servo, kawasaki=kawasaki, split_filter=split_filter, seed=seed - 1227)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
-                    stagger=stagger, servo=servo, kawasaki=kawasaki)
+                    stagger=stagger, servo=servo, kawasaki=kawasaki, split_filter=split_filter, seed=seed - 1227)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
-                    kawasaki=kawasaki)
+                    kawasaki=kawasaki, split_filter=split_filter, seed=seed - 1227)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
-    rng = random.Random(555 + TASKS.index(task))  # same data stream per task
+    rng = random.Random(seed - 679 + TASKS.index(task))  # same data stream per task
     held = held_set(task)
+    if split_filter:
+        # Independent, reproducible streams for estimation and accuracy only.
+        est_rng = random.Random(seed + 100000 + TASKS.index(task))
+        acc_rng = random.Random(seed + 200000 + TASKS.index(task))
+        accuracy = []
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
@@ -551,6 +612,13 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
+        if split_filter:
+            check = step in (1, max(1, steps // 2), steps)
+            ratio = tr.estimate_mean(
+                model, lambda: make_batch(task, est_rng, bs),
+                (lambda: make_batch(task, acc_rng, bs)) if check else None)
+            if check:
+                accuracy.append({"step": step, "relative_rms": ratio})
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
@@ -584,6 +652,9 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
             "swap_flips": getattr(tr, "swap_flips", 0),
             **({"threshold_snapshots": threshold_snapshots,
                 "eta_mult_history": eta_mult_history} if servo else {}),
+            **({"split_filter": True, "split_k": SPLIT_K,
+                "m_t_accuracy": accuracy, "m_t_accuracy_batches": SPLIT_HELD}
+               if split_filter else {}),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
@@ -595,6 +666,8 @@ def main():
     ap.add_argument("--steps", type=int, default=500)
     ap.add_argument("--only", default="")
     ap.add_argument("--best", default="bin-routeA")
+    ap.add_argument("--split-filter", action="store_true")
+    ap.add_argument("--seed", type=int, default=1234)
     for flag in ("stagger", "servo", "kawasaki"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
@@ -623,17 +696,20 @@ def main():
     for task, tn, kw in cells:
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
-        if any((args.stagger, args.servo, args.kawasaki)):
+        if any((args.stagger, args.servo, args.kawasaki, args.split_filter)):
             if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
                 continue
-            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki)
-        r = run_cell(task, tn, args.steps, **kw)
+            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
+                      split_filter=args.split_filter)
+        r = run_cell(task, tn, args.steps, seed=args.seed, **kw)
         r["stage"] = args.stage
         results.append(r)
         json.dump(results, open(path, "w"), indent=1)
         print(f"DONE {tag} em={r['exact_match']} t90={r['steps_to_90']} "
               f"loss={r['final_train_loss']} flips={r['flips']} "
               f"swaps={r['swaps']} swap_flips={r['swap_flips']} bal={r['bit_balance']} wall={r['wall_s']}s", flush=True)
+        if args.split_filter:
+            print(f"m_t accuracy (K={SPLIT_K}): {r['m_t_accuracy']}", flush=True)
     print("ALL DONE", flush=True)
 
 if __name__ == "__main__":
