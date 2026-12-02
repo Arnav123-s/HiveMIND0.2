@@ -74,15 +74,48 @@ def test_kawasaki_strict_condition_and_density():
     assert tr.evid[0][0].tolist() == [32, -32, 20, -20]
 
 
-# Recorded by running the unmodified merge-base
-# 9fc47940a6dac2c71ef8ac25020b00dba88d0895 in a detached worktree:
-# PYTHONPATH=. python /tmp/hive-golden.py (same run body below, no variant kwargs).
-# Tiny(d=16,layers=1), tau=8, 10 add steps, batch=8, torch seed=1234,
-# data seed=555, default BiVote seed=7, one Torch thread.
+@pytest.mark.parametrize("flags", [
+    {}, {"stagger": True}, {"servo": True}, {"kawasaki": True},
+    {"ortho": True}, {"ortho": True, "pwm": True},
+], ids=["plain", "stagger", "servo", "kawasaki", "ortho", "pwm"])
+def test_bivote_uses_only_current_step_gradient(flags):
+    torch.manual_seed(1234)
+    model = OneLayer(4, 2)
+    tr = lab.BiVote(model, total_steps=2, **flags)
+    weight = model.linear.weight
+    assert all(weight is not p for group in tr.opt.param_groups for p in group["params"])
+
+    tr.begin()
+    model.linear(torch.tensor([[1., 2., 3., 4.]])).sum().backward()
+    assert torch.count_nonzero(weight.grad) == weight.numel()
+    tr.finish(model, done=0.5)
+
+    tr.begin()
+    loss = model.linear(torch.tensor([[-4., 3., -2., 1.]])).sum()
+    expected, = torch.autograd.grad(loss, weight, retain_graph=True)
+    loss.backward()
+    # finish() reads this tensor directly, before transforming it into votes.
+    torch.testing.assert_close(weight.grad, expected, rtol=0, atol=0)
+
+
+# Golden configuration for both implementations: Tiny(d=16,layers=1), tau=8,
+# 10 add steps, batch=8, torch seed=1234, data seed=555, default BiVote seed=7,
+# one Torch thread; SHA256 of bits (uint8) and evidence (little-endian int16).
+#
+# HISTORICAL: ACCUMULATED-gradient implementation (not an active baseline).
+# Reproduce in a checkout of 35188026c914708267fb6fcdf4edc904a191a333 with
+# python -m pytest -q tests/test_micro_lab_variants.py -k golden_parity
+# (ortho, pwm, flips, checksum):
+# False, False, 1664, 6f30ac93cfafe3b4412b4d8de2604a30078bf6c8b309a3fc9354ed5dcff58024
+# True,  False, 1693, b7f918f96fbd3801a9c89c203b15a63df49122be1664ef53f1ebbeb233947d6a
+# True,  True,  1679, d26a81417b489621bd826bd11b44c77016d78f03d73b4df0f8e0fb48d7a4333b
+#
+# CORRECTED per-step baseline: reproduce with the identical pytest command
+# on this branch. The battery B flags remain off in all three cases.
 @pytest.mark.parametrize("ortho,pwm,flips,checksum", [
-    (False, False, 1664, "6f30ac93cfafe3b4412b4d8de2604a30078bf6c8b309a3fc9354ed5dcff58024"),
-    (True, False, 1693, "b7f918f96fbd3801a9c89c203b15a63df49122be1664ef53f1ebbeb233947d6a"),
-    (True, True, 1679, "d26a81417b489621bd826bd11b44c77016d78f03d73b4df0f8e0fb48d7a4333b"),
+    (False, False, 1599, "ddf9f972d6043fdb334c71a167bb21bf2ddae1545139720314052fc473264d0a"),
+    (True, False, 1606, "ed43b4e0a93e37dd0cb26f603dd1628a950a39a01bc33aeafd97a71f5e210407"),
+    (True, True, 1621, "a05493e0450845c09c34fb68956bd116cda3b37f8ef41a62e2dd5948f615ee56"),
 ])
 def test_flags_off_golden_parity(ortho, pwm, flips, checksum):
     torch.set_num_threads(1)

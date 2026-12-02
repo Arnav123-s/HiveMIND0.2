@@ -316,6 +316,7 @@ class BiVote:
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.t = 0  # PWM comparator step index
+        self.model = model
         self.layers = model.qlinears()
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
@@ -436,7 +437,10 @@ class BiVote:
         with torch.no_grad():
             for i, m in enumerate(self.layers):
                 m.weight.data.copy_(self._eff(i)[0])
-    def begin(self): self.opt.zero_grad(set_to_none=True)
+    def begin(self):
+        self.opt.zero_grad(set_to_none=True)
+        # QLinear weights are not owned by AdamW; clear their grads too.
+        self.model.zero_grad(set_to_none=True)
     def finish(self, model, done=0.0):
         self.step_n += 1
         self.t = self.step_n  # next forward uses comparator index = step_n
