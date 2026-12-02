@@ -524,9 +524,25 @@ class Capture:
         print(f"tasks done: {self.tasks_done}; generations done: {self.generations}; "
               f"failures so far: {self.failures}", flush=True)
 
-    def identity_first(self):
+    def identity_first(self, base_id=None):
+        identity = self.client.served_identity()
+        healthy = self.client.health()
+        try:
+            with urllib.request.urlopen(self.client.base + "/props", timeout=30) as response:
+                props = json.loads(response.read())
+            settings = props.get("default_generation_settings")
+        except Exception as exc:
+            raise InfraError(f"Initial props readback failed: {describe_error(exc)}") from exc
         readback = self.client.adapter_readback()
-        write_json(self.out / "records/initial_readback.json", readback)
+        write_json(self.out / "records/initial_readback.json", {
+            "served_identity": identity, "health": healthy,
+            "default_generation_settings": settings,
+            "adapter_readback": readback,
+        })
+        if identity is None or (base_id is not None and identity != base_id):
+            raise InfraError("Initial base identity missing or mismatched")
+        if not healthy:
+            raise InfraError("Initial server health check failed")
         expected = self.client.adapter_paths
         if {entry["id"]: entry["path"] for entry in readback} != expected:
             raise InfraError("Initial adapter file binding mismatch")
@@ -601,19 +617,19 @@ class Capture:
         return None, request_id
 
 
-def run(server, members, tasks, out, *, shuffle_seed=None):
+def run(server, members, tasks, out, *, shuffle_seed=None, base_id=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         raise ValueError("Output directory must be empty")
-    for directory in ("records", "mapping", "blinded"):
+    for directory in ("records", "mapping", "blinded.partial"):
         (out / directory).mkdir(mode=0o700)
     paths = member_paths(members)
     ids = dict(zip(MEMBERS, range(len(MEMBERS))))
     client = LlamaServerClient(server, ids, expected_paths=paths)
     capture = Capture(client, out)
     try:
-        capture.identity_first()
+        capture.identity_first(base_id)
     except InfraError as exc:
         write_json(out / "records/startup_failure.json", {"failure_detail": exc.detail})
         raise
@@ -662,19 +678,29 @@ def run(server, members, tasks, out, *, shuffle_seed=None):
             opaque = labels[arm]
             raw = outputs[opaque] if outputs[opaque] is not None else ""
             mapping["labels"][opaque] = arm
-            write_json(out / "blinded" / f"{opaque}.json",
+            write_json(out / "blinded.partial" / f"{opaque}.json",
                        {"task_id": tid, "prompt": prompt, "raw_output": raw})
             groups.setdefault(raw.encode("utf-8"), []).append(opaque)
         identical[tid] = [group for group in groups.values() if len(group) > 1]
         capture.tasks_done += 1
         capture.progress()
 
-    write_json(out / "blinded/identical_index.json", identical)
+    write_json(out / "blinded.partial/identical_index.json", identical)
     mapping_path = out / "mapping/mapping.json"
     write_json(mapping_path, mapping)
     commitment = digest(mapping_path.read_bytes())
-    print(commitment, flush=True)
+    records = out / "records"
+    manifest_path = out / "records_manifest.json"
+    write_json(manifest_path, {
+        path.relative_to(records).as_posix(): digest(path.read_bytes())
+        for path in sorted(records.rglob("*")) if path.is_file()
+    })
+    manifest_hash = digest(manifest_path.read_bytes())
+    (out / "RECORDS_MANIFEST_HASH.txt").write_text(manifest_hash + "\n", encoding="ascii")
     (out / "MAPPING_COMMITMENT.txt").write_text(commitment + "\n", encoding="ascii")
+    (out / "blinded.partial").rename(out / "blinded")
+    print(commitment, flush=True)
+    print(manifest_hash, flush=True)
     return commitment
 
 
@@ -684,9 +710,10 @@ def main():
     parser.add_argument("--members", required=True, type=Path)
     parser.add_argument("--exam-py", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--base-id", help="Expected exact served model identity")
     args = parser.parse_args()
     try:
-        run(args.server, args.members, load_panel(args.exam_py), args.out)
+        run(args.server, args.members, load_panel(args.exam_py), args.out, base_id=args.base_id)
     except (InfraError, ValueError, OSError):
         # Diagnostics may identify an arm; the sealed records are for the
         # operator after the blind read, not the grading console.

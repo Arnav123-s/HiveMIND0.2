@@ -30,14 +30,30 @@ class Server:
         self.fail_once = False
         self.predicted_tokens = {}
         self.sticky = False
+        self.identity = "/models/base.gguf"
+        self.healthy = True
+        self.settings = {"temperature": 0.8}
+        self.sticky_on = object()
         monkeypatch.setattr(runner.urllib.request, "urlopen", self.open)
 
     def open(self, request, timeout):
         url = request if isinstance(request, str) else request.full_url
         data = None if isinstance(request, str) else request.data
+        if url.endswith("/props"):
+            return Response(json.dumps({"model_path": self.identity,
+                                        "default_generation_settings": self.settings}).encode())
+        if url.endswith("/v1/models"):
+            return Response(b'{"data":[]}')
+        if url.endswith("/health"):
+            response = Response(b"{}")
+            response.status = 200 if self.healthy else 503
+            return response
         if url.endswith("/lora-adapters"):
             if data is not None:
                 selection = json.loads(data)
+                target = next((entry["id"] for entry in selection if entry["scale"]), None)
+                if target == self.sticky_on:
+                    self.sticky = True
                 if not self.sticky:
                     self.scales = dict.fromkeys(self.paths, 0.0)
                     self.scales.update({entry["id"]: entry["scale"] for entry in selection})
@@ -47,7 +63,8 @@ class Server:
                 {"id": i, "scale": self.scales[i], "path": path}
                 for i, path in self.paths.items()
             ]).encode())
-        if url.endswith("?action=erase"):
+        if url == "http://stub/slots/0?action=erase":
+            assert request.get_method() == "POST"
             self.requests.append(("erase", self.active))
             return Response(json.dumps(self.erase_ack).encode())
         if url.endswith("/completion"):
@@ -61,10 +78,10 @@ class Server:
                 "timings": {"predicted_n": self.predicted_tokens.get(self.active, 5), "prompt_n": 3}}) + "\n").encode())
         raise AssertionError(url)
 
-    def run(self, tmp_path, tasks=None):
+    def run(self, tmp_path, tasks=None, **kwargs):
         out = tmp_path / "out"
         runner.run("http://stub", self.members,
-                   tasks or [("x", "Question?")], out, shuffle_seed=42)
+                   tasks or [("x", "Question?")], out, shuffle_seed=42, **kwargs)
         return out
 
 
@@ -99,11 +116,11 @@ def assert_progress(capsys, expected):
     captured = capsys.readouterr()
     assert not captured.err
     lines = captured.out.splitlines()
-    assert re.fullmatch(r"[0-9a-f]{64}", lines[-1])
+    assert all(re.fullmatch(r"[0-9a-f]{64}", line) for line in lines[-2:])
     pattern = r"tasks done: (\d+); generations done: (\d+); failures so far: (\d+)"
-    assert all(re.fullmatch(pattern, line) for line in lines[:-1])
+    assert all(re.fullmatch(pattern, line) for line in lines[:-2])
     assert [tuple(map(int, re.fullmatch(pattern, line).groups()))
-            for line in lines[:-1]] == expected
+            for line in lines[:-2]] == expected
 
 
 def test_identity_mismatch(monkeypatch, tmp_path):
@@ -247,7 +264,8 @@ def test_inconsistent_selection_blocks_commitment(monkeypatch, tmp_path, witness
     out = tmp_path / "out"
     assert routing_rows(out)[0]["consistency"]["passed"] is False
     assert not (out / "MAPPING_COMMITMENT.txt").exists()
-    assert not list((out / "blinded").iterdir())
+    assert not (out / "blinded").exists()
+    assert not list((out / "blinded.partial").iterdir())
 
 
 def test_missing_cache_confirmation_blocks_request(monkeypatch, tmp_path, capsys):
@@ -277,3 +295,128 @@ def test_completed_output_never_retried(monkeypatch, tmp_path, capsys, text, tok
     assert sum(r["label"] == first["label"] for r in rows(out)) == 1
     assert read(out / "blinded" / f"{first['label']}.json")["raw_output"] == text
     assert_progress(capsys, [(1, 8, 0)])
+
+
+def test_per_task_label_and_card_order_shuffle(monkeypatch, tmp_path):
+    server = Server(monkeypatch, tmp_path)
+    written = []
+    original = runner.write_json
+
+    def track(path, obj):
+        if path.parent.name == "blinded.partial" and path.name != "identical_index.json":
+            assert not (tmp_path / "out/blinded").exists()
+            assert not (tmp_path / "out/MAPPING_COMMITMENT.txt").exists()
+            written.append(path.stem)
+        original(path, obj)
+
+    monkeypatch.setattr(runner, "write_json", track)
+    out = server.run(tmp_path, [(str(i), "Question?") for i in range(30)])
+    labels = read(out / "mapping/mapping.json")["labels"]
+    assert len({label.rsplit("-", 1)[1] for label, arm in labels.items()
+                if arm == "B0"}) > 1
+    assert len(written) == 30 * len(runner.ARMS)
+    orders = [tuple(labels[label] for label in written[i:i + len(runner.ARMS)])
+              for i in range(0, len(written), len(runner.ARMS))]
+    assert all(set(order) == set(runner.ARMS) for order in orders)
+    assert len(set(orders)) > 1
+    assert not (out / "blinded.partial").exists()
+
+
+@pytest.mark.parametrize("ack", [
+    {"id_slot": 1, "n_erased": 0},
+    {"id_slot": False, "n_erased": 0},
+    {"id_slot": 0},
+    {"id_slot": 0, "n_erased": -1},
+])
+def test_invalid_erase_ack(monkeypatch, tmp_path, ack):
+    server = Server(monkeypatch, tmp_path)
+    server.erase_ack = ack
+    client = runner.LlamaServerClient("http://stub", {})
+    with pytest.raises(runner.InfraError) as exc:
+        client.erase_slot(0)
+    assert exc.value.operation == "slot_erase"
+    assert server.requests == [("erase", None)]
+
+
+def test_member_readback_mismatch_blocks_completion(monkeypatch, tmp_path):
+    server = Server(monkeypatch, tmp_path)
+    server.sticky_on = 0
+    out = server.run(tmp_path)
+    labels = read(out / "mapping/mapping.json")["labels"]
+    attempts = [row for row in rows(out) if labels[row["label"]] == "trunk"]
+    assert len(attempts) == 2
+    assert all(row["status"] == "failure" and row["operation"] == "adapter_readback"
+               and not row["generation_requested"] for row in attempts)
+    assert [event[:2] for event in server.requests] == [("erase", None), ("completion", None)]
+
+
+def test_base_readback_mismatch_aborts_after_partial_cards(monkeypatch, tmp_path):
+    server = Server(monkeypatch, tmp_path)
+    original = runner.Capture.progress
+
+    def stick_after_first_task(capture):
+        original(capture)
+        if capture.tasks_done == 1:
+            server.sticky = True
+
+    monkeypatch.setattr(runner.Capture, "progress", stick_after_first_task)
+    with pytest.raises(runner.InfraError, match="Bare-base"):
+        server.run(tmp_path, [("x", "Question?"), ("y", "Another?")])
+    out = tmp_path / "out"
+    failed = rows(out)[-1]
+    assert failed["task_id"] == "y" and failed["operation"] == "adapter_readback"
+    assert failed["status"] == "failure" and not failed["generation_requested"]
+    assert len([event for event in server.requests if event[0] == "completion"]) == 8
+    assert not (out / "MAPPING_COMMITMENT.txt").exists()
+    assert not (out / "blinded").exists()
+    assert len(list((out / "blinded.partial").glob("*.json"))) == 7
+
+
+@pytest.mark.parametrize("identity,base_id,healthy", [
+    (None, None, True), ("/models/base.gguf", "wrong", True),
+    ("/models/base.gguf", None, False),
+])
+def test_startup_base_validation(monkeypatch, tmp_path, identity, base_id, healthy):
+    server = Server(monkeypatch, tmp_path)
+    server.identity = identity
+    server.healthy = healthy
+    with pytest.raises(runner.InfraError):
+        server.run(tmp_path, base_id=base_id)
+    out = tmp_path / "out"
+    initial = read(out / "records/initial_readback.json")
+    assert initial["served_identity"] == identity
+    assert initial["health"] == healthy
+    assert initial["default_generation_settings"] == server.settings
+    assert not server.requests
+    assert not (out / "MAPPING_COMMITMENT.txt").exists()
+
+
+def test_initial_identity_manifest_and_publication(monkeypatch, tmp_path, capsys):
+    server = Server(monkeypatch, tmp_path)
+    original = runner.Path.rename
+
+    def check_commitment(path, target):
+        if path.name == "blinded.partial":
+            assert (path.parent / "MAPPING_COMMITMENT.txt").is_file()
+            assert (path.parent / "RECORDS_MANIFEST_HASH.txt").is_file()
+        return original(path, target)
+
+    monkeypatch.setattr(runner.Path, "rename", check_commitment)
+    out = server.run(tmp_path, base_id=server.identity)
+    initial = read(out / "records/initial_readback.json")
+    assert initial["served_identity"] == server.identity
+    assert initial["health"] is True
+    assert initial["default_generation_settings"] == server.settings
+    assert len(initial["adapter_readback"]) == 5
+    manifest_path = out / "records_manifest.json"
+    records = out / "records"
+    assert read(manifest_path) == {
+        path.relative_to(records).as_posix(): runner.digest(path.read_bytes())
+        for path in records.rglob("*") if path.is_file()
+    }
+    manifest_hash = runner.digest(manifest_path.read_bytes())
+    assert (out / "RECORDS_MANIFEST_HASH.txt").read_text().strip() == manifest_hash
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        (out / "MAPPING_COMMITMENT.txt").read_text().strip(), manifest_hash]
+    assert (out / "blinded").is_dir()
+    assert not (out / "blinded.partial").exists()

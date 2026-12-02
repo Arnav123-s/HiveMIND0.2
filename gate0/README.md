@@ -8,8 +8,9 @@ correctness, train, or change the generation pipeline.
 ## Launch
 
 Use the pinned ik_llama.cpp server build compatible with fast_gate v1.2.4,
-with `--slot-save-path` configured, slot 0 available, and all five LoRAs loaded
-but initially inactive (`--lora-init-without-apply`). Do not enable flash
+with `--slot-save-path` configured, `--parallel 1`, and a context size
+(`--ctx-size`) of at least the longest prompt plus 1024 tokens. Slot 0 must be
+available and all five LoRAs loaded but initially inactive (`--lora-init-without-apply`). Do not enable flash
 attention on the repository's affected pin. Use absolute adapter paths when
 launching the server, matching the resolved paths in the members directory.
 Load the five GGUF adapter files in this exact order:
@@ -25,8 +26,11 @@ Load the five GGUF adapter files in this exact order:
 The directory must contain exactly five GGUFs, each named by its role or ending
 in a role after a numeric or separator prefix (e.g. `t80+g81trunk.gguf`).
 The runner verifies the exact ID-to-file binding and all-off startup state
-before any generation. It requires exclusive control of global adapter
-selection and slot 0 for the entire run. No concurrent clients or server
+before any generation. Startup also requires a non-null served base identity
+and healthy server; use optional `--base-id` to require an exact identity match.
+The served identity, health result, default generation settings from GET /props,
+and adapter readback are saved in `records/initial_readback.json`. The runner
+requires exclusive control of global adapter selection and slot 0 for the entire run. No concurrent clients or server
 restarts. Use a fresh or empty output directory.
 
 From the repository root:
@@ -75,10 +79,13 @@ or an assessment of answer quality.
 
 ## Reading protocol
 
-1. During capture, watch only cumulative task, completed-generation and failure
-   totals, printed after each task (or at a fatal base-readback failure). Wait for the
-   printed SHA-256 commitment and `MAPPING_COMMITMENT.txt`; an aborted run
-   does not produce a completed commitment.
+1. The operator (not the reader) may watch cumulative task,
+   completed-generation and failure totals, printed after each task (or at a fatal base-readback failure). Wait for the
+   printed mapping SHA-256 and records manifest SHA-256, saved in
+   `MAPPING_COMMITMENT.txt` and `RECORDS_MANIFEST_HASH.txt` respectively.
+   The reader must not see the console progress output. Cards are staged in
+   `blinded.partial/` and renamed to `blinded/` only after the mapping
+   commitment is written. An aborted capture must not be handed to the reader.
 2. Give the lead reader **only** `blinded/`. Each opaque filename is fresh
    per task. Each answer JSON contains only task ID, prompt and raw output.
    Every output is a string. No-consensus and unavailable outcomes appear
@@ -89,7 +96,9 @@ or an assessment of answer quality.
    `records/`. The runner never performs this step.
 4. Verify `sha256sum mapping/mapping.json` against the printed and saved
    commitment, then reveal the labels in `mapping/` and the witness/routing
-   and attempt records in `records/`.
+   and attempt records in `records/`. Verify `sha256sum records_manifest.json`
+   against its saved and printed hash, then verify every record against the
+   manifest (keys are paths relative to `records/`, values are SHA-256 hashes).
 
 The shuffle uses a fresh random seed recorded only in the sealed mapping.
 The runner does not redact or transform prompts or model text, even if they
@@ -121,9 +130,11 @@ a server reporting only the active subset is incompatible. The client does
 not return the raw erase acknowledgment after validating it; the confirmation
 flag therefore records successful validation by the client, not a new server
 probe. The cache flag records the value sent by the client, not a separately
-observable server-internal KV state. The pinned
-commit was unavailable in this checkout; the client was transcribed from
-the supplied v1.2.4 text, restoring chat-escaped Python syntax.
+observable server-internal KV state. The client was
+transcribed; not yet diffed against 723f223.
+The pinned source is unavailable in the fetched history, so header fidelity
+and source/block SHA-256 comparison remain open. Non-dict or null stop-frame
+timings retain the existing infrastructure-failure behavior.
 
 ## Tests
 
