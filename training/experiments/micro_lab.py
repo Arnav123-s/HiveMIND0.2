@@ -28,6 +28,7 @@ Machine note: this VM is thread-sync-bound; torch threads=1 is ~6x faster
 than 2 for this workload (measured). Steps sized so a cell is ~5 min.
 """
 import argparse, json, math, os, random, time
+from decimal import Decimal
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -299,7 +300,7 @@ class BiVote:
     freeze_from=S -> bits locked from step S on (freeze probe; alpha/beta and
     norms keep training).
     stagger=True -> stateless hash-phased initialization and reset.
-    servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
+    servo=True -> per-row FP32 threshold, pressure-gated elastic governor.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
@@ -308,7 +309,9 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False):
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
         self.thresholds = []  # one FP32 value per row, only with servo
-        self.flip_ema = []    # another FP32 value per row (8 bytes/row total)
+        self.flip_ema = []    # FP32 flip and pressure EMAs (12 bytes/row total)
+        self.pressure_ema = []
+        self.governor_scales = []
         self.swaps = 0
         self.swap_flips = 0
         self.ortho, self.pwm = ortho, pwm
@@ -326,6 +329,7 @@ class BiVote:
         self._seen = []       # cumulative unique-flip mask per layer (trace)
         self._bseen = []      # per-bucket unique-flip mask per layer (trace)
         self._bflips = 0
+        self.reversals = 0
         self.buckets = []     # [step, bucket_flips, bucket_unique, cum_U, cum_F]
         gen = torch.Generator().manual_seed(seed)
         with torch.no_grad():
@@ -340,9 +344,12 @@ class BiVote:
                 self.evid.append(torch.randint(
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
                 if servo:
+                    scales = self._governor_scales(eta0)
+                    self.governor_scales.append(scales)
                     self.thresholds.append(torch.full((w0.shape[0], 1),
-                                                      float(tau), dtype=torch.float32).clamp_(8.0, 127.0))
-                    self.flip_ema.append(torch.full_like(self.thresholds[-1], 0.015))
+                                                      float(tau), dtype=torch.float32).clamp_(scales[2], scales[3]))
+                    self.flip_ema.append(torch.zeros_like(self.thresholds[-1]))
+                    self.pressure_ema.append(torch.zeros_like(self.thresholds[-1]))
                 if stagger:
                     phase = self._phase_coords(li, w0.shape, self._threshold(li))
                     self.evid[-1] = torch.where(self.state[-1] == 1, -phase, phase)
@@ -376,16 +383,36 @@ class BiVote:
         lo, hi = (-0.5 * tau).ceil(), tau.ceil()
         return (lo + (self._hash(i, shape, salt=0x9E3779B9) * (hi - lo)).floor()).to(torch.int16)
 
-    def _servo_update(self, i, fraction):
-        # Step 1 observes the initial target; the final step observes the late target.
-        progress = min(1.0, max(0.0, (self.step_n - 1) / max(1, self.total - 1)))
-        target = 0.0005 + (0.015 - 0.0005) * (1 + math.cos(math.pi * progress)) / 2
-        eps = max(1 / self.state[i].shape[1], target)
-        ema = self.flip_ema[i]
-        ema.mul_(0.9).add_(fraction, alpha=0.1)
+    def _governor_scales(self, v):
+        # Votes are row-RMS normalized: eta * eta_mult is their nominal
+        # increment, not a unit sign vote. Use the current layer's increment.
+        c_max = 127 if self.gamma == 1 else min(127, float(
+            Decimal(str(v)) / (1 - Decimal(str(self.gamma)))))
+        sigma = 0 if self.gamma == 1 else v / math.sqrt(1 - self.gamma ** 2)
+        t_min = max(8, math.ceil(2 * sigma)) if self.gamma > 0.96 and v == 1 else 8
+        t_max = min(127, max(t_min + 4, math.floor(0.90 * c_max)))
+        t_nom = min(32, max(12, math.floor(0.50 * c_max)))
+        return c_max, sigma, t_min, t_max, t_nom
+
+    def _servo_update(self, i, fraction, counters, v):
+        c_max, sigma, t_min, t_max, t_nom = self._governor_scales(v)
+        self.governor_scales[i] = c_max, sigma, t_min, t_max, t_nom
+        f_hi = max(1 / self.state[i].shape[1],
+                   0.04 * (0.005 / 0.04) ** (self.step_n / self.total))
+        f_lo = 0.25 * f_hi
+        f = self.flip_ema[i]
+        f.mul_(0.9).add_(fraction, alpha=0.1)
+        opposing = ((1 - 2 * self.state[i]) * counters.float()).clamp_min(0)
+        q = self.pressure_ema[i]
+        q.mul_(0.9).add_(torch.quantile(opposing, 0.9, dim=1, keepdim=True), alpha=0.1)
         t = self.thresholds[i]
-        t.copy_((t.log() + 0.05 * ((ema + eps) / (target + eps)).log())
-                .clamp(math.log(8), math.log(127)).exp().clamp(8.0, 127.0))
+        p = q / t.clamp_max(c_max)
+        up = 0.040 * ((f - f_hi) / f_hi).clamp(0, 1)
+        down = -0.025 * ((p - 0.65) / 0.35).clamp(0, 1)
+        down = torch.where((f < f_lo) & (p > 0.65) & (q > 2 * sigma), down, 0.)
+        log_t = t.log()
+        t.copy_((log_t + up + down - 0.015 * (log_t - math.log(t_nom)))
+                .clamp(math.log(t_min), math.log(t_max)).exp().clamp(t_min, t_max))
 
     def _reset(self, i, e, up, dn, threshold):
         if self.stagger:
@@ -492,10 +519,11 @@ class BiVote:
                     if self.servo:
                         row_flips += (su | sd).sum(dim=1, keepdim=True)
                 if self.servo and not frozen:
-                    self._servo_update(i, row_flips.float() / st.shape[1])
+                    self._servo_update(i, row_flips.float() / st.shape[1], e, eta * self.eta_mult[i])
                 self.flips += nf
                 if self.trace:
                     self._bflips += nf + 2 * pairs
+                    self.reversals += int((self._seen[i] & flip).sum())
                     self._bseen[i] |= flip
                     self._seen[i] |= flip
                 rho = nf / st.numel()
@@ -536,10 +564,10 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
                     servo=servo, kawasaki=kawasaki)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
-                    stagger=stagger, servo=servo, kawasaki=kawasaki)
+                    trace=trace, stagger=stagger, servo=servo, kawasaki=kawasaki)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
-                    ortho=True, pwm=True, stagger=stagger, servo=servo,
+                    ortho=True, pwm=True, trace=trace, stagger=stagger, servo=servo,
                     kawasaki=kawasaki)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
@@ -551,6 +579,7 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
+    governor_history = []
     prng = random.Random(31337 + TASKS.index(task))
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
@@ -561,6 +590,8 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
         tr.finish(model, done=step / steps)
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
+            governor_history.append({"thresholds": [t.flatten().tolist() for t in tr.thresholds],
+                                     "scales": tr.governor_scales.copy()})
             if step in (100, 250, 500):
                 threshold_snapshots[str(step)] = [t.flatten().tolist() for t in tr.thresholds]
         if step == 150: loss150 = round(float(loss), 4)
@@ -587,7 +618,10 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),
             **({"threshold_snapshots": threshold_snapshots,
-                "eta_mult_history": eta_mult_history} if servo else {}),
+                "eta_mult_history": eta_mult_history,
+                "governor_history": governor_history} if servo else {}),
+            **({"reversal_rate": tr.reversals / max(1, tr.flips + tr.swap_flips)}
+               if trace and isinstance(tr, BiVote) else {}),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
