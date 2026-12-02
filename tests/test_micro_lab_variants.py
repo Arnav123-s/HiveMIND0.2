@@ -184,14 +184,17 @@ def test_split_constant_minibatch_reduces_to_slow_filter():
     batch = lab.make_batch("logic", random.Random(14), 8)
     x, y = batch
     for step in range(1, 5):
-        assert tr.estimate_mean(model, lambda: batch, lambda: batch) < 1e-6
-        for m, trainer in ((model, tr), (ref_model, ref)):
-            trainer.begin()
-            torch.nn.functional.cross_entropy(
-                m(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
-            trainer.finish(m, done=step/4)
+        _, ratio = tr.estimate_mean(model, batch, lambda: batch, lambda: batch)
+        assert ratio < 1e-6
+        tr.finish(model, done=step/4)
+        ref.begin()
+        ref_model.zero_grad(set_to_none=True)
+        torch.nn.functional.cross_entropy(
+            ref_model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        ref.finish(ref_model, done=step/4)
         for residual, mean, counter, ref_counter, bits, ref_bits in zip(
                 tr.c_res, tr.c_mean, tr.evid, ref.evid, tr.state, ref.state):
+            assert residual.dtype == mean.dtype == torch.float32
             assert residual.abs().max() < 1e-5
             torch.testing.assert_close(mean + residual, counter.float())
             assert torch.equal(counter, ref_counter)
@@ -237,6 +240,16 @@ def test_split_estimation_does_not_advance_training_stream(monkeypatch):
         real_batch("logic", expected, 8)
         states.append(expected.getstate())
     observed = []
+    forwards = []
+    original_forward = lab.Tiny.forward
+
+    def forward(self, x, *args, **kwargs):
+        if torch.is_grad_enabled():
+            assert all(p.grad is None for p in self.parameters())
+            forwards.append(x.clone())
+        return original_forward(self, x, *args, **kwargs)
+
+    monkeypatch.setattr(lab.Tiny, "forward", forward)
 
     def batch(task, rng, bs):
         if rng.getstate() in states[:-1]:
@@ -246,3 +259,8 @@ def test_split_estimation_does_not_advance_training_stream(monkeypatch):
     monkeypatch.setattr(lab, "make_batch", batch)
     lab.run_cell("logic", "bin-bivote", 2, bs=8, dim=16, split_filter=True)
     assert observed == states[:-1]
+    assert len(forwards) == 2 * (lab.SPLIT_K + lab.SPLIT_HELD)
+    replay = random.Random(555 + lab.TASKS.index("logic"))
+    for step in range(2):
+        x, _ = real_batch("logic", replay, 8)
+        assert torch.equal(forwards[step * (lab.SPLIT_K + lab.SPLIT_HELD)], x)

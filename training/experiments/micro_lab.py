@@ -369,32 +369,39 @@ class BiVote:
         return (-gv / rms).clamp(-3, 3)
 
     def _batch_votes(self, model, batch):
+        model.zero_grad(set_to_none=True)
         x, y = batch
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
-        # No .grad writes, optimizer steps, installs or counter/RNG changes.
         grads = torch.autograd.grad(loss, [m.weight for m in self.layers])
-        # BiVote.begin clears optimizer-owned grads only; the base trainer
-        # accumulates QLinear .grad across steps. Condition each hypothetical
-        # next vote on that same pre-existing gradient, without mutating it.
-        return [self._raw_vote(g if m.weight.grad is None else m.weight.grad + g)
-                for m, g in zip(self.layers, grads)]
+        return [self._raw_vote(g) for g in grads]
 
-    def estimate_mean(self, model, draw_batch, draw_held=None):
-        """Estimate at the currently installed weights, before the real update."""
-        for m in self.mean_vote:
-            m.zero_()
-        for _ in range(SPLIT_K):
+    def estimate_mean(self, model, live_batch, draw_batch, draw_held=None):
+        """Use the live backward as sample one; retain its grads for finish."""
+        self.begin()
+        model.zero_grad(set_to_none=True)
+        x, y = live_batch
+        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+        loss.backward()
+        live_grads = [(p, p.grad) for p in model.parameters()]
+        for m, layer in zip(self.mean_vote, self.layers):
+            m.copy_(self._raw_vote(layer.weight.grad))
+        for _ in range(SPLIT_K - 1):
             for m, v in zip(self.mean_vote, self._batch_votes(model, draw_batch())):
                 m.add_(v)
         for m in self.mean_vote:
             m.div_(SPLIT_K)
+        ratio = None
         if draw_held is not None:
             err2 = fresh2 = 0.0
             for _ in range(SPLIT_HELD):
                 for m, v in zip(self.mean_vote, self._batch_votes(model, draw_held())):
                     err2 += float((m - v).square().sum())
                     fresh2 += float(v.square().sum())
-            return math.sqrt(err2 / max(fresh2, 1e-30))
+            ratio = math.sqrt(err2 / max(fresh2, 1e-30))
+        # set_to_none above leaves the saved live tensors intact.
+        for p, grad in live_grads:
+            p.grad = grad
+        return loss.detach(), ratio
 
     def _kappa(self, t):
         if t < 0.75 * self.total: return 0.5
@@ -497,7 +504,8 @@ class BiVote:
                     scale = eta * self.eta_mult[i]
                     mean = self.mean_vote[i]
                     self.c_mean[i].mul_(0.98).add_(mean, alpha=0.25 * scale)
-                    self.c_res[i].mul_(0.92).add_(gt - mean, alpha=scale)
+                    self.c_res[i].mul_(0.92).add_(gt - mean,
+                                                  alpha=scale * math.sqrt(SPLIT_K / (SPLIT_K - 1)))
                     val = self.c_mean[i] + self.c_res[i]
                 else:
                     val = self.gamma * self.evid[i].float() \
@@ -600,7 +608,7 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     rng = random.Random(seed - 679 + TASKS.index(task))  # same data stream per task
     held = held_set(task)
     if split_filter:
-        # Independent, reproducible streams for estimation and accuracy only.
+        # Independent streams for the seven extra estimates and held-out accuracy.
         est_rng = random.Random(seed + 100000 + TASKS.index(task))
         acc_rng = random.Random(seed + 200000 + TASKS.index(task))
         accuracy = []
@@ -614,14 +622,15 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
         x, y = make_batch(task, rng, bs)
         if split_filter:
             check = step in (1, max(1, steps // 2), steps)
-            ratio = tr.estimate_mean(
-                model, lambda: make_batch(task, est_rng, bs),
+            loss, ratio = tr.estimate_mean(
+                model, (x, y), lambda: make_batch(task, est_rng, bs),
                 (lambda: make_batch(task, acc_rng, bs)) if check else None)
             if check:
                 accuracy.append({"step": step, "relative_rms": ratio})
-        tr.begin()
-        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
-        loss.backward()
+        else:
+            tr.begin()
+            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss.backward()
         tr.finish(model, done=step / steps)
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
