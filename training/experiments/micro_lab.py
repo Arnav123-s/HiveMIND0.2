@@ -383,13 +383,14 @@ class BiVote:
     stagger=True -> stateless hash-phased initialization and reset.
     servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
+    alpha_beta_adamw=True -> direct Route A alpha/beta AdamW with scale-relative LR.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
-                 ternary_dw=False, b_filter=0.0):
+                 ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False):
         if not 0.0 <= b_filter < 1.0:
             raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
         self.ternary_dw, self.b_filter = ternary_dw, b_filter
@@ -409,6 +410,8 @@ class BiVote:
         self._lowbit_grads = {}
         self._lowbit_rng = torch.Generator().manual_seed(seed + 2) if lowbit_dw else None
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
+        self.alpha_beta_adamw = alpha_beta_adamw
+        self.alpha, self.alpha_0 = [], []
         self.thresholds = []  # one FP32 value per row, only with servo
         self.flip_ema = []    # another FP32 value per row (8 bytes/row total)
         self.swaps = 0
@@ -435,8 +438,13 @@ class BiVote:
             for li, m in enumerate(self.layers):
                 w0 = m.weight.data
                 n = w0.shape[1]
-                self.log_a.append(nn.Parameter(
-                    torch.full((w0.shape[0],), math.log(2.0 / math.sqrt(n)))))
+                log_a0 = torch.full((w0.shape[0],), math.log(2.0 / math.sqrt(n)))
+                if alpha_beta_adamw:
+                    a0 = log_a0.exp()
+                    self.alpha_0.append(a0)
+                    self.alpha.append(nn.Parameter(a0.clone()))
+                else:
+                    self.log_a.append(nn.Parameter(log_a0))
                 self.beta.append(nn.Parameter(
                     torch.full((w0.shape[0],), -1.0 / math.sqrt(n))))
                 self.state.append((w0 > 0).float())
@@ -455,9 +463,20 @@ class BiVote:
                 self._seen.append(torch.zeros_like(w0, dtype=torch.bool))
                 self._bseen.append(torch.zeros_like(w0, dtype=torch.bool))
         shared = [p for p in model.parameters() if id(p) not in own]
-        self.opt = torch.optim.AdamW(
-            [{"params": shared, "lr": lr_shared},
-             {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
+        if alpha_beta_adamw:
+            # Every row of a layer starts at the same fan-in scale. One group
+            # per layer gives each row its fixed initial-scale LR without
+            # splitting row tensors or changing the shared-parameter optimizer.
+            groups = [{"params": shared, "lr": lr_shared}]
+            for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+                groups.append({"params": [a, b], "lr": 0.015 * a0[0].item(),
+                               "weight_decay": 0.0, "betas": (0.9, 0.99),
+                               "eps": 1e-8})
+            self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
+        else:
+            self.opt = torch.optim.AdamW(
+                [{"params": shared, "lr": lr_shared},
+                 {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
         if lowbit_dw or ternary_dw or b_filter:
@@ -572,8 +591,11 @@ class BiVote:
         phi = (math.sqrt(5) - 1) / 2
         u = (self._hash(i, st.shape) + self.t * phi) % 1.0
         return torch.where(u < q, 1 - st, st)
+    def _alpha(self, i):
+        return self.alpha[i] if self.alpha_beta_adamw else self.log_a[i].exp()
+
     def _eff(self, i):
-        a = self.log_a[i].exp()
+        a = self._alpha(i)
         bits = self._bits_for_install(i)
         if len(self._inst_bits) == i: self._inst_bits.append(bits)
         else: self._inst_bits[i] = bits
@@ -596,9 +618,12 @@ class BiVote:
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None: continue
-                a = self.log_a[i].exp()
+                a = self._alpha(i)
                 inst = self._inst_bits[i]  # bits actually used this step
-                self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
+                if self.alpha_beta_adamw:
+                    self.alpha[i].grad = (g * inst).sum(dim=1)
+                else:
+                    self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
                 raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
                 gv = ns3(raw_vote) if self.ortho else raw_vote
@@ -672,6 +697,11 @@ class BiVote:
                 self._bflips = 0
                 self._bseen = [torch.zeros_like(x) for x in self._bseen]
         self.opt.step()
+        if self.alpha_beta_adamw:
+            with torch.no_grad():
+                for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+                    a.clamp_(min=0.05 * a0, max=8.0 * a0)
+                    b.clamp_(min=-2 * a, max=a)
         self.install()
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
@@ -681,7 +711,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, *, trainer=None):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None):
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
         if trainer_name is not None and trainer_name != trainer:
@@ -693,7 +723,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter) and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -707,18 +737,21 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
                     servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
-                    ternary_dw=ternary_dw, b_filter=b_filter)
+                    ternary_dw=ternary_dw, b_filter=b_filter,
+                    alpha_beta_adamw=alpha_beta_adamw)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
-                    ternary_dw=ternary_dw, b_filter=b_filter)
+                    ternary_dw=ternary_dw, b_filter=b_filter,
+                    alpha_beta_adamw=alpha_beta_adamw)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
                     kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
-                    ternary_dw=ternary_dw, b_filter=b_filter)
+                    ternary_dw=ternary_dw, b_filter=b_filter,
+                    alpha_beta_adamw=alpha_beta_adamw)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -762,6 +795,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
+            **({"alpha_beta_adamw": True} if alpha_beta_adamw else {}),
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),
             **({"threshold_snapshots": threshold_snapshots,
@@ -788,6 +822,9 @@ def main():
     ap.add_argument("--lowbit-dw", type=int, choices=(0, 1, 2), default=0)
     ap.add_argument("--row-gate", action="store_true")
     ap.add_argument("--counter-bits", type=int, choices=(4, 8), default=8)
+    ap.add_argument("--alpha-beta-adamw", action="store_true")
+    ap.add_argument("--ternary-dw", action="store_true")
+    ap.add_argument("--b-filter", type=float, default=0.0)
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -815,12 +852,14 @@ def main():
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
         if any((args.stagger, args.servo, args.kawasaki,
-                args.lowbit_dw, args.row_gate, args.counter_bits != 8)):
+                args.lowbit_dw, args.row_gate, args.counter_bits != 8,
+                args.ternary_dw, args.b_filter, args.alpha_beta_adamw)):
             if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
                 continue
             kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
                       lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
-                      counter_bits=args.counter_bits)
+                      counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
+                      b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
