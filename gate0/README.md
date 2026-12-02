@@ -130,11 +130,22 @@ a server reporting only the active subset is incompatible. The client does
 not return the raw erase acknowledgment after validating it; the confirmation
 flag therefore records successful validation by the client, not a new server
 probe. The cache flag records the value sent by the client, not a separately
-observable server-internal KV state. The client was
-transcribed; not yet diffed against 723f223.
-The pinned source is unavailable in the fetched history, so header fidelity
-and source/block SHA-256 comparison remain open. Non-dict or null stop-frame
-timings retain the existing infrastructure-failure behavior.
+observable server-internal KV state.
+
+The client provenance diff against fast-gate v1.2.4 (`723f223`) is complete.
+The supplied, checksum-verified excerpt of `fast_gate.py` (lines 540-1078)
+contains the authoritative server-client block; its header, diagnostic helpers,
+and `LlamaServerClient` are reproduced verbatim in this runner. The diff
+found no behavioral divergences; only omitted documentation/comments and
+formatting were restored. No runner-specific client adaptations remain.
+
+- Full `fast_gate.py` SHA-256 (supplied):
+  `c9417de13e42ef74bc4b042f4a0e7b629e833f387d4ac0b0229e283e6e27ba2d`
+- Excerpt SHA-256 (verified, 539 lines, 28,076 bytes):
+  `4830018940cbb74ea57694e832b40623d885d3f774e7db9b589de39372c759d5`
+
+Non-dict or null stop-frame timings raise `InfraError` in the source and
+runner alike; only missing timings or absent token counts default to zero.
 
 ## Tests
 

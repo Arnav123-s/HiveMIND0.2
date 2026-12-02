@@ -13,6 +13,14 @@ import urllib.error
 from pathlib import Path
 
 # Supplied fast_gate.py v1.2.4 (723f223), server client.
+# ====================================================================================
+# Server clients. Interface:
+#   health() -> bool
+#   set_adapter(adapter) -> None (globally select the LoRA adapter via
+#       POST /lora-adapters; adapter=None = bare base; raises InfraError)
+#   adapter_readback() -> [{"id","scale","path"}] (v1.2.2: raises InfraError
+#       when unreadable or malformed — switches fail closed on it)
+#   stream(adapter, prompt, cap, slot, temperature, seed, cache_prompt)
 #       -> iterator of (piece, is_final, stats) ; stats on the final item carries
 #          {"tokens": int, "prompt_tokens": int, "finish": "eos"|"cap"|...}
 #       raises InfraError on any transport/server failure.
@@ -169,10 +177,15 @@ class LlamaServerClient:
         self.lora_ids = lora_ids
         self.timeout = timeout
         self.last_adapter_readback = None  # normalized readback of last switch
+        # v1.2.2: adapter id -> adapter FILE binding. Seeded by the caller
+        # and/or learned from the server's own readback at gate start
+        # (run_gate); enforced on every readback thereafter — an id that
+        # suddenly serves a different file is a different adapter, whatever
+        # its scale says.
         self.adapter_paths = {int(k): v for k, v in
                               (expected_paths or {}).items()}
         self.last_health_detail = None     # describe_error of last health failure
-        self.last_identity_detail = None   # describe_error of the last
+        self.last_identity_detail = None   # v1.2.3: describe_error of the last
                                            # served_identity probe failure
 
     def _post(self, path, payload):
@@ -190,6 +203,8 @@ class LlamaServerClient:
                     self.last_health_detail = f"HTTP status {r.status}"
                 return ok
         except Exception as e:
+            # v1.2.2: the failure's diagnostic is kept, not flattened to a
+            # bare False the caller can only report as "health check failed".
             self.last_health_detail = describe_error(e)
             return False
 
@@ -207,6 +222,9 @@ class LlamaServerClient:
             if ident:
                 return str(ident)
         except Exception as e:
+            # v1.2.3: a failed identity probe is recorded, not swallowed —
+            # run_gate surfaces it in run_config.json when the run falls
+            # back to the caller-supplied identity.
             self.last_identity_detail = describe_error(e)
         try:
             with urllib.request.urlopen(self.base + "/v1/models", timeout=30) as r:
@@ -217,7 +235,6 @@ class LlamaServerClient:
         except Exception as e:
             self.last_identity_detail = describe_error(e)
         return None
-
 
     def adapter_readback(self):
         """Read back which adapters the server reports as loaded/active
@@ -258,6 +275,13 @@ class LlamaServerClient:
             try:
                 path = en.get("path")
                 raw_id, raw_scale = en["id"], en["scale"]
+                # v1.2.3 (loop-close audit, blocker 1): the parser is the
+                # trust boundary for adapter identity — ids must be exact
+                # integers (a fractional id previously truncated silently
+                # via int()), scales must be finite numbers (a "NaN" scale
+                # previously passed and compared as neither active nor
+                # inactive), and an id may appear at most once (duplicate
+                # entries previously collapsed unpredictably downstream).
                 if isinstance(raw_id, bool) or \
                         not isinstance(raw_id, (int, float)) or \
                         (isinstance(raw_id, float) and
@@ -265,6 +289,10 @@ class LlamaServerClient:
                           raw_id != int(raw_id))):
                     raise ValueError(f"adapter id {raw_id!r} is not an "
                                      f"integer")
+                # v1.2.4 (loop-close audit of v1.2.3): a JSON integer
+                # scale of 10**400 makes float() raise OverflowError,
+                # which is in the except set below — it fails closed as
+                # an unparseable-entry INFRA record like the rest.
                 if isinstance(raw_scale, bool) or \
                         not isinstance(raw_scale, (int, float)) or \
                         not math.isfinite(float(raw_scale)):
@@ -290,13 +318,25 @@ class LlamaServerClient:
         return norm
 
     def set_adapter(self, adapter):
+        """Globally select the active LoRA adapter via POST /lora-adapters
+        (verified mechanism). adapter=None unloads all adapters (bare base).
+        The switch is verified by readback: after the POST, the server's
+        reported active adapters must match the request AND the recorded
+        id->file binding, else the switch is an InfraError whose detail
+        carries the readback. v1.2.2: a readback that cannot be obtained
+        at all fails the switch too (fail closed) — it no longer returns
+        normally on an unverified switch.
+        Raises InfraError on any failure, like every other transport call."""
         if adapter is None:
             body = []
         else:
             if adapter not in self.lora_ids:
-                raise InfraError(f"unknown adapter {adapter!r} (no lora id configured)", operation="adapter_switch", endpoint="POST /lora-adapters")
+                raise InfraError(
+                    f"unknown adapter {adapter!r} (no lora id configured)",
+                    operation="adapter_switch", endpoint="POST /lora-adapters")
             target = self.lora_ids[adapter]
-            body = [{"id": i, "scale": 1.0 if i == target else 0.0} for i in sorted(set(self.lora_ids.values()))]
+            body = [{"id": i, "scale": 1.0 if i == target else 0.0}
+                    for i in sorted(set(self.lora_ids.values()))]
         try:
             with self._post("/lora-adapters", body) as r:
                 r.read()
@@ -304,23 +344,56 @@ class LlamaServerClient:
             raise
         except Exception as e:
             detail = describe_error(e)
-            raise InfraError(f"adapter switch to {adapter!r} failed: {detail}", detail=detail, operation="adapter_switch", endpoint="POST /lora-adapters")
+            raise InfraError(f"adapter switch to {adapter!r} failed: {detail}",
+                             detail=detail, operation="adapter_switch",
+                             endpoint="POST /lora-adapters")
         readback = self.adapter_readback()
-        mismatch = _readback_mismatch(adapter, self.lora_ids, readback, expected_paths=self.adapter_paths)
+        mismatch = _readback_mismatch(adapter, self.lora_ids, readback,
+                                      expected_paths=self.adapter_paths)
         if mismatch:
-            raise InfraError(mismatch, detail=mismatch, operation="adapter_readback", endpoint="GET /lora-adapters")
+            raise InfraError(mismatch, detail=mismatch,
+                             operation="adapter_readback",
+                             endpoint="GET /lora-adapters")
 
     def erase_slot(self, slot):
+        """Flush a slot's KV. v1.2.2: the route is /slots/{id} (PLURAL) —
+        the v1.2.1 client called /slot/{id}, which upstream ik_llama.cpp
+        does not register at all; upstream registers the plural route
+        ONLY when the server is launched with a slot-save path, so a 404
+        here names that likely missing configuration in its detail. The
+        run config records the launch requirement (run_gate).
+        v1.2.3: the success body is VERIFIED, not discarded (loop-close
+        audit, partial items). The pinned build answers a successful
+        erase with {"id_slot": <slot>, "n_erased": <count>} (confirmed
+        against the real server, 2026-12-02 reproduction): the ack must
+        name the REQUESTED slot and carry a non-negative integer count.
+        A mismatched ack, a malformed body, or an empty body is an
+        InfraError — an erase whose effect is unconfirmed leaves the
+        slot's state unknown, exactly like a failed erase.
+        v1.2.4 (loop-close audit of v1.2.3, the release fix): a JSON null
+        body parses successfully to None — the old `if ack is not None:`
+        guard skipped ALL validation for it, so a null acknowledgment
+        counted as a verified erase. The guard is now `if problem is
+        None:`, sending every successfully parsed value, null included,
+        through the object check below."""
         endpoint = f"POST /slots/{slot}?action=erase"
         try:
-            req = urllib.request.Request(f"{self.base}/slots/{slot}?action=erase", data=b"", headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(
+                f"{self.base}/slots/{slot}?action=erase",
+                data=b"", headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 raw = r.read()
-        except Exception as e:
+        except Exception as e:  # best-effort but never silent: caller logs it
             detail = describe_error(e)
             if isinstance(e, urllib.error.HTTPError) and e.code == 404:
-                detail += (f" | no /slots/{slot} erase route on this server: upstream ik_llama.cpp registers it only when the server is launched with a slot-save path (--slot-save-path) — the pinned server was likely launched without one")
-            raise InfraError(f"slot erase failed for slot {slot}: {detail}", detail=detail, operation="slot_erase", endpoint=endpoint)
+                detail += (f" | no /slots/{slot} erase route on this "
+                           "server: upstream ik_llama.cpp registers it "
+                           "only when the server is launched with a "
+                           "slot-save path (--slot-save-path) — the "
+                           "pinned server was likely launched without one")
+            raise InfraError(f"slot erase failed for slot {slot}: {detail}",
+                             detail=detail, operation="slot_erase",
+                             endpoint=endpoint)
         ack_text = raw.decode("utf-8", "replace").strip() if raw else ""
         problem = None
         if not ack_text:
@@ -333,57 +406,100 @@ class LlamaServerClient:
                 problem = f"acknowledgment is not JSON: {ack_text[:200]!r}"
             if problem is None:
                 if not isinstance(ack, dict):
-                    problem = (f"acknowledgment is not an object: {ack_text[:200]!r}")
-                elif ack.get("id_slot") != slot or isinstance(ack.get("id_slot"), bool):
-                    problem = (f"acknowledgment names slot {ack.get('id_slot')!r}, erase was requested for slot {slot}")
+                    problem = (f"acknowledgment is not an object: "
+                               f"{ack_text[:200]!r}")
+                elif ack.get("id_slot") != slot or \
+                        isinstance(ack.get("id_slot"), bool):
+                    problem = (f"acknowledgment names slot "
+                               f"{ack.get('id_slot')!r}, erase was "
+                               f"requested for slot {slot}")
                 else:
                     n_erased = ack.get("n_erased")
-                    if isinstance(n_erased, bool) or not isinstance(n_erased, int) or n_erased < 0:
-                        problem = (f"acknowledgment carries no valid n_erased count: {ack_text[:200]!r}")
+                    if isinstance(n_erased, bool) or \
+                            not isinstance(n_erased, int) or n_erased < 0:
+                        problem = (f"acknowledgment carries no valid "
+                                   f"n_erased count: {ack_text[:200]!r}")
         if problem:
             detail = f"slot erase for slot {slot} unconfirmed: {problem}"
-            raise InfraError(detail, detail=detail, operation="slot_erase", endpoint=endpoint)
+            raise InfraError(detail, detail=detail,
+                             operation="slot_erase", endpoint=endpoint)
 
     def stream(self, adapter, prompt, cap, slot, temperature, seed, cache_prompt):
-        payload = {"prompt": prompt, "n_predict": cap, "temperature": temperature, "seed": seed, "stream": True, "cache_prompt": cache_prompt, "id_slot": slot}
+        # No per-request lora payload: the adapter is selected globally via
+        # set_adapter() (the verified mechanism) before this call.
+        payload = {"prompt": prompt, "n_predict": cap, "temperature": temperature,
+                   "seed": seed, "stream": True, "cache_prompt": cache_prompt,
+                   "id_slot": slot}
         try:
             resp = self._post("/completion", payload)
         except InfraError:
             raise
         except Exception as e:
             detail = describe_error(e)
-            raise InfraError(f"completion request failed: {detail}", detail=detail, operation="completion", endpoint="POST /completion")
+            raise InfraError(f"completion request failed: {detail}",
+                             detail=detail, operation="completion",
+                             endpoint="POST /completion")
         n_pieces = 0
         event_name = None
         try:
             for raw in resp:
                 line = raw.decode("utf-8", "replace").strip()
                 if line.startswith("event:"):
+                    # SSE named event: it qualifies the NEXT data frame.
                     event_name = line[len("event:"):].strip()
                     continue
                 if not line.startswith("data:"):
                     continue
                 payload_text = line[5:].strip()
+                # v1.2.2 (audit section 1): SSE evidence is never silently
+                # skipped. A malformed data line or an error frame ends the
+                # generation as INFRA with the offending content in the
+                # detail — v1.2.1 `continue`d past both, so a stream could
+                # end with no output and no diagnostic either.
                 try:
                     obj = json.loads(payload_text)
                 except ValueError:
-                    detail = (f"malformed SSE data line from server: {payload_text[:200]!r}")
-                    raise InfraError(detail, detail=detail, operation="stream", endpoint="POST /completion")
+                    detail = (f"malformed SSE data line from server: "
+                              f"{payload_text[:200]!r}")
+                    raise InfraError(detail, detail=detail,
+                                     operation="stream",
+                                     endpoint="POST /completion")
                 if not isinstance(obj, dict):
-                    detail = (f"malformed SSE frame (not an object): {payload_text[:200]!r}")
-                    raise InfraError(detail, detail=detail, operation="stream", endpoint="POST /completion")
+                    detail = (f"malformed SSE frame (not an object): "
+                              f"{payload_text[:200]!r}")
+                    raise InfraError(detail, detail=detail,
+                                     operation="stream",
+                                     endpoint="POST /completion")
+                # v1.2.3 (loop-close audit, partial items): a NAMED
+                # `event: error` frame is an error even when its data
+                # carries a message without an "error" key — v1.2.2 only
+                # checked the key, so such a frame followed by a normal
+                # stop scored PASS with zero failure events.
                 if event_name == "error" or obj.get("error"):
-                    err_obj = obj.get("error") or obj.get("message") or payload_text
-                    detail = (f"server sent an SSE error frame: {json.dumps(err_obj, default=str)[:500]}")
-                    raise InfraError(detail, detail=detail, operation="stream", endpoint="POST /completion")
+                    err_obj = obj.get("error") or obj.get("message") or \
+                        payload_text
+                    detail = (f"server sent an SSE error frame: "
+                              f"{json.dumps(err_obj, default=str)[:500]}")
+                    raise InfraError(detail, detail=detail,
+                                     operation="stream",
+                                     endpoint="POST /completion")
                 event_name = None
                 piece = obj.get("content", "")
+                # v1.2.3: frame fields are validated BEFORE anything is
+                # yielded — a non-string content piece previously escaped
+                # at the caller's piece.strip() with no row and no event.
                 if not isinstance(piece, str):
-                    detail = (f"malformed SSE frame: content is {type(piece).__name__}, expected a string: {payload_text[:200]!r}")
-                    raise InfraError(detail, detail=detail, operation="stream", endpoint="POST /completion")
+                    detail = (f"malformed SSE frame: content is "
+                              f"{type(piece).__name__}, expected a string: "
+                              f"{payload_text[:200]!r}")
+                    raise InfraError(detail, detail=detail,
+                                     operation="stream",
+                                     endpoint="POST /completion")
                 if obj.get("stop"):
                     t = obj.get("timings", {})
-                    stats = {"tokens": t.get("predicted_n", 0), "prompt_tokens": t.get("prompt_n", 0), "finish": "cap" if t.get("predicted_n", 0) >= cap else "eos"}
+                    stats = {"tokens": t.get("predicted_n", 0),
+                             "prompt_tokens": t.get("prompt_n", 0),
+                             "finish": "cap" if t.get("predicted_n", 0) >= cap else "eos"}
                     yield piece, True, stats
                     return
                 if piece:
@@ -393,14 +509,20 @@ class LlamaServerClient:
             raise
         except Exception as e:
             detail = describe_error(e)
-            raise InfraError(f"stream broke: {detail}", detail=detail, operation="stream", endpoint="POST /completion")
+            raise InfraError(f"stream broke: {detail}", detail=detail,
+                             operation="stream", endpoint="POST /completion")
         finally:
+            # v1.2 (B3 residual): explicitly close the response on every exit
+            # path — a broken or halted stream must not leave the slot's
+            # server-side state dangling for the next request.
             try:
                 resp.close()
             except Exception:
                 pass
-        detail = (f"stream ended without a stop object ({n_pieces} content pieces received)")
-        raise InfraError(detail, detail=detail, operation="stream", endpoint="POST /completion")
+        detail = (f"stream ended without a stop object "
+                  f"({n_pieces} content pieces received)")
+        raise InfraError(detail, detail=detail, operation="stream",
+                         endpoint="POST /completion")
 
 
 # Capture layer. Adapter selection is serial and exclusively owned by this run.
