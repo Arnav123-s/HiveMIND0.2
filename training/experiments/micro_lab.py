@@ -308,7 +308,9 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False):
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
         self.thresholds = []  # one FP32 value per row, only with servo
+        self.flip_ema = []    # another FP32 value per row (8 bytes/row total)
         self.swaps = 0
+        self.swap_flips = 0
         self.ortho, self.pwm = ortho, pwm
         self.trace, self.freeze_from = trace, freeze_from
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
@@ -338,9 +340,11 @@ class BiVote:
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
                 if servo:
                     self.thresholds.append(torch.full((w0.shape[0], 1),
-                                                      float(tau), dtype=torch.float32))
+                                                      float(tau), dtype=torch.float32).clamp_(8.0, 127.0))
+                    self.flip_ema.append(torch.full_like(self.thresholds[-1], 0.015))
                 if stagger:
-                    self.evid[-1] = self._phase_coords(li, w0.shape, self._threshold(li))
+                    phase = self._phase_coords(li, w0.shape, self._threshold(li))
+                    self.evid[-1] = torch.where(self.state[-1] == 1, -phase, phase)
                 self.eta_mult.append(1.0)
                 self._seen.append(torch.zeros_like(w0, dtype=torch.bool))
                 self._bseen.append(torch.zeros_like(w0, dtype=torch.bool))
@@ -353,11 +357,12 @@ class BiVote:
     def _kappa(self, t):
         if t < 0.75 * self.total: return 0.5
         return 0.5 * max(0.0, 1.0 - (t - 0.75 * self.total) / (0.25 * self.total))
-    def _hash(self, li, shape):
+    def _hash(self, li, shape, salt=0):
         # stateless golden-ratio blue-noise base phase per (layer, i, j)
         i = torch.arange(shape[0], dtype=torch.int64)[:, None]
         j = torch.arange(shape[1], dtype=torch.int64)[None, :]
         h = (i + 1) * 2654435761 + (j + 1) * 2246822519 + (li + 1) * 3266489917
+        h = h + salt
         h = (h ^ (h >> 13)) * 1274126177
         h = h ^ (h >> 16)
         return (h & 0xFFFFFF).float() / float(0x1000000)
@@ -368,22 +373,24 @@ class BiVote:
         # Uniform over integer coordinates in [-T/2, T); h = 1/2.
         tau = torch.as_tensor(threshold, dtype=torch.float32)
         lo, hi = (-0.5 * tau).ceil(), tau.ceil()
-        return (lo + (self._hash(i, shape) * (hi - lo)).floor()).to(torch.int16)
+        return (lo + (self._hash(i, shape, salt=0x9E3779B9) * (hi - lo)).floor()).to(torch.int16)
 
     def _servo_update(self, i, fraction):
         # Step 1 observes the initial target; the final step observes the late target.
         progress = min(1.0, max(0.0, (self.step_n - 1) / max(1, self.total - 1)))
         target = 0.0005 + (0.015 - 0.0005) * (1 + math.cos(math.pi * progress)) / 2
-        eps = 1 / self.state[i].shape[1]
+        eps = max(1 / self.state[i].shape[1], target)
+        ema = self.flip_ema[i]
+        ema.mul_(0.9).add_(fraction, alpha=0.1)
         t = self.thresholds[i]
-        t.copy_((t.log() + 0.05 * ((fraction + eps) / (target + eps)).log())
-                .clamp(0.0, math.log(127)).exp().clamp(1.0, 127.0))
+        t.copy_((t.log() + 0.05 * ((ema + eps) / (target + eps)).log())
+                .clamp(math.log(8), math.log(127)).exp().clamp(8.0, 127.0))
 
     def _reset(self, i, e, up, dn, threshold):
         if self.stagger:
             phase = self._phase_coords(i, e.shape, threshold)
-            # Mirror the band for a newly set one: neither reset can
-            # immediately cross the next (opposite-direction) threshold.
+            # Read "inside the hysteresis zone" as the full band in the
+            # new bit direction: a reset can be one unit from flipping back.
             return torch.where(up, -phase, torch.where(dn, phase, e))
         if self.servo:
             half = (threshold * 0.5).round().to(e.dtype)
@@ -465,14 +472,18 @@ class BiVote:
                 e = self._reset(i, e, up, dn, threshold)
                 row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
                 nf = int(flip.sum())
+                pairs = 0
                 if self.kawasaki and not frozen:
                     su, sd = self._kawasaki_masks(self.state[i], e, threshold)
                     self.state[i] = torch.where(su, torch.ones_like(st), self.state[i])
                     self.state[i] = torch.where(sd, torch.zeros_like(st), self.state[i])
-                    e = self._reset(i, e, su, sd, threshold)
+                    # Read Kawasaki "partial reset" as the standard signed +/-32
+                    # flip reset, which can raise a counter.
+                    e = torch.where(su, torch.full_like(e, 32),
+                                    torch.where(sd, torch.full_like(e, -32), e))
                     pairs = int(su.sum())
                     self.swaps += pairs
-                    nf += 2 * pairs
+                    self.swap_flips += 2 * pairs
                     flip |= su | sd
                     if self.servo:
                         row_flips += (su | sd).sum(dim=1, keepdim=True)
@@ -480,7 +491,7 @@ class BiVote:
                     self._servo_update(i, row_flips.float() / st.shape[1])
                 self.flips += nf
                 if self.trace:
-                    self._bflips += nf
+                    self._bflips += nf + 2 * pairs
                     self._bseen[i] |= flip
                     self._seen[i] |= flip
                 rho = nf / st.numel()
@@ -492,7 +503,7 @@ class BiVote:
                 bu = int(sum(int(x.sum()) for x in self._bseen))
                 cu = int(sum(int(x.sum()) for x in self._seen))
                 self.buckets.append([self.step_n, self._bflips, bu,
-                                     round(cu / tot, 4), round(self.flips / tot, 4)])
+                                     round(cu / tot, 4), round((self.flips + self.swap_flips) / tot, 4)])
                 self._bflips = 0
                 self._bseen = [torch.zeros_like(x) for x in self._bseen]
         self.opt.step()
@@ -504,6 +515,8 @@ class BiVote:
 def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False):
+    if stagger and kawasaki:
+        raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
     if (stagger or servo or kawasaki) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
@@ -533,6 +546,7 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
+    threshold_snapshots, eta_mult_history = {}, []
     prng = random.Random(31337 + TASKS.index(task))
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
@@ -541,6 +555,10 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
         tr.finish(model, done=step / steps)
+        if servo:
+            eta_mult_history.append(tr.eta_mult.copy())
+            if step in (100, 250, 500):
+                threshold_snapshots[str(step)] = [t.flatten().tolist() for t in tr.thresholds]
         if step == 150: loss150 = round(float(loss), 4)
         if step == 100:
             with torch.no_grad():
@@ -563,6 +581,9 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
             "swaps": getattr(tr, "swaps", 0),
+            "swap_flips": getattr(tr, "swap_flips", 0),
+            **({"threshold_snapshots": threshold_snapshots,
+                "eta_mult_history": eta_mult_history} if servo else {}),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
@@ -612,7 +633,7 @@ def main():
         json.dump(results, open(path, "w"), indent=1)
         print(f"DONE {tag} em={r['exact_match']} t90={r['steps_to_90']} "
               f"loss={r['final_train_loss']} flips={r['flips']} "
-              f"swaps={r['swaps']} bal={r['bit_balance']} wall={r['wall_s']}s", flush=True)
+              f"swaps={r['swaps']} swap_flips={r['swap_flips']} bal={r['bit_balance']} wall={r['wall_s']}s", flush=True)
     print("ALL DONE", flush=True)
 
 if __name__ == "__main__":
