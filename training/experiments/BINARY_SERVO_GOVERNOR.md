@@ -98,4 +98,8 @@ python scripts/lean_tests.py
 ```
 
 Focused suite: **22 passed in 13.73s**, exit 0 (includes all three corrected
-golden checksums). Lean suite: running.
+golden checksums).
+
+Lean suite: **1072 passed, 21 skipped, 80 deselected, 45 warnings in
+422.77s (0:07:02)**, exit 0. Existing exclusions unchanged (4 files and
+80 tests from tests/LEAN-DESELECT.tsv).
