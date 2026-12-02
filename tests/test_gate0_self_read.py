@@ -1,7 +1,7 @@
 """HTTP transport tests for the raw capture runner."""
 import io
 import json
-from pathlib import Path
+import re
 
 import pytest
 
@@ -28,6 +28,7 @@ class Server:
         self.outputs = {None: "base answer", 0: "same", 1: "same",
                         2: "third", 3: "other", 4: "other"}
         self.fail_once = False
+        self.predicted_tokens = {}
         self.sticky = False
         monkeypatch.setattr(runner.urllib.request, "urlopen", self.open)
 
@@ -57,7 +58,7 @@ class Server:
                 return Response(b'data: {"content":"partial"}\n')
             text = self.outputs[self.active]
             return Response(("data: " + json.dumps({"content": text, "stop": True,
-                "timings": {"predicted_n": 5, "prompt_n": 3}}) + "\n").encode())
+                "timings": {"predicted_n": self.predicted_tokens.get(self.active, 5), "prompt_n": 3}}) + "\n").encode())
         raise AssertionError(url)
 
     def run(self, tmp_path, tasks=None):
@@ -73,6 +74,36 @@ def read(path):
 
 def rows(out):
     return [json.loads(line) for line in (out / "records/requests.jsonl").read_text().splitlines()]
+
+
+def routing_rows(out):
+    return [json.loads(line) for line in (out / "records/collective.jsonl").read_text().splitlines()]
+
+
+def assert_blinded(out):
+    forbidden = (*runner.ARMS, "NO_CONSENSUS", "agreed", "code-matched-trunk",
+                 "code-matched-sources", "no-consensus", "infra-failure", "route",
+                 "witness", "retry", "attempt", "failure", "consistency", "passed")
+    for path in (out / "blinded").rglob("*"):
+        assert path.is_file()
+        haystack = (path.name + path.read_text()).lower()
+        assert not any(word.lower() in haystack for word in forbidden)
+        if path.name != "identical_index.json":
+            assert re.fullmatch(r"T\d+-ANS-\d+\.json", path.name)
+            card = read(path)
+            assert set(card) == {"task_id", "prompt", "raw_output"}
+            assert isinstance(card["raw_output"], str)
+
+
+def assert_progress(capsys, expected):
+    captured = capsys.readouterr()
+    assert not captured.err
+    lines = captured.out.splitlines()
+    assert re.fullmatch(r"[0-9a-f]{64}", lines[-1])
+    pattern = r"tasks done: (\d+); generations done: (\d+); failures so far: (\d+)"
+    assert all(re.fullmatch(pattern, line) for line in lines[:-1])
+    assert [tuple(map(int, re.fullmatch(pattern, line).groups()))
+            for line in lines[:-1]] == expected
 
 
 def test_identity_mismatch(monkeypatch, tmp_path):
@@ -91,7 +122,7 @@ def test_initial_base_active(monkeypatch, tmp_path):
     assert not server.requests
 
 
-def test_null_ack(monkeypatch, tmp_path):
+def test_null_ack(monkeypatch, tmp_path, capsys):
     server = Server(monkeypatch, tmp_path)
     server.erase_ack = None
     out = server.run(tmp_path)
@@ -100,13 +131,20 @@ def test_null_ack(monkeypatch, tmp_path):
     assert all(not r["generation_requested"] for r in rows(out))
     assert all(event[0] == "erase" for event in server.requests)
     assert len(rows(out)) == 15  # six individual pairs plus two witnesses and one shared retry
+    assert all(not r["slot_erase_confirmed"] and not r["clean_context_confirmed"]
+               and not r["generation_completed"] for r in rows(out))
+    assert routing_rows(out)[0]["consistency"] == {
+        "passed": True, "byte_disagreement": False, "frozen_rule_evaluable": False}
+    assert_blinded(out)
+    assert_progress(capsys, [(1, 0, 15)])
 
 
 @pytest.mark.parametrize("witnesses,route,answer,collective_calls", [
     (("a", "a", "c"), "agreed", "a", [0, 1]),
     (("a", "b", "a"), "code-matched-trunk", "a", [0, 1, 2]),
     (("a", "b", "b"), "code-matched-sources", "b", [0, 1, 2]),
-    (("a", "b", "c"), "no-consensus", None, [0, 1, 2]),
+    (("a", "b", "c"), "no-consensus", "", [0, 1, 2]),
+    (("", "", "c"), "agreed", "", [0, 1]),
 ])
 def test_collective(monkeypatch, tmp_path, witnesses, route, answer, collective_calls):
     server = Server(monkeypatch, tmp_path)
@@ -114,12 +152,18 @@ def test_collective(monkeypatch, tmp_path, witnesses, route, answer, collective_
     out = server.run(tmp_path)
     mapping = read(out / "mapping/mapping.json")
     label = next(k for k, v in mapping["labels"].items() if v == "COLLECTIVE")
-    record = mapping["collective"][label]
+    assert set(mapping) == {"shuffle_seed", "labels"}
+    record, = routing_rows(out)
+    assert record["label"] == label and record["task_id"] == "x"
+    assert record["consistency"] == {
+        "passed": True, "byte_disagreement": witnesses[0] != witnesses[1],
+        "frozen_rule_evaluable": True}
     assert record["route"] == route
     assert read(out / "blinded" / f"{label}.json")["raw_output"] == answer
     assert record["witnesses"]["code"]["raw_output"] == (witnesses[2] if len(collective_calls) == 3 else None)
     calls = [event[1] for event in server.requests if event[0] == "completion"]
     assert calls == [None, 0, 1, 2, 3, 4] + collective_calls
+    assert_blinded(out)
 
 
 def test_blinding_records_and_retry(monkeypatch, tmp_path, capsys):
@@ -131,16 +175,18 @@ def test_blinding_records_and_retry(monkeypatch, tmp_path, capsys):
     for arm in runner.ARMS:
         labels = [k for k, v in mapping["labels"].items() if v == arm]
         assert len(labels) == 2 and labels[0] != labels[1]
-    for path in (out / "blinded").iterdir():
-        haystack = (path.name + path.read_text()).lower()
-        assert not any(arm.lower() in haystack for arm in runner.ARMS)
-        if path.name != "identical_index.json":
-            assert set(read(path)) == {"task_id", "prompt", "raw_output"}
+    assert_blinded(out)
     attempts = rows(out)
     first, second = attempts[:2]
     assert first["status"] == "failure" and second["status"] == "success"
     assert (first["attempt"], second["attempt"]) == (1, 2)
     assert first["label"] == second["label"]
+    assert first["generation_requested"] and not first["generation_completed"]
+    assert second["generation_completed"]
+    assert all(r["slot_erase_confirmed"] and r["clean_context_confirmed"]
+               and r["cache_prompt"] is False for r in attempts)
+    assert all(r["effective_prompt_hash"] == runner.digest(
+        {"x": "Question?", "y": "Another?"}[r["task_id"]].encode()) for r in attempts)
     assert read(out / "records" / first["attempt_file"])["raw_output"] == "partial"
     assert read(out / "blinded" / (second["label"] + ".json"))["raw_output"] == "base answer"
     for erase, completion in zip(server.requests[::2], server.requests[1::2]):
@@ -155,9 +201,7 @@ def test_blinding_records_and_retry(monkeypatch, tmp_path, capsys):
             assert len({item["raw_output"] for item in answers}) == 1
     commitment = runner.digest(mapping_path.read_bytes())
     assert (out / "MAPPING_COMMITMENT.txt").read_text().strip() == commitment
-    stdout = capsys.readouterr().out.splitlines()
-    assert stdout[-1] == commitment
-    assert all(line.startswith("tasks done:") for line in stdout[:-1])
+    assert_progress(capsys, [(1, 8, 1), (2, 16, 1)])
 
 
 def test_exam_loader(tmp_path):
@@ -173,3 +217,63 @@ def test_fresh_output(monkeypatch, tmp_path):
     server.run(tmp_path)
     with pytest.raises(ValueError, match="empty"):
         server.run(tmp_path)
+
+
+def test_no_consensus_is_identical_to_empty_completion(monkeypatch, tmp_path):
+    server = Server(monkeypatch, tmp_path)
+    server.outputs.update({None: "", 0: "a", 1: "b", 2: "c"})
+    out = server.run(tmp_path)
+    labels = {arm: label for label, arm in read(out / "mapping/mapping.json")["labels"].items()}
+    base, collective = labels["B0"], labels["COLLECTIVE"]
+    assert (out / "blinded" / f"{base}.json").read_bytes() == (
+        out / "blinded" / f"{collective}.json").read_bytes()
+    assert {base, collective} in [set(group) for group in read(
+        out / "blinded/identical_index.json")["x"]]
+    assert_blinded(out)
+
+
+@pytest.mark.parametrize("witnesses,route,bad_answer", [
+    (("a", "a", "c"), "agreed", "wrong"),
+    (("a", "b", "a"), "code-matched-trunk", "b"),
+    (("a", "b", "b"), "code-matched-sources", "a"),
+    (("a", "b", "c"), "no-consensus", "a"),
+])
+def test_inconsistent_selection_blocks_commitment(monkeypatch, tmp_path, witnesses, route, bad_answer):
+    server = Server(monkeypatch, tmp_path)
+    server.outputs.update(enumerate(witnesses))
+    monkeypatch.setattr(runner, "collective_select", lambda *args: (bad_answer, route))
+    with pytest.raises(runner.InfraError, match="routing consistency"):
+        server.run(tmp_path)
+    out = tmp_path / "out"
+    assert routing_rows(out)[0]["consistency"]["passed"] is False
+    assert not (out / "MAPPING_COMMITMENT.txt").exists()
+    assert not list((out / "blinded").iterdir())
+
+
+def test_missing_cache_confirmation_blocks_request(monkeypatch, tmp_path, capsys):
+    server = Server(monkeypatch, tmp_path)
+    monkeypatch.setattr(runner, "CACHE_PROMPT", True)
+    out = server.run(tmp_path)
+    assert all(r["status"] == "failure" and r["slot_erase_confirmed"]
+               and not r["clean_context_confirmed"] and not r["generation_completed"]
+               and not r["generation_requested"] and "cache_prompt" in r["failure_detail"]
+               for r in rows(out))
+    assert all(event[0] == "erase" for event in server.requests)
+    assert_progress(capsys, [(1, 0, 15)])
+
+
+@pytest.mark.parametrize("text,tokens,finish", [
+    ("", 1024, "cap"), ("nonsense", 1024, "cap"), ("nonsense", 5, "eos"), ("", 0, "eos"),
+])
+def test_completed_output_never_retried(monkeypatch, tmp_path, capsys, text, tokens, finish):
+    server = Server(monkeypatch, tmp_path)
+    server.outputs[None] = text
+    server.predicted_tokens[None] = tokens
+    out = server.run(tmp_path)
+    first = rows(out)[0]
+    assert first["attempt"] == 1 and first["status"] == "success"
+    assert first["finish"] == finish and first["generation_completed"]
+    assert first["clean_context_confirmed"]
+    assert sum(r["label"] == first["label"] for r in rows(out)) == 1
+    assert read(out / "blinded" / f"{first['label']}.json")["raw_output"] == text
+    assert_progress(capsys, [(1, 8, 0)])

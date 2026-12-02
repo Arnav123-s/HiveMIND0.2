@@ -49,29 +49,47 @@ erases slot 0 before requesting a completion, including retries. A failed
 erase is recorded and blocks generation. An unverified bare-base readback
 aborts the run. There is at most one extra attempt per task-arm, including
 a single shared retry budget across the collective's witness calls.
-Successful text is never regenerated as part of a retry.
+Only an infrastructure failure can trigger a retry. A cap hit, empty
+completion, or any other completed answer is retained without retry,
+regardless of its content. Completed-generation counts exclude failures,
+including streams that were requested but did not finish.
 
 The collective generates trunk and sources independently on the same prompt.
 Only if both succeed and their texts differ is code called. Identical UTF-8
 text selects the agreed answer; otherwise the three-way disagreement is
-NO_CONSENSUS. An unavailable required witness produces no selected text, not
-a disagreement. The uncalled code witness is recorded as null.
+NO_CONSENSUS (sealed records only). If code matches either witness, its
+matching text is selected. An unavailable required witness produces no
+selected text, not a disagreement. The uncalled code witness is recorded as
+null in the sealed record.
+
+The runner independently audits the capture routing against the frozen rule:
+outside the byte-disagreement subset, selected text must equal both witnesses;
+inside it, selected text must equal the matching witness, or be empty if all
+three differ. It also checks that code was only called when needed. The
+per-task pass/fail, disagreement status, selected text, route and witness
+records are written to `records/collective.jsonl` only. Missing witnesses are
+marked not evaluable for the frozen rule; the audit verifies the empty
+infrastructure outcome instead. An inconsistent route or selection aborts
+before a grading commitment. This is a capture-integrity check, not scoring
+or an assessment of answer quality.
 
 ## Reading protocol
 
-1. During capture, watch only the count-only progress messages. Wait for the
+1. During capture, watch only cumulative task, completed-generation and failure
+   totals, printed after each task (or at a fatal base-readback failure). Wait for the
    printed SHA-256 commitment and `MAPPING_COMMITMENT.txt`; an aborted run
    does not produce a completed commitment.
 2. Give the lead reader **only** `blinded/`. Each opaque filename is fresh
    per task. Each answer JSON contains only task ID, prompt and raw output.
-   JSON null means no selected text (distinct from an empty completion).
-   The reader should not invent text for null entries. The identical index
-   lists groups of byte-identical available text per task and allows one
-   reading per group.
+   Every output is a string. No-consensus and unavailable outcomes appear
+   as ordinary empty output strings, indistinguishable from a completed
+   empty response. The identical index groups the displayed bytes, including
+   empty strings, without any routing or retry metadata.
 3. Read and lock scores externally before opening `mapping/` or
    `records/`. The runner never performs this step.
 4. Verify `sha256sum mapping/mapping.json` against the printed and saved
-   commitment, then reveal the labels and collective witness/routing record.
+   commitment, then reveal the labels in `mapping/` and the witness/routing
+   and attempt records in `records/`.
 
 The shuffle uses a fresh random seed recorded only in the sealed mapping.
 The runner does not redact or transform prompts or model text, even if they
@@ -81,7 +99,13 @@ present in the task or generated text itself.
 The sealed operator records directory includes initial identity readback,
 a JSONL request/attempt ledger, and opaque attempt files retaining partial
 failed streams as well as successful text. Rows blocked before a completion
-are explicitly marked `generation_requested: false`. No explicit label-to-arm
+are explicitly marked `generation_requested: false`. Every attempt has the
+effective prompt SHA-256, the actual cache_prompt argument, a
+`slot_erase_confirmed` flag (set only after the audited client validates its
+acknowledgment), a combined `clean_context_confirmed` flag, and a
+`generation_completed` flag. The runner cold-erases on every attempt, not
+just transitions. Missing clean-context confirmation is an infrastructure
+failure with a recorded diagnostic, not a completed generation. No explicit label-to-arm
 table is written there, but the required server paths/IDs, chronological
 requests and diagnostic details can reveal identities; **never give records
 to the blind reader**. Sealing here means separating the directories and
@@ -93,7 +117,11 @@ predicted-token count (cap/eos), defaults absent token counts to zero, and
 decodes HTTP SSE as UTF-8 with replacement. Consequently the byte comparison
 is over the captured text encoded as UTF-8, not original HTTP wire bytes.
 The readback requires all five bound paths even when no adapter is active;
-a server reporting only the active subset is incompatible. The pinned
+a server reporting only the active subset is incompatible. The client does
+not return the raw erase acknowledgment after validating it; the confirmation
+flag therefore records successful validation by the client, not a new server
+probe. The cache flag records the value sent by the client, not a separately
+observable server-internal KV state. The pinned
 commit was unavailable in this checkout; the client was transcribed from
 the supplied v1.2.4 text, restoring chat-escaped Python syntax.
 

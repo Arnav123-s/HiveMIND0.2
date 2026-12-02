@@ -410,6 +410,7 @@ SEED = 42
 CAP = 1024
 TEMPERATURE = 0
 SLOT = 0
+CACHE_PROMPT = False
 
 
 def load_panel(exam_py):
@@ -484,6 +485,34 @@ def collective_select(first, second, third):
     return None, "no-consensus"
 
 
+def routing_consistency(first, second, third, selected, route, code_called):
+    """Audit capture routing, never the content or correctness of an answer.
+
+    Independently compare the selected card text to the witness bytes. Missing
+    witnesses are infrastructure outcomes, not members of the disagreement set.
+    """
+    def raw(text):
+        return None if text is None else text.encode("utf-8")
+
+    a, b, c, answer = map(raw, (first, second, third, selected))
+    disagreement = a is not None and b is not None and a != b
+    if a is None or b is None:
+        valid = not code_called and c is None and answer == b"" and route == "infra-failure"
+    elif not disagreement:
+        valid = not code_called and c is None and answer == a == b and route == "agreed"
+    elif c is None:
+        valid = code_called and answer == b"" and route == "infra-failure"
+    elif c == a:
+        valid = code_called and answer == c == a and route == "code-matched-trunk"
+    elif c == b:
+        valid = code_called and answer == c == b and route == "code-matched-sources"
+    else:
+        valid = code_called and answer == b"" and route == "no-consensus"
+    return {"passed": valid, "byte_disagreement": disagreement,
+            "frozen_rule_evaluable": a is not None and b is not None and
+            (not disagreement or c is not None)}
+
+
 class Capture:
     def __init__(self, client, out):
         self.client = client
@@ -514,7 +543,9 @@ class Capture:
                 "task_id": tid, "label": label, "request_id": request_id,
                 "effective_prompt_hash": digest(prompt.encode("utf-8")),
                 "temperature": TEMPERATURE, "seed": SEED, "cap": CAP,
-                "cache_prompt": False, "adapter_readback": None,
+                "cache_prompt": CACHE_PROMPT, "adapter_readback": None,
+                "slot_erase_confirmed": False, "clean_context_confirmed": False,
+                "generation_completed": False,
                 "finish": None, "tokens": None, "prompt_tokens": None,
                 "attempt": attempt, "failure_detail": None,
                 "generation_requested": False,
@@ -525,12 +556,23 @@ class Capture:
             try:
                 self.client.set_adapter(adapter)
                 self.client.erase_slot(SLOT)
+                # The audited client's normal return means its erase ACK was
+                # validated; an absent/malformed ACK raises InfraError.
+                row["slot_erase_confirmed"] = True
+                row["clean_context_confirmed"] = (
+                    row["slot_erase_confirmed"] and row["cache_prompt"] is False)
+                if not row["clean_context_confirmed"]:
+                    raise InfraError("Clean context not confirmed: cache_prompt must be false",
+                                     operation="clean_context")
                 row["generation_requested"] = True
                 for piece, final, stats in self.client.stream(
-                        adapter, prompt, CAP, SLOT, TEMPERATURE, SEED, False):
+                        adapter, prompt, CAP, SLOT, TEMPERATURE, SEED, row["cache_prompt"]):
                     pieces.append(piece)
                     if final:
                         row.update(stats)
+                # Completion (including cap, empty text or any quality of
+                # answer) is terminal. Only InfraError can consume a retry.
+                row["generation_completed"] = True
                 row["status"] = "success"
             except InfraError as exc:
                 self.failures += 1
@@ -541,15 +583,15 @@ class Capture:
                 fatal = adapter is None and exc.operation == "adapter_readback"
             finally:
                 row["adapter_readback"] = self.client.last_adapter_readback
-                if row["generation_requested"]:
+                if row["generation_completed"]:
                     self.generations += 1
                 text = "".join(pieces)
                 row["attempt_file"] = f"{request_id}-{attempt}.json"
                 write_json(self.out / "records" / row["attempt_file"],
                            {"raw_output": text, "status": row.get("status", "interrupted")})
                 append_json(self.out / "records/requests.jsonl", row)
-                self.progress()
             if fatal:
+                self.progress()
                 raise InfraError("Bare-base adapter readback could not be verified")
             if row["status"] == "success":
                 return text, request_id
@@ -581,7 +623,7 @@ def run(server, members, tasks, out, *, shuffle_seed=None):
     if shuffle_seed is None:
         shuffle_seed = secrets.randbits(128)
     rng = random.Random(shuffle_seed)
-    mapping = {"shuffle_seed": shuffle_seed, "labels": {}, "collective": {}}
+    mapping = {"shuffle_seed": shuffle_seed, "labels": {}}
     identical = {}
     for index, (tid, prompt) in enumerate(tasks, 1):
         order = list(ARMS)
@@ -600,22 +642,29 @@ def run(server, members, tasks, out, *, shuffle_seed=None):
         if first is not None and second is not None and first != second:
             third, third_id = capture.capture(tid, prompt, label, "code", budget)
         selected, route = collective_select(first, second, third)
-        outputs[label] = selected
-        mapping["collective"][label] = {
+        # All unavailable text is rendered as an ordinary empty card; the
+        # identical index must use these same displayed bytes.
+        outputs[label] = selected if selected is not None else ""
+        consistency = routing_consistency(first, second, third, outputs[label],
+                                          route, third_id is not None)
+        append_json(out / "records/collective.jsonl", {
+            "task_id": tid, "label": label, "consistency": consistency,
+            "selected_text": outputs[label],
             "route": route, "outcome": "NO_CONSENSUS" if route == "no-consensus" else route,
             "witnesses": {"trunk": {"raw_output": first, "request_id": first_id},
                           "sources": {"raw_output": second, "request_id": second_id},
                           "code": {"raw_output": third, "request_id": third_id}},
-        }
+        })
+        if not consistency["passed"]:
+            raise InfraError("Capture routing consistency audit failed")
         groups = {}
         for arm in order:
             opaque = labels[arm]
-            raw = outputs[opaque]
+            raw = outputs[opaque] if outputs[opaque] is not None else ""
             mapping["labels"][opaque] = arm
             write_json(out / "blinded" / f"{opaque}.json",
                        {"task_id": tid, "prompt": prompt, "raw_output": raw})
-            if raw is not None:
-                groups.setdefault(raw.encode("utf-8"), []).append(opaque)
+            groups.setdefault(raw.encode("utf-8"), []).append(opaque)
         identical[tid] = [group for group in groups.values() if len(group) > 1]
         capture.tasks_done += 1
         capture.progress()
