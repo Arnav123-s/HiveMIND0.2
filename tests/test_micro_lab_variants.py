@@ -36,20 +36,23 @@ def test_staggered_init_and_reset():
 
 
 def test_servo_direction_and_state_size():
-    tr = lab.BiVote(OneLayer(), servo=True)
+    tr = lab.BiVote(OneLayer(64, 3), servo=True, eta0=1)
     t = tr.thresholds[0]
-    assert t.dtype == torch.float32 and t.numel() == 2
-    ema = tr.flip_ema[0]
-    assert ema.dtype == torch.float32 and ema.numel() == 2
-    torch.testing.assert_close(ema, torch.full_like(ema, 0.015))
+    assert t.dtype == torch.float32 and t.numel() == 3
+    torch.testing.assert_close(t, torch.full_like(t, 18))
+    for ema in (tr.flip_ema[0], tr.pressure_ema[0]):
+        assert ema.dtype == torch.float32 and ema.numel() == 3
+        assert torch.count_nonzero(ema) == 0
     tr.step_n = 1
-    fraction = torch.tensor([[0.0], [0.1]])
-    expected_ema = 0.9 * 0.015 + 0.1 * fraction
-    expected = 64 * ((expected_ema + 1/64) / (0.015 + 1/64)) ** 0.05
-    tr._servo_update(0, fraction)
-    torch.testing.assert_close(t, expected)
-    torch.testing.assert_close(ema, expected_ema)
-    assert t[0] < 64 < t[1]
+    t.fill_(12)
+    # Low flips with verified pressure, high flips, low flips without pressure.
+    tr.pressure_ema[0][:, 0] = torch.tensor([12., 12., 0.])
+    tr.state[0].zero_()
+    counts = torch.tensor([[12]*64, [12]*64, [0]*64])
+    tr._servo_update(0, torch.tensor([[0.], [1.], [0.]]), counts, 1)
+    torch.testing.assert_close(tr.flip_ema[0][:, 0], torch.tensor([0., .1, 0.]))
+    torch.testing.assert_close(tr.pressure_ema[0][:, 0], torch.tensor([12., 12., 0.]))
+    torch.testing.assert_close(t[:, 0], 12 * torch.exp(torch.tensor([-.025, .040, 0.])))
 
 
 def test_kawasaki_strict_condition_and_density():
@@ -152,24 +155,27 @@ def test_servo_reporting_smoke():
     assert result["swaps"] == result["swap_flips"] == 0
 
 
-def test_servo_epsilon_schedule_and_bounds():
-    tr = lab.BiVote(OneLayer(256), servo=True, total_steps=10)
-    tr.step_n = 1
-    t = tr.thresholds[0]
-    t.fill_(64)
-    fraction = torch.tensor([[0.0], [0.2]])
-    expected_ema = 0.9 * 0.015 + 0.1 * fraction
-    expected = 64 * ((expected_ema + 0.015) / (2 * 0.015)) ** 0.05
-    tr._servo_update(0, fraction)
-    torch.testing.assert_close(t, expected)
+def test_servo_schedule_scales_and_bounds():
+    tr = lab.BiVote(OneLayer(256), servo=True, total_steps=10, eta0=1, gamma=.98)
+    c_max, sigma, t_min, t_max, t_nom = tr.governor_scales[0]
+    assert c_max == pytest.approx(50)
+    assert sigma == pytest.approx(1 / (1 - .98**2)**.5)
+    assert (t_min, t_max, t_nom) == (11, 45, 25)
+    assert torch.all(tr.thresholds[0] == t_max)
+    tr = lab.BiVote(OneLayer(256), servo=True, total_steps=10, gamma=1)
+    assert tr.governor_scales[0] == (127, 0, 8, 114, 32)
     tr.step_n = 10
-    eps = 1/256
-    expected_ema = expected_ema * 0.9 + fraction * 0.1
-    expected *= ((expected_ema + eps) / (0.0005 + eps)) ** 0.05
-    tr._servo_update(0, fraction)
-    torch.testing.assert_close(t, expected)
-    tr.step_n = 1
-    t[:, 0] = torch.tensor([8., 127.])
-    tr.flip_ema[0][:, 0] = torch.tensor([0., 1.])
-    tr._servo_update(0, torch.tensor([[0.], [1.]]))
-    torch.testing.assert_close(t[:, 0], torch.tensor([8., 127.]))
+    t = tr.thresholds[0]
+    t.fill_(32)
+    tr.state[0].zero_()
+    # Opposing-only 90th percentile, from the current signed counters.
+    counts = torch.full((2, 256), -127.)
+    counts[0, :64] = 100
+    tr._servo_update(0, torch.tensor([[0.], [.1]]), counts, 1)
+    torch.testing.assert_close(tr.pressure_ema[0][:, 0], torch.tensor([10., 0.]))
+    torch.testing.assert_close(t[:, 0], 32 * torch.exp(torch.tensor([0., .04])))
+    t[:, 0] = torch.tensor([8., 114.])
+    tr.pressure_ema[0][0] = 100
+    tr.flip_ema[0][1] = 1
+    tr._servo_update(0, torch.tensor([[0.], [1.]]), counts, 1)
+    torch.testing.assert_close(t[:, 0], torch.tensor([8., 114.]))
