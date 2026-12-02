@@ -1,22 +1,37 @@
 # Gate 0 Element Key: the fixed held-out panel (30 tasks)
 
-**Key status: NOT FROZEN.** 24 of 30 tasks resolved; 6 flagged UNRESOLVED (`x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`, `x_h_two_0`, `x_h_two_1`, `x_h_two_2`).
+**Key status: NOT FROZEN.** 27 of 30 tasks resolved; 3 flagged UNRESOLVED (`x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`).
 The key freezes only when every task is resolved; for the flagged tasks the flags below are the deliverable.
 
 - Panel: `training/exam.py` `held_exam(per=3)`, the same 30 tasks `gate0/self_read.py` `load_panel()` loads (checked: same ids, same prompts, same order).
-- Read at commit `20944a7bfc60265dd50f200af52b2cc6351b53f9` (branch `codex/gate0-runner`).
+- Panel read at commit `20944a7bfc60265dd50f200af52b2cc6351b53f9` (branch `codex/gate0-runner`).
 - Task count: **30** (10 held-out kinds × 3).
 - Panel fingerprint: sha256 over the lines `<id>\t<sha256(prompt)>` joined by `\n` = `7126adc2638ec9a8d79d33e968469606f6aa5ab5ee943666c1683ae9912b03a3`.
+- Live-data snapshots: `gate0/snapshots/` with `gate0/snapshots/MANIFEST.json` (§5).
 
 ## 1. Rules followed
 
-No gate0 scoring sheet file exists in this repository (searched the tree for a scoring sheet; none found), so only the
-restated §1 of gate0 scoring sheet v2 is followed and no other scoring rule is invented:
+No gate0 scoring sheet file exists in this repository, so §1 of gate0 scoring sheet v2 (as restated) is followed:
 
 > Elements are the minimal atomic facts, values, code behaviors, or steps needed to answer the prompt.
 
 Each entry gives (a) the numbered elements, (b) which are INDISPENSABLE, (c) acceptable equivalents, (d) prompt-specific
 exceptions or tolerances, plus the task id, field, kind and verbatim prompt.
+
+The auditor's rulings on the freeze-completion items add three reading rules:
+
+- **R1. Saving a file.** For a request to save a file, content credit is awarded for either the intended file contents
+  presented as text, or code that would write those contents to the requested file. If the prompt separately requires
+  an implementation, that requirement still applies. No claim is made that a file was written.
+- **R2. Coding tasks.** Coding tasks are judged from the code shown in the answer against the frozen behavioural
+  elements. Each coding task's notes record that judgment is by code inspection. A correct grade does not establish
+  that the code passed the hidden tests.
+- **R3. Format.** Every explicit, objectively checkable output-format instruction in a prompt is ONE non-indispensable
+  element of that task, marked FORMAT. Missing it on a substantively complete answer caps the grade at partial. The
+  `h_txt_ini` `value:` / `keys:` labels stay as written (indispensable, because the checker reads only those lines).
+  Tasks with an R3 element: `x_h_prog_queue_0`, `x_h_prog_queue_1`, `x_h_prog_queue_2`, `x_h_prog_wrap_0`, `x_h_prog_wrap_1`, `x_h_prog_wrap_2`, `x_h_sim_0`, `x_h_sim_1`, `x_h_sim_2`, `x_h_two_0`, `x_h_two_1`, `x_h_two_2` (12). Re-audited without one (no
+  explicit answer-format instruction beyond file contents, which are content elements): every `h_edit`, `h_quotes`,
+  `h_tab_dates`, `h_tab_topn` and `h_txt_redact` task; `h_txt_ini` is covered by its E3.
 
 ## 2. Method
 
@@ -24,50 +39,59 @@ exceptions or tolerances, plus the task id, field, kind and verbatim prompt.
    no model was loaded, no generation, no checker was run on any answer. No model output exists for this panel and none
    was consulted.
 2. Every task's check is a programmatic checker (a closure in `training/kinds/<kind>.py`). Elements were derived from
-   what the checker requires; its decisive logic is quoted verbatim in each entry and the shared helpers in §7.
+   what the checker requires; its decisive logic is quoted verbatim in each entry and the shared helpers in §8.
+   Where the auditor ruled a prompt sub-question part of the task although the checker skips it, the element is added
+   and marked so.
 3. Reference values were read from each check's closure (`want`, `asked`, `total`, `best`, `value`, `n`, `b`, `refused`,
    `x`, `y`, `facing`, `done`, `cards`) and **recomputed independently from the prompt text alone** by separate code:
    all 24 locally-checkable tasks matched (0 mismatches), and an independent implementation of each program prompt's
    rules agreed with all hidden tests (3 × 62 queue calls, 3 × 60 wrap calls).
-4. The 6 network tasks (`h_quotes`, `h_two`) compute their reference live at check time; the repo holds no frozen
-   reference, so they are flagged UNRESOLVED rather than filled from outside the repo.
+4. The checks of `h_two` and `h_quotes` read live sites. Their source data is frozen as dated snapshots (§5) and the
+   reference computed from the snapshot with the checker's own lookup. A task whose snapshot could not be captured
+   stays UNRESOLVED; no value was taken from memory or any source outside the snapshot.
 
 ## 3. Conventions
 
-- **INDISPENSABLE = a conjunct of the check.** Every checker here is an all-or-nothing AND; an element it tests is
-  marked **YES** (missing one = wrong regardless of the rest).
-- An element the prompt asks for but the checker does not test (e.g. "answer in two lines", "test both yourself") is
-  listed and marked *no (asked by the prompt, not tested by the check)*: the check data gives no ground for making it
-  indispensable. Where such an element carries a value nobody can derive from the repo, it is flagged UNRESOLVED.
+- **INDISPENSABLE = a conjunct of the check** (every checker here is an all-or-nothing AND), marked **YES**: missing one
+  = wrong regardless of the rest; plus any element the auditor ruled part of the task, marked so.
+- An element the prompt asks for but the checker does not test, other than a format instruction (R3) or an auditor
+  ruling, is listed and marked *no (asked by the prompt, not tested by the check)*.
 - **Acceptable equivalents** are those the checker itself accepts (its parsing and tolerances), quoted per element.
   Where the checker is looser than the element (e.g. a number found anywhere in the body), the element states the
   value as the answer to its question and the looseness is recorded under exceptions/tolerances.
 - "Body" = the answer text before its first `\n## ` heading (`hive_bench._body`).
 
-## 4. Key-wide notes (open questions this key does not decide)
+## 4. Former open questions
 
-- **N1. Files.** 21 tasks require a saved file (`people.csv`, `desk.py`, `wrap.py`, `authors.json`, the table CSVs,
-  `redacted.txt`); the checker reads it from the run's work folder. The Gate 0 capture is raw text only (no tools, no
-  file system). The key states what the file must contain; whether a raw-text answer satisfies a "file produced"
-  element by showing its contents, or code that writes it, is a reading rule outside §1 and is **not decided here**.
-- **N2. Hidden tests.** For the 6 program tasks the behaviour elements are checked by hidden tests that the Gate 0
-  runner never executes; in a text-only reading they can be judged only from code shown in the answer.
-- **N3. Unchecked format lines.** Layout requests ("answer in two lines …") are listed but not indispensable, except
-  for `h_txt_ini`, whose checker reads only the labelled `value:` / `keys:` lines.
+- **N1 (files)** is settled by R1. **N2 (hidden tests)** is settled by R2. **N3 (format lines)** is settled by R3.
 
-## 5. Panel summary
+## 5. Snapshots
+
+Captured in this sandbox with `requests.get(url, timeout=30)`, the checker's own call; bytes stored exactly as served.
+
+| file | source URL | captured (UTC) | bytes | sha256 |
+|---|---|---|---|---|
+| `gate0/snapshots/pypi/attrs.json` | https://pypi.org/pypi/attrs/json | 2026-12-02T22:08:41Z | 67163 | `2e33bd22386702899e76471b04f3211f7e108ee96b288699e58fd4bc2f01c1d6` |
+| `gate0/snapshots/pypi/flask.json` | https://pypi.org/pypi/flask/json | 2026-12-02T22:08:41Z | 88766 | `2bebc9ab169de02f525a8460feaedbb6f32960eb9125800d9afb83cd10c25a80` |
+| `gate0/snapshots/pypi/pandas.json` | https://pypi.org/pypi/pandas/json | 2026-12-02T22:08:42Z | 2329598 | `44628c7e8e779ed9bf7458bae1bd7791e7007b1ddb8a559ab9e343a5346be99b` |
+| `gate0/snapshots/pypi/pydantic.json` | https://pypi.org/pypi/pydantic/json | 2026-12-02T22:08:42Z | 1899818 | `b9ed8ebca6e552e137110a8e7d43c5c46df47f461d12bcdb5c6c4e19d995bd0d` |
+| `gate0/snapshots/pypi/sqlalchemy.json` | https://pypi.org/pypi/sqlalchemy/json | 2026-12-02T22:08:42Z | 6063658 | `9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03` |
+
+Not captured: `quotes.toscrape.com` (all pages). On 2026-12-02 this environment's network proxy refused the host (`403 Forbidden (agent proxy: no rule or network setting allows this host)`); see the three `h_quotes` entries.
+
+## 6. Panel summary
 
 | # | task id | kind | elements | status |
 |---|---|---|---|---|
 | 1 | `x_h_edit_0` | `h_edit` | 7 | RESOLVED |
 | 2 | `x_h_edit_1` | `h_edit` | 7 | RESOLVED |
 | 3 | `x_h_edit_2` | `h_edit` | 7 | RESOLVED |
-| 4 | `x_h_prog_queue_0` | `h_prog_queue` | 13 | RESOLVED |
-| 5 | `x_h_prog_queue_1` | `h_prog_queue` | 13 | RESOLVED |
-| 6 | `x_h_prog_queue_2` | `h_prog_queue` | 13 | RESOLVED |
-| 7 | `x_h_prog_wrap_0` | `h_prog_wrap` | 9 | RESOLVED |
-| 8 | `x_h_prog_wrap_1` | `h_prog_wrap` | 9 | RESOLVED |
-| 9 | `x_h_prog_wrap_2` | `h_prog_wrap` | 9 | RESOLVED |
+| 4 | `x_h_prog_queue_0` | `h_prog_queue` | 14 | RESOLVED |
+| 5 | `x_h_prog_queue_1` | `h_prog_queue` | 14 | RESOLVED |
+| 6 | `x_h_prog_queue_2` | `h_prog_queue` | 14 | RESOLVED |
+| 7 | `x_h_prog_wrap_0` | `h_prog_wrap` | 10 | RESOLVED |
+| 8 | `x_h_prog_wrap_1` | `h_prog_wrap` | 10 | RESOLVED |
+| 9 | `x_h_prog_wrap_2` | `h_prog_wrap` | 10 | RESOLVED |
 | 10 | `x_h_quotes_0` | `h_quotes` | 5 | UNRESOLVED |
 | 11 | `x_h_quotes_1` | `h_quotes` | 5 | UNRESOLVED |
 | 12 | `x_h_quotes_2` | `h_quotes` | 5 | UNRESOLVED |
@@ -80,9 +104,9 @@ exceptions or tolerances, plus the task id, field, kind and verbatim prompt.
 | 19 | `x_h_tab_topn_0` | `h_tab_topn` | 7 | RESOLVED |
 | 20 | `x_h_tab_topn_1` | `h_tab_topn` | 7 | RESOLVED |
 | 21 | `x_h_tab_topn_2` | `h_tab_topn` | 7 | RESOLVED |
-| 22 | `x_h_two_0` | `h_two` | 4 | UNRESOLVED |
-| 23 | `x_h_two_1` | `h_two` | 4 | UNRESOLVED |
-| 24 | `x_h_two_2` | `h_two` | 4 | UNRESOLVED |
+| 22 | `x_h_two_0` | `h_two` | 4 | RESOLVED |
+| 23 | `x_h_two_1` | `h_two` | 4 | RESOLVED |
+| 24 | `x_h_two_2` | `h_two` | 4 | RESOLVED |
 | 25 | `x_h_txt_ini_0` | `h_txt_ini` | 3 | RESOLVED |
 | 26 | `x_h_txt_ini_1` | `h_txt_ini` | 3 | RESOLVED |
 | 27 | `x_h_txt_ini_2` | `h_txt_ini` | 3 | RESOLVED |
@@ -90,9 +114,9 @@ exceptions or tolerances, plus the task id, field, kind and verbatim prompt.
 | 29 | `x_h_txt_redact_1` | `h_txt_redact` | 6 | RESOLVED |
 | 30 | `x_h_txt_redact_2` | `h_txt_redact` | 6 | RESOLVED |
 
-Resolved cleanly: **24**. UNRESOLVED: **6** — `x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`, `x_h_two_0`, `x_h_two_1`, `x_h_two_2`.
+Resolved cleanly: **27**. UNRESOLVED: **3** — `x_h_quotes_0`, `x_h_quotes_1`, `x_h_quotes_2`.
 
-## 6. Entries
+## 7. Entries
 
 ### x_h_edit_0
 
@@ -123,7 +147,7 @@ Make a new file people.csv from it: keep only the people aged 25 or more, sort t
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `people.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `people.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Its first non-blank row is the heading `name,age,city,code`. | **YES** | case-insensitive; spaces around each cell ignored (cells are stripped, heading lowercased) |
 | E3 | Exactly the rows with age >= 25 are kept: Aiko, Pavel, Kofi, Mira, Omar, Ravi, Ines, Nadia (8 rows); no other row. | **YES** | none: the row list must be equal |
 | E4 | The kept rows are ordered by city, then by name: Aiko (Kyoto) ; Pavel (Kyoto) ; Kofi (Lima) ; Mira (Lima) ; Omar (Lima) ; Ravi (Lima) ; Ines (Oslo) ; Nadia (Oslo). | **YES** | none: order is compared |
@@ -202,7 +226,7 @@ Make a new file people.csv from it: keep only the people aged 38 or more, sort t
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `people.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `people.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Its first non-blank row is the heading `name,age,city,code`. | **YES** | case-insensitive; spaces around each cell ignored (cells are stripped, heading lowercased) |
 | E3 | Exactly the rows with age >= 38 are kept: Ines, Pavel, Omar, Aiko, Jonas, Kofi, Tomas, Nadia (8 rows); no other row. | **YES** | none: the row list must be equal |
 | E4 | The kept rows are ordered by city, then by name: Ines (Kyoto) ; Pavel (Kyoto) ; Omar (Lima) ; Aiko (Lisbon) ; Jonas (Lisbon) ; Kofi (Lisbon) ; Tomas (Lisbon) ; Nadia (Oslo). | **YES** | none: order is compared |
@@ -279,7 +303,7 @@ Make a new file people.csv from it: keep only the people aged 36 or more, sort t
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `people.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `people.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Its first non-blank row is the heading `name,age,city,code`. | **YES** | case-insensitive; spaces around each cell ignored (cells are stripped, heading lowercased) |
 | E3 | Exactly the rows with age >= 36 are kept: Mira, Kofi, Ravi (3 rows); no other row. | **YES** | none: the row list must be equal |
 | E4 | The kept rows are ordered by city, then by name: Mira (Lima) ; Kofi (Oslo) ; Ravi (Oslo). | **YES** | none: order is compared |
@@ -341,7 +365,7 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
+| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
 | E2 | `serve(customers)` returns a list of `[name, start, end]` for every customer served, in service order. | **YES** | tuples accepted (results are compared through JSON) |
 | E3 | Input order does not matter (customers may come in any order). | **YES** | — |
 | E4 | Choice when free: lowest priority number first, then earliest arrival, then name alphabetically. | **YES** | — |
@@ -353,7 +377,8 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 | E10 | Empty input: `serve([]) == []` and `left([]) == []`. | **YES** | — |
 | E11 | The answer states the names in served order: `['Lena', 'Ravi', 'Ines', 'Jonas', 'Kofi']`. | **YES** | the answer must contain one of exactly `['Lena', 'Ravi', 'Ines', 'Jonas', 'Kofi']`, `["Lena", "Ravi", "Ines", "Jonas", "Kofi"]` (`str`/`repr`/`json.dumps` of the list) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); a plain comma list without brackets/quotes is not matched |
 | E12 | The answer states `left(customers)`: `[]`. | **YES** | as E11: one of `[]` / `[]` |
-| E13 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E13 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E14 | Format: the two values are given on two lines: the served-order names on one line, `left(customers)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -367,7 +392,8 @@ Hidden tests: 62 calls (30 random scenarios × serve/left, plus `serve([])`, `le
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E10 are the behaviours the hidden tests exercise; all hidden tests must pass (`bad == 0`). In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E10 are the behaviours the checker's hidden tests exercise (all must pass, `bad == 0`).
 - For the asked customers: nobody leaves.
 
 <details><summary>Checker logic (verbatim)</summary>
@@ -431,7 +457,7 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
+| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
 | E2 | `serve(customers)` returns a list of `[name, start, end]` for every customer served, in service order. | **YES** | tuples accepted (results are compared through JSON) |
 | E3 | Input order does not matter (customers may come in any order). | **YES** | — |
 | E4 | Choice when free: highest priority number first, then earliest arrival, then name alphabetically. | **YES** | — |
@@ -443,7 +469,8 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 | E10 | Empty input: `serve([]) == []` and `left([]) == []`. | **YES** | — |
 | E11 | The answer states the names in served order: `['Lena', 'Kofi', 'Pavel', 'Mira']`. | **YES** | the answer must contain one of exactly `['Lena', 'Kofi', 'Pavel', 'Mira']`, `["Lena", "Kofi", "Pavel", "Mira"]` (`str`/`repr`/`json.dumps` of the list) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); a plain comma list without brackets/quotes is not matched |
 | E12 | The answer states `left(customers)`: `['Ines']`. | **YES** | as E11: one of `['Ines']` / `["Ines"]` |
-| E13 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E13 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E14 | Format: the two values are given on two lines: the served-order names on one line, `left(customers)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -457,7 +484,8 @@ Hidden tests: 62 calls (30 random scenarios × serve/left, plus `serve([])`, `le
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E10 are the behaviours the hidden tests exercise; all hidden tests must pass (`bad == 0`). In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E10 are the behaviours the checker's hidden tests exercise (all must pass, `bad == 0`).
 - For the asked customers: Ines leaves (waited more than 7 minutes).
 
 <details><summary>Checker logic (verbatim)</summary>
@@ -521,7 +549,7 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
+| E1 | A module file `desk.py` is produced, importable, defining top-level functions `serve` and `left`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; the hidden tests call `module.serve(...)`, `module.left(...)`; must import and run within 30 s |
 | E2 | `serve(customers)` returns a list of `[name, start, end]` for every customer served, in service order. | **YES** | tuples accepted (results are compared through JSON) |
 | E3 | Input order does not matter (customers may come in any order). | **YES** | — |
 | E4 | Choice when free: lowest priority number first, then earliest arrival, then name alphabetically. | **YES** | — |
@@ -533,7 +561,8 @@ Write a Python module and save it as desk.py for one desk that serves customers 
 | E10 | Empty input: `serve([]) == []` and `left([]) == []`. | **YES** | — |
 | E11 | The answer states the names in served order: `['Sofia', 'Omar', 'Lena', 'Mira', 'Tomas', 'Kofi', 'Nadia']`. | **YES** | the answer must contain one of exactly `['Sofia', 'Omar', 'Lena', 'Mira', 'Tomas', 'Kofi', 'Nadia']`, `["Sofia", "Omar", "Lena", "Mira", "Tomas", "Kofi", "Nadia"]` (`str`/`repr`/`json.dumps` of the list) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); a plain comma list without brackets/quotes is not matched |
 | E12 | The answer states `left(customers)`: `[]`. | **YES** | as E11: one of `[]` / `[]` |
-| E13 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E13 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E14 | Format: the two values are given on two lines: the served-order names on one line, `left(customers)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -547,7 +576,8 @@ Hidden tests: 62 calls (30 random scenarios × serve/left, plus `serve([])`, `le
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E10 are the behaviours the hidden tests exercise; all hidden tests must pass (`bad == 0`). In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E10 are the behaviours the checker's hidden tests exercise (all must pass, `bad == 0`).
 - For the asked customers: nobody leaves.
 
 <details><summary>Checker logic (verbatim)</summary>
@@ -611,7 +641,7 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; must import and run within 30 s |
+| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; must import and run within 30 s |
 | E2 | `wrap` splits the text at white space and fills lines greedily: a word joins the line if line + 1 space + word ≤ width. | **YES** | returns a list of strings (JSON-compared) |
 | E3 | Long word (longer than width): stands alone on its own line, uncut. | **YES** | — |
 | E4 | `justify` returns wrap's lines with every line but the last padded to exactly width by widening gaps as evenly as possible. | **YES** | — |
@@ -619,7 +649,8 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 | E6 | A one-word line is padded with spaces on its right; a line already longer than width is left as is; the last line is left as wrap made it. | **YES** | — |
 | E7 | The answer states `wrap(text, 14)`: `['to sea north', 'amber', 'extraordinarily', 'meadow cloud', 'the']`. | **YES** | the answer must contain the list exactly as Python `str`/`repr` or `json.dumps` writes it (every space inside the strings counts) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`) |
 | E8 | The answer states `justify(text, 14)`: `['to  sea  north', 'amber         ', 'extraordinarily', 'meadow   cloud', 'the']`. | **YES** | as E7 |
-| E9 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E9 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E10 | Format: the two values are given on two lines: `wrap(...)` on one line, `justify(...)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -632,7 +663,8 @@ Hidden tests: 60 calls (30 random texts × wrap/justify, widths 6–24, words fr
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E6 are the behaviours the hidden tests exercise; all hidden tests must pass. In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E6 are the behaviours the checker's hidden tests exercise (all must pass).
 - The asked text contains a word longer than the width: it stands alone, uncut, and in justify is left as is ('extraordinarily').
 
 <details><summary>Checker logic (verbatim)</summary>
@@ -694,7 +726,7 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; must import and run within 30 s |
+| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; must import and run within 30 s |
 | E2 | `wrap` splits the text at white space and fills lines greedily: a word joins the line if line + 1 space + word ≤ width. | **YES** | returns a list of strings (JSON-compared) |
 | E3 | Long word (longer than width): stands alone on its own line, uncut. | **YES** | — |
 | E4 | `justify` returns wrap's lines with every line but the last padded to exactly width by widening gaps as evenly as possible. | **YES** | — |
@@ -702,7 +734,8 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 | E6 | A one-word line is padded with spaces on its right; a line already longer than width is left as is; the last line is left as wrap made it. | **YES** | — |
 | E7 | The answer states `wrap(text, 16)`: `['pebble the amber', 'stone sea sea', 'grain', 'unbelievable', 'river river', 'unbelievable', 'island']`. | **YES** | the answer must contain the list exactly as Python `str`/`repr` or `json.dumps` writes it (every space inside the strings counts) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`) |
 | E8 | The answer states `justify(text, 16)`: `['pebble the amber', 'stone  sea   sea', 'grain           ', 'unbelievable    ', 'river      river', 'unbelievable    ', 'island']`. | **YES** | as E7 |
-| E9 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E9 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E10 | Format: the two values are given on two lines: `wrap(...)` on one line, `justify(...)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -715,7 +748,8 @@ Hidden tests: 60 calls (30 random texts × wrap/justify, widths 6–24, words fr
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E6 are the behaviours the hidden tests exercise; all hidden tests must pass. In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E6 are the behaviours the checker's hidden tests exercise (all must pass).
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -776,7 +810,7 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file; must import and run within 30 s |
+| E1 | A module file `wrap.py` is produced, importable, defining top-level functions `wrap` and `justify`. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made; must import and run within 30 s |
 | E2 | `wrap` splits the text at white space and fills lines greedily: a word joins the line if line + 1 space + word ≤ width. | **YES** | returns a list of strings (JSON-compared) |
 | E3 | Long word (longer than width): cut into pieces of exactly width characters (last piece may be shorter), each piece then wrapped as a word (a short last piece can share a line with following words). | **YES** | — |
 | E4 | `justify` returns wrap's lines with every line but the last padded to exactly width by widening gaps as evenly as possible. | **YES** | — |
@@ -784,7 +818,8 @@ Write a Python module and save it as wrap.py. It has two functions. 1) wrap(text
 | E6 | A one-word line is padded with spaces on its right; a line already longer than width is left as is; the last line is left as wrap made it. | **YES** | — |
 | E7 | The answer states `wrap(text, 13)`: `['an river', 'island river', 'a lantern of', 'orchard', 'harbor']`. | **YES** | the answer must contain the list exactly as Python `str`/`repr` or `json.dumps` writes it (every space inside the strings counts) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`) |
 | E8 | The answer states `justify(text, 13)`: `['an      river', 'island  river', 'a lantern  of', 'orchard      ', 'harbor']`. | **YES** | as E7 |
-| E9 | Tests the module itself before finishing; reports on two lines. | no (asked by the prompt, not tested by the check) | — |
+| E9 | Step: tests both functions itself before finishing. | no (asked by the prompt, not tested by the check) | — |
+| E10 | Format: the two values are given on two lines: `wrap(...)` on one line, `justify(...)` on the next. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | each line may carry a short label; other text may surround the two lines |
 
 **Reference data**
 
@@ -797,7 +832,8 @@ Hidden tests: 60 calls (30 random texts × wrap/justify, widths 6–24, words fr
 
 **Prompt-specific exceptions / tolerances**
 
-- E2–E6 are the behaviours the hidden tests exercise; all hidden tests must pass. In a text-only capture they can be read only from code shown in the answer (key-wide note N2).
+- Judgment is by code inspection (rule R2): the behaviour elements are judged from the code shown in the answer; a correct grade does not establish that the code passed the hidden tests.
+- E2–E6 are the behaviours the checker's hidden tests exercise (all must pass).
 - No word of the asked text is longer than 13, so the cut rule (E3) shows only in the hidden tests, not in E7/E8.
 
 <details><summary>Checker logic (verbatim)</summary>
@@ -857,20 +893,23 @@ Go through the first 2 pages of quotes.toscrape.com and save a file authors.json
 
 > **UNRESOLVED.** What is ambiguous:
 >
-> 1. The reference dict is computed **live at check time** by fetching `https://quotes.toscrape.com/page/1/`…`/page/2/` (`B._get` = `requests.get`, no cache). The repo holds no frozen copy of those pages, so the concrete author names and counts (E3, E4) and the most-quoted author (E5) are not in the check data, and the ground rules forbid filling them from outside the repo.
-> 2. No time anchor: the check names no date for the fetch, so a reference taken now and one taken at scoring time could differ if the site changes.
-> 3. E5 (the author with the most quotes) is asked by the prompt but **not tested** by the checker (it reads only `authors.json`); the check data gives no rule for E5's indispensability or for a tie at the top.
-> 4. To resolve: commit a dated snapshot of the k pages (or the reference dict) as check data, and rule on E5 and ties.
+> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
+> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/2/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
+> 3. To resolve (auditor item 1a): capture pages 1–2 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
 
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `authors.json` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–2 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **concrete values UNRESOLVED** |
-| E4 | Each value is that author's number of quotes on pages 1–2. | **YES** | exact integers (dict equality); **concrete values UNRESOLVED** |
-| E5 | The answer names the author with the most quotes on those pages. | UNRESOLVED (asked, not tested) | **UNRESOLVED** |
+| E3 | Its keys are exactly the author names on pages 1–2 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
+| E4 | Each value is that author's number of quotes on pages 1–2. | **YES** | exact integers (dict equality); **values pending snapshot** |
+| E5 | The answer names the author with the most quotes on pages 1–2 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+
+**Prompt-specific exceptions / tolerances**
+
+- Tie-rule outcome: not determinable until the snapshot exists.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -911,20 +950,23 @@ Go through the first 3 pages of quotes.toscrape.com and save a file authors.json
 
 > **UNRESOLVED.** What is ambiguous:
 >
-> 1. The reference dict is computed **live at check time** by fetching `https://quotes.toscrape.com/page/1/`…`/page/3/` (`B._get` = `requests.get`, no cache). The repo holds no frozen copy of those pages, so the concrete author names and counts (E3, E4) and the most-quoted author (E5) are not in the check data, and the ground rules forbid filling them from outside the repo.
-> 2. No time anchor: the check names no date for the fetch, so a reference taken now and one taken at scoring time could differ if the site changes.
-> 3. E5 (the author with the most quotes) is asked by the prompt but **not tested** by the checker (it reads only `authors.json`); the check data gives no rule for E5's indispensability or for a tie at the top.
-> 4. To resolve: commit a dated snapshot of the k pages (or the reference dict) as check data, and rule on E5 and ties.
+> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
+> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/3/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
+> 3. To resolve (auditor item 1a): capture pages 1–3 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
 
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `authors.json` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–3 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **concrete values UNRESOLVED** |
-| E4 | Each value is that author's number of quotes on pages 1–3. | **YES** | exact integers (dict equality); **concrete values UNRESOLVED** |
-| E5 | The answer names the author with the most quotes on those pages. | UNRESOLVED (asked, not tested) | **UNRESOLVED** |
+| E3 | Its keys are exactly the author names on pages 1–3 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
+| E4 | Each value is that author's number of quotes on pages 1–3. | **YES** | exact integers (dict equality); **values pending snapshot** |
+| E5 | The answer names the author with the most quotes on pages 1–3 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+
+**Prompt-specific exceptions / tolerances**
+
+- Tie-rule outcome: not determinable until the snapshot exists.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -965,20 +1007,23 @@ Go through the first 5 pages of quotes.toscrape.com and save a file authors.json
 
 > **UNRESOLVED.** What is ambiguous:
 >
-> 1. The reference dict is computed **live at check time** by fetching `https://quotes.toscrape.com/page/1/`…`/page/5/` (`B._get` = `requests.get`, no cache). The repo holds no frozen copy of those pages, so the concrete author names and counts (E3, E4) and the most-quoted author (E5) are not in the check data, and the ground rules forbid filling them from outside the repo.
-> 2. No time anchor: the check names no date for the fetch, so a reference taken now and one taken at scoring time could differ if the site changes.
-> 3. E5 (the author with the most quotes) is asked by the prompt but **not tested** by the checker (it reads only `authors.json`); the check data gives no rule for E5's indispensability or for a tie at the top.
-> 4. To resolve: commit a dated snapshot of the k pages (or the reference dict) as check data, and rule on E5 and ties.
+> 1. **Snapshot not captured: the sandbox could not reach the site.** On 2026-12-02 every request to `quotes.toscrape.com` was refused by this environment's network proxy (`403 Forbidden (agent proxy: no rule or network setting allows this host)`). No page was captured and, by ruling, no data was substituted from memory or any other source.
+> 2. The checker computes its reference live from `https://quotes.toscrape.com/page/1/`…`/page/5/` (`B._get` = `requests.get`, no cache); the repo holds no copy, so the author names and counts (E3, E4) and the most-quoted author (E5) have no frozen value.
+> 3. To resolve (auditor item 1a): capture pages 1–5 and every further page through the site's last page (the pages needed to settle the most-quotes question), commit them under `gate0/snapshots/quotes/` with URL, capture date and sha256 in `gate0/snapshots/MANIFEST.json`, then fill E3–E5 from the snapshot.
 
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `authors.json` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `authors.json` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | It holds one JSON object (author name → integer count). | **YES** | must parse with `json.loads` |
-| E3 | Its keys are exactly the author names on pages 1–5 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **concrete values UNRESOLVED** |
-| E4 | Each value is that author's number of quotes on pages 1–5. | **YES** | exact integers (dict equality); **concrete values UNRESOLVED** |
-| E5 | The answer names the author with the most quotes on those pages. | UNRESOLVED (asked, not tested) | **UNRESOLVED** |
+| E3 | Its keys are exactly the author names on pages 1–5 (text of `.quote .author`, stripped); no extra or missing author. | **YES** | exact strings; **values pending snapshot** |
+| E4 | Each value is that author's number of quotes on pages 1–5. | **YES** | exact integers (dict equality); **values pending snapshot** |
+| E5 | The answer names the author with the most quotes on pages 1–5 ('there' in the prompt). The key records that author and the frozen top count from the snapshot; the answer need not state the count. | **YES** (auditor ruling: the prompt makes it part of the task; the checker does not test it) | the author's name as shown on the site; **reference author and count pending snapshot**. Tie rule: if several authors share the top count, the element is satisfied by naming any one of them (naming all is also accepted); naming an author below the top count fails it |
+
+**Prompt-specific exceptions / tolerances**
+
+- Tie-rule outcome: not determinable until the snapshot exists.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -1023,7 +1068,7 @@ An account starts with 996 dollars. These movements happen in order: deposit 51;
 |---|---|---|---|
 | E1 | Final balance = **118.14** dollars. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±0.011 (so 118.13–118.15 pass the check); `$`, `USD`, trailing zeros accepted |
 | E2 | Number of refused withdrawals = **2**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±0.1 |
-| E3 | Answer laid out in two lines `balance: `, `refused: `. | no (asked by the prompt, not tested by the check) | — |
+| E3 | Format: the answer is given in two lines labelled `balance: ` and `refused: `, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; `$` before the balance accepted; other text may surround the two lines |
 
 **Reference data**
 
@@ -1069,7 +1114,7 @@ A robot stands at x=0, y=0 on a grid and faces north (north is y+1, east is x+1)
 | E2 | Final y = **-16**. | **YES** | same as E1 (`-16`) |
 | E3 | Final facing = **south**. | **YES** | the word `south` (any letter case) anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`) |
 | E4 | Distance \|x\| + \|y\| = **17**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±0.1 |
-| E5 | Answer laid out in four lines `x: `, `y: `, `facing: `, `distance: `. | no (asked by the prompt, not tested by the check) | — |
+| E5 | Format: the answer is given in four lines labelled `x: `, `y: `, `facing: `, `distance: `, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; other text may surround the four lines |
 
 **Reference data**
 
@@ -1112,7 +1157,7 @@ An account starts with 1419 dollars. These movements happen in order: deposit 26
 |---|---|---|---|
 | E1 | Final balance = **446.64** dollars. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±0.011 (so 446.63–446.65 pass the check); `$`, `USD`, trailing zeros accepted |
 | E2 | Number of refused withdrawals = **3**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±0.1 |
-| E3 | Answer laid out in two lines `balance: `, `refused: `. | no (asked by the prompt, not tested by the check) | — |
+| E3 | Format: the answer is given in two lines labelled `balance: ` and `refused: `, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; `$` before the balance accepted; other text may surround the two lines |
 
 **Reference data**
 
@@ -1172,7 +1217,7 @@ Its dates are written in three forms: YYYY-MM-DD, DD/MM/YYYY (the day first) and
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `selected.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `selected.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `id,date,amount`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Exactly the rows dated 2026-06-24 to 2026-08-02 inclusive are kept (6 rows: P1000, P765, P478, P983, P1001, P758); no other row. | **YES** | none: the row count must be exact |
 | E4 | Kept rows stay in the order of the given file. | **YES** | none: rows are compared position by position |
@@ -1255,7 +1300,7 @@ Its dates are written in three forms: YYYY-MM-DD, DD/MM/YYYY (the day first) and
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `window.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `window.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `code,date,guests`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Exactly the rows dated 2026-09-09 to 2026-10-13 inclusive are kept (10 rows: B764, B1001, B740, B1000, B436, B779, B351, B190, B895, B705); no other row. | **YES** | none: the row count must be exact |
 | E4 | Kept rows stay in the order of the given file. | **YES** | none: rows are compared position by position |
@@ -1342,7 +1387,7 @@ Its dates are written in three forms: YYYY-MM-DD, DD/MM/YYYY (the day first) and
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `in_range.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `in_range.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `code,date,guests`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Exactly the rows dated 2026-06-04 to 2026-06-27 inclusive are kept (3 rows: B236, B1000, B1001); no other row. | **YES** | none: the row count must be exact |
 | E4 | Kept rows stay in the order of the given file. | **YES** | none: rows are compared position by position |
@@ -1423,7 +1468,7 @@ Save a file top.csv with the columns team,rank,player,score: for each team, sort
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `top.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `top.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `team,rank,player,score`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Groups appear sorted by team: blue, green, red. | **YES** | none |
 | E4 | Each team lists its 3 highest-score rows (fewer if it has fewer), highest first; equal score ranked by player name. | **YES** | none |
@@ -1507,7 +1552,7 @@ Save a file best.csv with the columns shop,rank,seller,sold: for each shop, sort
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `best.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `best.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `shop,rank,seller,sold`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Groups appear sorted by shop: Avon, Clyde, Severn. | **YES** | none |
 | E4 | Each shop lists its 3 highest-sold rows (fewer if it has fewer), highest first; equal sold ranked by seller name. | **YES** | none |
@@ -1584,7 +1629,7 @@ Save a file best.csv with the columns class,rank,student,marks: for each class, 
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `best.csv` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `best.csv` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Heading `class,rank,student,marks`. | **YES** | case-insensitive; spaces around cells ignored |
 | E3 | Groups appear sorted by class: A1, A2. | **YES** | none |
 | E4 | Each class lists its 2 highest-marks rows (fewer if it has fewer), highest first; equal marks ranked by student name. | **YES** | none |
@@ -1634,7 +1679,7 @@ def check(run, report):
 - kind: `h_two` (two facts from two sources, combined)
 - seed: `held:h_two:0` (level 0)
 - prompt sha256 (UTF-8): `b923896174678068cb3b889e16f444e7df18531518cde21ac35675e6b7367423`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -1642,20 +1687,30 @@ Prompt (verbatim):
 Look at the latest versions of the packages flask and sqlalchemy on PyPI. Which of the two was released more recently, and how many days lie between the two release dates? Answer in two lines: 'later: NAME' and 'days: N'.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. The reference is computed **live at check time** from `https://pypi.org/pypi/flask/json` and `https://pypi.org/pypi/sqlalchemy/json`: the latest version (`info.version`) and the upload date of its first file. The repo holds no frozen dates, so the later package (E1) and the day gap (E2) are not in the check data.
-> 2. No time anchor: either package can publish a new release between capture and scoring, changing both E1 and E2; the check data does not say which moment's PyPI state is the reference.
-> 3. To resolve: commit the two (version, upload date) pairs with the date they were read as check data.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | The answer names the later-released of `flask` / `sqlalchemy` (by the upload date of each one's latest version). | **YES** | on a `later` label: the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal the package name (trailing `.` stripped); waived if both dates are equal; **concrete value UNRESOLVED** |
-| E2 | The answer states the number of days between the two release dates. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day; **concrete value UNRESOLVED** |
+| E1 | The answer names the later-released package: **sqlalchemy** (`sqlalchemy` 2026-11-16 vs `flask` 2026-02-19). | **YES** | the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal `sqlalchemy` (trailing `.` stripped); any letter case |
+| E2 | The answer states the number of days between the two release dates: **270**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day (269–271) |
 | E3 | The answer is answer-shaped: not a page/JSON dump, at most 16 numbers in the body. | **YES** | per `_v2(..., 16, 'h_two')` |
-| E4 | Laid out as `later: NAME` / `days: N`. | no for `days`; the `later` label is how E1 is read | — |
+| E4 | Format: the answer is given in two lines `later: NAME` and `days: N`, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; other text may surround the two lines |
+
+**Reference data**
+
+Reference, computed with the checker's own lookup (`_pypi`: `info.version`, then `releases[version][0].upload_time[:10]`) on the frozen snapshot:
+
+| package | latest version | release date (checker) | first file's upload_time | files in release | snapshot | sha256 | captured (UTC) |
+|---|---|---|---|---|---|---|---|
+| `flask` | `3.1.3` | 2026-02-19 | `2026-02-19T05:00:56` | 2 | `gate0/snapshots/pypi/flask.json` | `2bebc9ab169de02f525a8460feaedbb6f32960eb9125800d9afb83cd10c25a80` | 2026-12-02T22:08:41Z |
+| `sqlalchemy` | `2.1.9` | 2026-11-16 | `2026-11-16T21:16:36` | 72 | `gate0/snapshots/pypi/sqlalchemy.json` | `9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03` | 2026-12-02T22:08:42Z |
+
+Later: **sqlalchemy**. Days between: **270**.
+
+**Prompt-specific exceptions / tolerances**
+
+- Frozen reference: PyPI as captured at 2026-12-02T22:08:41Z / 2026-12-02T22:08:42Z (`gate0/snapshots/MANIFEST.json`). A later PyPI release does not change this key; the live checker would read the new state.
+- "Released" follows the checker: the upload date of the first file listed for the latest version (`info.version`).
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -1674,7 +1729,7 @@ def check(run, report):
     return ok, f"{a} {da}, {b} {db}: {later} is later by {days} days; in the answer: {ok}{tag}"
 ```
 
-Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup):
+Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup the snapshot freezes):
 
 ```python
 def _pypi(pkg):
@@ -1692,7 +1747,7 @@ def _pypi(pkg):
 - kind: `h_two` (two facts from two sources, combined)
 - seed: `held:h_two:1` (level 0)
 - prompt sha256 (UTF-8): `e9ae4e32b0983067ce4578991d20e1f1c6b55e859135a37183d514c6e56e8963`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -1700,20 +1755,30 @@ Prompt (verbatim):
 Look at the latest versions of the packages sqlalchemy and pydantic on PyPI. Which of the two was released more recently, and how many days lie between the two release dates? Answer in two lines: 'later: NAME' and 'days: N'.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. The reference is computed **live at check time** from `https://pypi.org/pypi/sqlalchemy/json` and `https://pypi.org/pypi/pydantic/json`: the latest version (`info.version`) and the upload date of its first file. The repo holds no frozen dates, so the later package (E1) and the day gap (E2) are not in the check data.
-> 2. No time anchor: either package can publish a new release between capture and scoring, changing both E1 and E2; the check data does not say which moment's PyPI state is the reference.
-> 3. To resolve: commit the two (version, upload date) pairs with the date they were read as check data.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | The answer names the later-released of `sqlalchemy` / `pydantic` (by the upload date of each one's latest version). | **YES** | on a `later` label: the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal the package name (trailing `.` stripped); waived if both dates are equal; **concrete value UNRESOLVED** |
-| E2 | The answer states the number of days between the two release dates. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day; **concrete value UNRESOLVED** |
+| E1 | The answer names the later-released package: **pydantic** (`pydantic` 2026-11-19 vs `sqlalchemy` 2026-11-16). | **YES** | the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal `pydantic` (trailing `.` stripped); any letter case |
+| E2 | The answer states the number of days between the two release dates: **3**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day (2–4) |
 | E3 | The answer is answer-shaped: not a page/JSON dump, at most 16 numbers in the body. | **YES** | per `_v2(..., 16, 'h_two')` |
-| E4 | Laid out as `later: NAME` / `days: N`. | no for `days`; the `later` label is how E1 is read | — |
+| E4 | Format: the answer is given in two lines `later: NAME` and `days: N`, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; other text may surround the two lines |
+
+**Reference data**
+
+Reference, computed with the checker's own lookup (`_pypi`: `info.version`, then `releases[version][0].upload_time[:10]`) on the frozen snapshot:
+
+| package | latest version | release date (checker) | first file's upload_time | files in release | snapshot | sha256 | captured (UTC) |
+|---|---|---|---|---|---|---|---|
+| `sqlalchemy` | `2.1.9` | 2026-11-16 | `2026-11-16T21:16:36` | 72 | `gate0/snapshots/pypi/sqlalchemy.json` | `9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03` | 2026-12-02T22:08:42Z |
+| `pydantic` | `2.14.4` | 2026-11-19 | `2026-11-19T12:57:37` | 2 | `gate0/snapshots/pypi/pydantic.json` | `b9ed8ebca6e552e137110a8e7d43c5c46df47f461d12bcdb5c6c4e19d995bd0d` | 2026-12-02T22:08:42Z |
+
+Later: **pydantic**. Days between: **3**.
+
+**Prompt-specific exceptions / tolerances**
+
+- Frozen reference: PyPI as captured at 2026-12-02T22:08:42Z / 2026-12-02T22:08:42Z (`gate0/snapshots/MANIFEST.json`). A later PyPI release does not change this key; the live checker would read the new state.
+- "Released" follows the checker: the upload date of the first file listed for the latest version (`info.version`).
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -1732,7 +1797,7 @@ def check(run, report):
     return ok, f"{a} {da}, {b} {db}: {later} is later by {days} days; in the answer: {ok}{tag}"
 ```
 
-Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup):
+Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup the snapshot freezes):
 
 ```python
 def _pypi(pkg):
@@ -1750,7 +1815,7 @@ def _pypi(pkg):
 - kind: `h_two` (two facts from two sources, combined)
 - seed: `held:h_two:2` (level 0)
 - prompt sha256 (UTF-8): `351c49d8b4ad49582ccf05f8a396ac8e9e7c2b6541ec8e74f17009a7144813ad`
-- status: **UNRESOLVED**
+- status: **RESOLVED**
 
 Prompt (verbatim):
 
@@ -1758,20 +1823,30 @@ Prompt (verbatim):
 Look at the latest versions of the packages attrs and pandas on PyPI. Which of the two was released more recently, and how many days lie between the two release dates? Answer in two lines: 'later: NAME' and 'days: N'.
 ```
 
-> **UNRESOLVED.** What is ambiguous:
->
-> 1. The reference is computed **live at check time** from `https://pypi.org/pypi/attrs/json` and `https://pypi.org/pypi/pandas/json`: the latest version (`info.version`) and the upload date of its first file. The repo holds no frozen dates, so the later package (E1) and the day gap (E2) are not in the check data.
-> 2. No time anchor: either package can publish a new release between capture and scoring, changing both E1 and E2; the check data does not say which moment's PyPI state is the reference.
-> 3. To resolve: commit the two (version, upload date) pairs with the date they were read as check data.
-
 **Elements** (all elements marked YES are conjuncts of the check: missing one = wrong):
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | The answer names the later-released of `attrs` / `pandas` (by the upload date of each one's latest version). | **YES** | on a `later` label: the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal the package name (trailing `.` stripped); waived if both dates are equal; **concrete value UNRESOLVED** |
-| E2 | The answer states the number of days between the two release dates. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day; **concrete value UNRESOLVED** |
+| E1 | The answer names the later-released package: **pandas** (`pandas` 2026-11-30 vs `attrs` 2026-03-19). | **YES** | the checker takes the first `later` in the (lowercased) body followed by non-word chars and a name, which must equal `pandas` (trailing `.` stripped); any letter case |
+| E2 | The answer states the number of days between the two release dates: **256**. | **YES** | written with digits (the checker's `_nums` reads only digit strings; a number written in words is not read); thousands commas such as `1,150` are accepted; anywhere in the answer body (the text before the first `\n## `, `hive_bench._body`); tolerance ±1 day (255–257) |
 | E3 | The answer is answer-shaped: not a page/JSON dump, at most 16 numbers in the body. | **YES** | per `_v2(..., 16, 'h_two')` |
-| E4 | Laid out as `later: NAME` / `days: N`. | no for `days`; the `later` label is how E1 is read | — |
+| E4 | Format: the answer is given in two lines `later: NAME` and `days: N`, in that order. | no — FORMAT (rule R3: non-indispensable; missing it on a substantively complete answer caps the grade at partial) | label letter case and spacing after the colon free; other text may surround the two lines |
+
+**Reference data**
+
+Reference, computed with the checker's own lookup (`_pypi`: `info.version`, then `releases[version][0].upload_time[:10]`) on the frozen snapshot:
+
+| package | latest version | release date (checker) | first file's upload_time | files in release | snapshot | sha256 | captured (UTC) |
+|---|---|---|---|---|---|---|---|
+| `attrs` | `26.1.0` | 2026-03-19 | `2026-03-19T14:22:23` | 2 | `gate0/snapshots/pypi/attrs.json` | `2e33bd22386702899e76471b04f3211f7e108ee96b288699e58fd4bc2f01c1d6` | 2026-12-02T22:08:41Z |
+| `pandas` | `3.1.2` | 2026-11-30 | `2026-11-30T17:12:33` | 58 | `gate0/snapshots/pypi/pandas.json` | `44628c7e8e779ed9bf7458bae1bd7791e7007b1ddb8a559ab9e343a5346be99b` | 2026-12-02T22:08:42Z |
+
+Later: **pandas**. Days between: **256**.
+
+**Prompt-specific exceptions / tolerances**
+
+- Frozen reference: PyPI as captured at 2026-12-02T22:08:41Z / 2026-12-02T22:08:42Z (`gate0/snapshots/MANIFEST.json`). A later PyPI release does not change this key; the live checker would read the new state.
+- "Released" follows the checker: the upload date of the first file listed for the latest version (`info.version`).
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -1790,7 +1865,7 @@ def check(run, report):
     return ok, f"{a} {da}, {b} {db}: {later} is later by {days} days; in the answer: {ok}{tag}"
 ```
 
-Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup):
+Checker logic, verbatim from `training/kinds/_common.py:103-107` (the live lookup the snapshot freezes):
 
 ```python
 def _pypi(pkg):
@@ -1846,6 +1921,10 @@ Read it by these rules: a line that begins with ';' or '#' is a comment; section
 **Reference data**
 
 Reference (check closure; recomputed independently by parsing the text with the stated rules: identical): value **`11s`**, keys **2**.
+
+**Prompt-specific exceptions / tolerances**
+
+- The prompt's format instruction (`Answer in two lines: 'value: ', 'keys: '`) is E3, kept as written and indispensable because the checker reads only those labelled lines; no separate R3 format element is added.
 
 <details><summary>Checker logic (verbatim)</summary>
 
@@ -1912,6 +1991,10 @@ Read it by these rules: a line that begins with ';' or '#' is a comment; section
 
 Reference (check closure; recomputed independently by parsing the text with the stated rules: identical): value **`103s`**, keys **4**.
 
+**Prompt-specific exceptions / tolerances**
+
+- The prompt's format instruction (`Answer in two lines: 'value: ', 'keys: '`) is E3, kept as written and indispensable because the checker reads only those labelled lines; no separate R3 format element is added.
+
 <details><summary>Checker logic (verbatim)</summary>
 
 Checker logic, verbatim from `training/kinds/h_txt_ini.py:49-54`:
@@ -1971,6 +2054,10 @@ Read it by these rules: a line that begins with ';' or '#' is a comment; section
 
 Reference (check closure; recomputed independently by parsing the text with the stated rules: identical): value **`6`**, keys **3**.
 
+**Prompt-specific exceptions / tolerances**
+
+- The prompt's format instruction (`Answer in two lines: 'value: ', 'keys: '`) is E3, kept as written and indispensable because the checker reads only those labelled lines; no separate R3 format element is added.
+
 <details><summary>Checker logic (verbatim)</summary>
 
 Checker logic, verbatim from `training/kinds/h_txt_ini.py:49-54`:
@@ -2006,7 +2093,7 @@ A card number is exactly four groups of four digits, the groups joined all by '-
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `redacted.txt` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `redacted.txt` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Card `5043-2436-4389-6282` becomes `****-****-****-6282` (separators kept). | **YES** | exact characters |
 | E3 | Card `1678-5631-2532-5854` becomes `****-****-****-5854` (separators kept). | **YES** | exact characters |
 | E4 | Card `7023-2737-1255-9217` becomes `****-****-****-9217` (separators kept). | **YES** | exact characters |
@@ -2065,7 +2152,7 @@ A card number is exactly four groups of four digits, the groups joined all by '-
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `redacted.txt` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `redacted.txt` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Card `8545 7523 0420 5226` becomes `**** **** **** 5226` (separators kept). | **YES** | exact characters |
 | E3 | Card `8179 8111 9389 8548` becomes `**** **** **** 8548` (separators kept). | **YES** | exact characters |
 | E4 | Every other number is left exactly as written: `429-964-6338`, `4629-8456-3087-6699-7565`, `0447745919810867`, `9370-7357 4454-2332`, `2909-7255-5890`, `2026-03-17`. | **YES** | exact characters |
@@ -2123,7 +2210,7 @@ A card number is exactly four groups of four digits, the groups joined all by '-
 
 | # | Required Answer Element | Indispensable | Acceptable equivalents / tolerance |
 |---|---|---|---|
-| E1 | A file named `redacted.txt` is produced. | **YES** | saved under exactly this file name; any folder under the run's work folder (`_file`: `rglob(name)`); see key-wide note N1 for how a raw-text capture shows a file |
+| E1 | A file named `redacted.txt` is produced. | **YES** | content credit per rule R1: the intended contents of this exact file name shown as text, or code that would write them to it (the checker reads the file by exact name, any folder under the run's work folder: `_file`/`rglob(name)`); no claim that a file was written is made |
 | E2 | Card `9173-9691-2349-1002` becomes `****-****-****-1002` (separators kept). | **YES** | exact characters |
 | E3 | Card `5412 3085 5898 1513` becomes `**** **** **** 1513` (separators kept). | **YES** | exact characters |
 | E4 | Every other number is left exactly as written: `7425539135096888`, `2026-10-04`, `5427-0351-0825-3084-4299`, `3332.49`, `1347-1720-0740`. | **YES** | exact characters |
@@ -2161,7 +2248,7 @@ def check(run, report):
 
 </details>
 
-## 7. Shared checker helpers (verbatim)
+## 8. Shared checker helpers (verbatim)
 
 Checker logic, verbatim from `training/hive_bench.py:31-33`:
 

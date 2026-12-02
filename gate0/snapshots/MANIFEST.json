@@ -1,0 +1,68 @@
+{
+ "purpose": "Frozen source data for the live-data checks of the Gate 0 element key (gate0/ELEMENT_KEY.md).",
+ "fetch": "requests.get(url, timeout=30) from the session sandbox, the same call the checker makes; response bytes stored unmodified.",
+ "files": [
+  {
+   "path": "gate0/snapshots/pypi/attrs.json",
+   "source_url": "https://pypi.org/pypi/attrs/json",
+   "captured_utc": "2026-12-02T22:08:41Z",
+   "http_status": 200,
+   "bytes": 67163,
+   "sha256": "2e33bd22386702899e76471b04f3211f7e108ee96b288699e58fd4bc2f01c1d6",
+   "x_pypi_last_serial": 35282081,
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+  },
+  {
+   "path": "gate0/snapshots/pypi/flask.json",
+   "source_url": "https://pypi.org/pypi/flask/json",
+   "captured_utc": "2026-12-02T22:08:41Z",
+   "http_status": 200,
+   "bytes": 88766,
+   "sha256": "2bebc9ab169de02f525a8460feaedbb6f32960eb9125800d9afb83cd10c25a80",
+   "x_pypi_last_serial": 34432672,
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+  },
+  {
+   "path": "gate0/snapshots/pypi/pandas.json",
+   "source_url": "https://pypi.org/pypi/pandas/json",
+   "captured_utc": "2026-12-02T22:08:42Z",
+   "http_status": 200,
+   "bytes": 2329598,
+   "sha256": "44628c7e8e779ed9bf7458bae1bd7791e7007b1ddb8a559ab9e343a5346be99b",
+   "x_pypi_last_serial": 44386038,
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+  },
+  {
+   "path": "gate0/snapshots/pypi/pydantic.json",
+   "source_url": "https://pypi.org/pypi/pydantic/json",
+   "captured_utc": "2026-12-02T22:08:42Z",
+   "http_status": 200,
+   "bytes": 1899818,
+   "sha256": "b9ed8ebca6e552e137110a8e7d43c5c46df47f461d12bcdb5c6c4e19d995bd0d",
+   "x_pypi_last_serial": 43882698,
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+  },
+  {
+   "path": "gate0/snapshots/pypi/sqlalchemy.json",
+   "source_url": "https://pypi.org/pypi/sqlalchemy/json",
+   "captured_utc": "2026-12-02T22:08:42Z",
+   "http_status": 200,
+   "bytes": 6063658,
+   "sha256": "9d38327a4328c398b19a0ad66929b5819b690e3211485617eef9bad8d09ded03",
+   "x_pypi_last_serial": 43754106,
+   "read_by": "training/kinds/h_two.py via training/kinds/_common.py _pypi"
+  }
+ ],
+ "not_captured": [
+  {
+   "source": "https://quotes.toscrape.com/ (all pages)",
+   "for": [
+    "x_h_quotes_0",
+    "x_h_quotes_1",
+    "x_h_quotes_2"
+   ],
+   "attempted_utc": "2026-12-02",
+   "reason": "refused by the session's network proxy: 403 Forbidden (agent proxy: no rule or network setting allows this host)"
+  }
+ ]
+}
