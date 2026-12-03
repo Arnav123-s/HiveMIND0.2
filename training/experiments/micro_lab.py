@@ -375,6 +375,49 @@ def _validate_flip_schedule(schedule):
         raise ValueError(f"unknown flip_schedule {schedule!r}; expected one of {FLIP_SCHEDULES}")
 
 
+class FlipTelemetry:
+    """Same-input, pre-optimizer moment jumps from committed bit changes.
+
+    Loss change is the next training batch's loss minus this batch's loss,
+    shared by all layer rows at a step (association, not causal attribution).
+    Jumps are absolute differences of population moments across batch/tokens.
+    """
+    def __init__(self):
+        self.steps = []
+
+    def start(self, loss):
+        if self.steps:
+            self.steps[-1]["next_loss_change"] = loss - self.steps[-1]["loss"]
+        self.steps.append({"loss": loss, "next_loss_change": None, "layers": []})
+
+    def record(self, i, flipped, old, new):
+        mean_jump = (new.mean(0) - old.mean(0)).abs()
+        var_jump = (new.var(0, unbiased=False) - old.var(0, unbiased=False)).abs()
+        self.steps[-1]["layers"].append({
+            "layer": i, "flipped_rows": flipped.nonzero().flatten().tolist(),
+            "mean_jump": mean_jump.tolist(), "variance_jump": var_jump.tolist(),
+        })
+
+    def summary(self):
+        groups = {key: {"loss_sum": 0., "loss_count": 0, "var_sum": 0., "rows": 0}
+                  for key in ("flipped", "unflipped")}
+        for step in self.steps:
+            for layer in step["layers"]:
+                flipped = set(layer["flipped_rows"])
+                for row, jump in enumerate(layer["variance_jump"]):
+                    g = groups["flipped" if row in flipped else "unflipped"]
+                    g["var_sum"] += jump
+                    g["rows"] += 1
+                    if step["next_loss_change"] is not None:
+                        g["loss_sum"] += step["next_loss_change"]
+                        g["loss_count"] += 1
+        return {"steps": self.steps, **{
+            key: {"row_count": g["rows"], "loss_row_count": g["loss_count"],
+                  "mean_loss_change": g["loss_sum"] / g["loss_count"] if g["loss_count"] else None,
+                  "mean_variance_jump": g["var_sum"] / g["rows"] if g["rows"] else None}
+            for key, g in groups.items()}}
+
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -402,12 +445,16 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, flip_telemetry=False):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
             raise ValueError("sync_steps must be nonnegative")
+        if flip_telemetry and (pwm or flip_schedule != "sync"):
+            raise ValueError("flip telemetry requires committed, synchronous BiVote weights")
+        self.flip_telemetry = FlipTelemetry() if flip_telemetry else None
+        self._moment_inputs = {}
         self.flip_schedule = flip_schedule
         self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
@@ -502,9 +549,18 @@ class BiVote:
                  {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
+        if self.flip_telemetry is not None:
+            for i, m in enumerate(self.layers):
+                m.register_forward_pre_hook(self._capture_moment_input(i))
         if lowbit_dw or ternary_dw or b_filter:
             for i, m in enumerate(self.layers):
                 m.register_forward_hook(self._capture_factors(i))
+
+    def _capture_moment_input(self, i):
+        def capture(module, inputs):
+            if torch.is_grad_enabled():
+                self._moment_inputs[i] = inputs[0].detach().reshape(-1, module.weight.shape[1])
+        return capture
 
     def _capture_factors(self, i):
         def capture(module, inputs, output):
@@ -701,6 +757,11 @@ class BiVote:
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
                 self._record_flips(i, st != self.state[i])
+                if self.flip_telemetry is not None:
+                    x = self._moment_inputs[i]
+                    old = F.linear(x, m.weight)
+                    new = F.linear(x, a[:, None] * self.state[i] + self.beta[i][:, None])
+                    self.flip_telemetry.record(i, (st != self.state[i]).any(1), old, new)
         self._finish_step()
 
     def _vote_evidence(self, i, g, eta):
@@ -850,12 +911,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, flip_telemetry=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    flip_telemetry adds a JSON-serializable per-step record and row-weighted
+    summary to the returned dictionary; only synchronous non-PWM BiVote.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -872,6 +935,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if flip_telemetry and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("flip telemetry requires bin-bivote or bin-muonbivote")
+    telemetry_kw = {"flip_telemetry": True} if flip_telemetry else {}
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
@@ -886,14 +952,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -901,7 +967,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -919,6 +985,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
+        if flip_telemetry:
+            tr.flip_telemetry.start(float(loss.detach()))
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
         else:
@@ -968,6 +1036,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
+            **({"flip_telemetry": tr.flip_telemetry.summary()} if flip_telemetry else {}),
             "wall_s": round(time.time() - t0, 1)}
 
 def main():
@@ -987,6 +1056,7 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1024,6 +1094,10 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.flip_telemetry:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw["flip_telemetry"] = True
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
