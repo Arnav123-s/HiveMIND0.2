@@ -844,18 +844,107 @@ class BiVote:
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
+# ---------------------------------------------------------------- PWM counterfactual probe
+PWM_PROBE_STEPS = tuple(range(100, 521, 30))
+
+
+def _gradient_norm(tensors):
+    # Model-wide Frobenius norm, accumulating in float64 across QLinear layers.
+    return math.sqrt(sum(float(g.double().square().sum()) for g in tensors))
+
+
+def _ratio(numerator, denominator):
+    # A zero denominator makes the measurement undefined, not zero or infinity.
+    return numerator / denominator if denominator else None
+
+
+def _pwm_gradient_probe(model, tr, x, y, step, rng):
+    """Read-only counterfactuals on the exact batch entering this update.
+
+    The installed PWM bits may differ from committed state. Match the count
+    of *active* preview flips per layer (not all opposing evidence), uniformly
+    without replacement. Shared parameters and alpha/beta stay fixed.
+    """
+    committed, random_weights, untouched, counts = [], [], [], []
+    with torch.no_grad():
+        for i, (st, inst) in enumerate(zip(tr.state, tr._inst_bits)):
+            mask = st != inst
+            count = int(mask.sum())
+            counts.append(count)
+            untouched.append(~mask.any(dim=1))
+            bits = st.clone()
+            indices = torch.randperm(st.numel(), generator=rng)[:count]
+            flat = bits.view(-1)
+            flat[indices] = 1 - flat[indices]
+            a, b = tr._alpha(i)[:, None], tr.beta[i][:, None]
+            committed.append(a * st + b)
+            random_weights.append(a * bits + b)
+
+    names = [name + ".weight" for name, m in model.named_modules()
+             if isinstance(m, QLinear)]
+
+    def gradients(weights):
+        # Functional substitution requires no live parameter writes, preserves
+        # the training backward's .grad, and leaves optimizer state untouched.
+        params = {name: w.detach().requires_grad_(True)
+                  for name, w in zip(names, weights)}
+        logits = torch.func.functional_call(model, params, (x,))
+        loss = F.cross_entropy(logits.reshape(-1, VOCAB), y.reshape(-1))
+        return torch.autograd.grad(loss, tuple(params.values()))
+
+    pre = {"pwm": tuple(m.weight.grad.detach() for m in tr.layers),
+           "committed": gradients(committed),
+           "random": gradients(random_weights)}
+    with torch.no_grad():
+        post = {key: tuple(ns3(g) for g in gs) for key, gs in pre.items()}
+        perturbations = {}
+        for key in ("pwm", "random"):
+            before = tuple(g - c for g, c in zip(pre[key], pre["committed"]))
+            after = tuple(g - c for g, c in zip(post[key], post["committed"]))
+            bn, an = _gradient_norm(before), _gradient_norm(after)
+            spill_before = _gradient_norm(g[m] for g, m in zip(before, untouched))
+            spill_after = _gradient_norm(g[m] for g, m in zip(after, untouched))
+            perturbations[key] = {
+                "before_norm": bn, "after_norm": an,
+                "amplification": _ratio(an, bn),
+                "untouched_before_norm": spill_before,
+                "untouched_after_norm": spill_after,
+                "untouched_after_fraction": _ratio(spill_after, an),
+            }
+        p, r = perturbations["pwm"], perturbations["random"]
+        return {
+            "step": step, "pwm_clock": tr.t,
+            "preview_flips": sum(counts), "random_flips": sum(counts),
+            "preview_flips_by_layer": counts,
+            "untouched_rows": sum(int(m.sum()) for m in untouched),
+            "total_rows": sum(m.numel() for m in untouched),
+            "gradient_norms": {key: {"before_ns3": _gradient_norm(pre[key]),
+                                     "after_ns3": _gradient_norm(post[key])}
+                               for key in pre},
+            "perturbations": perturbations,
+            "A_NS3": (_ratio(p["amplification"], r["amplification"])
+                      if p["amplification"] is not None and
+                      r["amplification"] is not None else None),
+            "R_struct": _ratio(p["after_norm"], r["after_norm"]),
+            "spillover_ratio": _ratio(p["untouched_after_norm"],
+                                      r["untouched_after_norm"]),
+        }
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, pwm_probe=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    pwm_probe records frozen-batch NS-3 comparisons at PWM_PROBE_STEPS,
+    without changing the update. Only the opt-in result has a pwm_probe key.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -872,6 +961,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if pwm_probe and (task != "add" or trainer_name != "bin-pwm" or
+                      flip_schedule != "sync" or lowbit_dw or ternary_dw or b_filter):
+        raise ValueError("pwm_probe requires add/bin-pwm, synchronous exact gradients")
+    if pwm_probe:
+        probe_rng = torch.Generator().manual_seed(8675309 if seed is None else seed ^ 8675309)
+        pwm_checkpoints = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
@@ -919,6 +1014,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
+        if pwm_probe and step in PWM_PROBE_STEPS:
+            pwm_checkpoints.append(_pwm_gradient_probe(model, tr, x, y, step, probe_rng))
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
         else:
@@ -968,6 +1065,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
+            **({"pwm_probe": pwm_checkpoints} if pwm_probe else {}),
             "wall_s": round(time.time() - t0, 1)}
 
 def main():
@@ -987,7 +1085,18 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--pwm-probe", metavar="JSON",
+                    help="run the fixed 600-step add/bin-pwm counterfactual and write JSON")
+    ap.add_argument("--seed", type=int, default=None, help="seed for the PWM probe")
     args = ap.parse_args()
+    if args.pwm_probe:
+        result = run_cell("add", "bin-pwm", 600, gamma=0.98, tau=64,
+                          dim=64, bs=256, alpha_beta_adamw=True,
+                          seed=args.seed, pwm_probe=True)
+        result.update(seed=args.seed, batch=256, held_n=256)
+        with open(args.pwm_probe, "w") as out:
+            json.dump(result, out, indent=2, allow_nan=False)
+        return
     cells = []
     if args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
