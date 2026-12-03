@@ -844,18 +844,102 @@ class BiVote:
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
+# ---------------------------------------------------------------- diagnostics
+class _FlipDiagnostics:
+    """Observe net committed binary changes, including both phased updates.
+
+    A forward pre-hook sees the actual QLinear inputs on the original
+    training forward (all example-token positions, including padding).
+    The same pre-update correlation is used for the whole step, including
+    phased trainers; refresh forwards and evaluation never enter the EMA.
+    """
+    def __init__(self, layers):
+        self.layers = layers
+        self.moments = {}
+        self.hist = torch.zeros(1 + max((m.weight.shape[1] for m in layers),
+                                        default=0), dtype=torch.int64)
+        self.shock_sum = 0.0
+        self.events = 0
+        self.active = False
+        self.handles = [m.register_forward_pre_hook(self._input) for m in layers]
+
+    @torch.no_grad()
+    def _input(self, layer, args):
+        if not self.active:
+            return
+        h = args[0].detach().reshape(-1, args[0].shape[-1]).double()
+        a = h.T @ h / h.shape[0]
+        if layer in self.moments:
+            self.moments[layer].mul_(0.98).add_(a, alpha=0.02)
+        else:
+            self.moments[layer] = a
+
+    @torch.no_grad()
+    def record(self, before, after):
+        for layer, old, new in zip(self.layers, before, after):
+            delta = new - old
+            counts = delta.count_nonzero(dim=1)
+            self.hist += torch.bincount(counts, minlength=self.hist.numel())
+            multi = counts >= 2
+            if not multi.any():
+                continue
+            a = self.moments[layer]
+            # Zero-energy coordinates have no measured cross-correlation;
+            # give them a unit diagonal like all other coordinates.
+            diag = a.diagonal()
+            scale = torch.where(diag > 0, diag.sqrt(), 1.0)
+            corr = a / scale[:, None] / scale[None, :]
+            corr.fill_diagonal_(1.0)
+            d = delta[multi].double()
+            ratios = ((d @ corr) * d).sum(dim=1) / counts[multi]
+            self.shock_sum += float(ratios.clamp_min(0).sum())
+            self.events += d.shape[0]
+
+    def result(self):
+        for handle in self.handles:
+            handle.remove()
+        values = torch.arange(self.hist.numel())
+        total = int((self.hist * values).sum())
+        rows = int(self.hist.sum())
+        cumulative = self.hist.cumsum(0)
+
+        def percentile(q):
+            if not rows:
+                return 0.0
+            rank = q * (rows - 1)
+            lo, hi = math.floor(rank), math.ceil(rank)
+            a = int(torch.searchsorted(cumulative, lo + 1))
+            b = int(torch.searchsorted(cumulative, hi + 1))
+            return a + (rank - lo) * (b - a)
+
+        return {
+            "multi_flip_collision_rate": (total - int(self.hist[1]) if self.hist.numel() > 1
+                                          else 0) / total if total else 0.0,
+            "flips_per_row_per_step": {
+                "mean": total / rows if rows else 0.0,
+                "p50": percentile(0.5),
+                "p90": percentile(0.9),
+                "max": int(values[self.hist > 0][-1]) if rows else 0,
+            },
+            "correlation_shock_ratio": self.shock_sum / self.events if self.events else None,
+            "multi_flip_row_events": self.events,
+        }
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, diagnostics=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    diagnostics=True adds run-wide committed binary flip telemetry (no PWM
+    previews or transient changes). No multi-flip events means a null shock
+    ratio; non-binary trainers have no binary row observations.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -906,6 +990,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
+    diag = _FlipDiagnostics(tr.layers if trainer_name.startswith("bin-") else []) if diagnostics else None
     rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
     held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
     curve, t90, t0 = [], None, time.time()
@@ -917,7 +1002,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
+        if diag is not None:
+            diag.active = True
+            before = [st.clone() for st in tr.state] if diag.layers else []
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+        if diag is not None:
+            diag.active = False
         loss.backward()
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
@@ -925,6 +1015,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             def refresh_votes():
                 F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
             tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
+        if diag is not None:
+            diag.record(before, tr.state if diag.layers else [])
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
             if step in (100, 250, 500):
@@ -968,7 +1060,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
-            "wall_s": round(time.time() - t0, 1)}
+            "wall_s": round(time.time() - t0, 1),
+            **({"diagnostics": diag.result()} if diag is not None else {})}
 
 def main():
     torch.set_num_threads(1)  # measured: threads=1 is ~6x faster here
