@@ -23,6 +23,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
                leaky int8 counter (gamma=0.95) + stochastic rounding,
                Schmitt flips (tau=64, reset +-32), per-layer flip governor,
                eta 12 -> 1.5 over the run, alpha/beta AdamW lr 3e-4.
+    bin-verlet opt-in gradient-free signed constraint impulses + Verlet pair.
 
 Machine note: this VM is thread-sync-bound; torch threads=1 is ~6x faster
 than 2 for this workload (measured). Steps sized so a cell is ~5 min.
@@ -707,6 +708,185 @@ class BiVote:
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
 # ---------------------------------------------------------------- one cell
+class Verlet:
+    """Gradient-free local constraint relaxation on the Tiny chassis.
+
+    Positions are signed fixed-point tensions (int16, 1/16 vote units);
+    the previous position supplies damped inertia. Bits are separate bools.
+    The forward snapshot is consumed in reverse neighbourhood order, before
+    installing any changed weights. No differentiation of the forward graph.
+    """
+    def __init__(self, model, gamma=.95, tau=64, total_steps=500,
+                 alpha_beta_adamw=False):
+        if not 0 <= gamma <= 1 or not 0 < tau <= 127:
+            raise ValueError("Verlet requires 0 <= gamma <= 1 and 0 < tau <= 127")
+        self.model, self.gamma, self.tau = model, gamma, tau
+        self.total, self.step_n = total_steps, 0
+        self.alpha_beta_adamw = alpha_beta_adamw
+        self.layers = model.qlinears()
+        self.index = {m: i for i, m in enumerate(self.layers)}
+        self.state, self.current, self.previous = [], [], []
+        self.alpha, self.beta, self.alpha0, self.moments = [], [], [], []
+        self.eta_mult = [1.] * len(self.layers)
+        self.flips = 0
+        gen = torch.Generator().manual_seed(7)
+        model.requires_grad_(False)
+        for m in self.layers:
+            w = m.weight
+            self.state.append(w > 0)
+            p = torch.randint(-512, 513, w.shape, dtype=torch.int16, generator=gen)
+            self.current.append(p)
+            self.previous.append(p.clone())
+            a = w.new_full((w.shape[0],), 2 / math.sqrt(w.shape[1]))
+            self.alpha.append(a)
+            self.alpha0.append(a.clone())
+            self.beta.append(-a / 2)
+            self.moments.append([torch.zeros_like(a) for _ in range(4)]
+                                if alpha_beta_adamw else [])
+        self.install()
+
+    @staticmethod
+    def integrate(bits, current, previous, impulse, gamma, tau):
+        """p' = gamma*p + .5*gamma*(p-p_old) + impulse; Schmitt reset."""
+        p, old = current.float() / 16, previous.float() / 16
+        nxt = (16 * (gamma * p + .5 * gamma * (p - old) + impulse)).round()
+        nxt = nxt.clamp(-2032, 2032).to(torch.int16)
+        up = ~bits & (nxt >= 16 * tau)
+        down = bits & (nxt <= -16 * tau)
+        flip = up | down
+        reset = torch.where(up, int(8 * tau), -int(8 * tau)).to(torch.int16)
+        return bits ^ flip, torch.where(flip, reset, nxt), torch.where(flip, reset, current), flip
+
+    def install(self):
+        for i, m in enumerate(self.layers):
+            m.weight.copy_(self.alpha[i][:, None] * self.state[i] + self.beta[i][:, None])
+
+    @staticmethod
+    def bounded(x):
+        # Local displacement in units of feature RMS, clipped to limit
+        # outliers. Zero displacement remains exactly zero.
+        return (x / x.square().mean(-1, keepdim=True).sqrt().clamp(min=1.)).clamp(-3, 3)
+
+    def _row_update(self, i, da, db):
+        a, b, a0 = self.alpha[i], self.beta[i], self.alpha0[i]
+        if self.alpha_beta_adamw:
+            # AdamW-style moment smoothing of signed constraint displacements,
+            # not torch.optim or loss derivatives (zero weight decay as in Route A).
+            for param, delta, m, v in ((a, da, *self.moments[i][:2]),
+                                       (b, db, *self.moments[i][2:])):
+                m.lerp_(delta, .1)
+                v.lerp_(delta.square(), .01)
+                param.add_(.015 * a0 * (m / (1 - .9 ** self.step_n)) /
+                           ((v / (1 - .99 ** self.step_n)).sqrt() + 1e-8))
+        else:
+            a.add_(.0003 * da)
+            b.add_(.0003 * db)
+        a.clamp_(min=.05 * a0, max=8 * a0)
+        b.clamp_(min=-2 * a, max=a)
+
+    def _pull(self, layer, x, displacement):
+        """Distribute a desired output displacement across incident edges.
+
+        Each example/token contributes independently, in proportion to its
+        signed input contribution; saturating the factors makes this a
+        constraint vote rather than a loss derivative. The neighbouring
+        input receives a normalized signed pull through the installed edges.
+        """
+        i = self.index[layer]
+        x = x.flatten(0, 1)
+        d = displacement.flatten(0, 1)
+        # Normalize by local input length, not by a loss or its derivative.
+        share = self.bounded(x)
+        d = d.clamp(-3, 3)
+        tension = d.T @ share / max(1, x.shape[0])
+        # Preserve relative signed credit, even when batch votes cancel.
+        rms = tension.square().mean(1, keepdim=True).sqrt().clamp(min=1e-8)
+        eta = 12 + (1.5 - 12) * min(1., self.step_n / self.total)
+        impulse = eta * self.eta_mult[i] * (tension / rms).clamp(-3, 3)
+        bits = self.state[i]
+        # Send the pull using the OLD installed weights and bits.
+        w = layer.weight
+        back = (d @ w) / w.square().sum(0).sqrt().clamp(min=1.)
+        self._row_update(i, (tension * bits).mean(1), tension.mean(1))
+        self.state[i], self.current[i], self.previous[i], flip = self.integrate(
+            bits, self.current[i], self.previous[i], impulse, self.gamma, self.tau)
+        nf = int(flip.sum())
+        self.flips += nf
+        if nf / bits.numel() > .015:
+            self.eta_mult[i] *= .85
+        elif nf == 0 and self.step_n / self.total > .2:
+            self.eta_mult[i] *= 1.05
+        return back.reshape(displacement.shape[:-1] + (w.shape[1],))
+
+    @torch.no_grad()
+    def step(self, x, y):
+        assert not any(p.requires_grad or p.grad is not None for p in self.model.parameters())
+        self.step_n += 1
+        model = self.model
+        pos = torch.arange(x.shape[1])[None, :]
+        h = model.tok(x) + model.pos(pos)
+        snapshots = []
+        for b in model.blocks:
+            u = b.ln1(h)
+            q, k, v = (t.transpose(1, 2) for t in
+                       b.qkv(u).reshape(*u.shape[:2], 3, b.heads, -1).unbind(2))
+            att = (q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1]))
+            att = att.masked_fill(b.cmask[:x.shape[1], :x.shape[1]], -float("inf")).softmax(-1)
+            ctx = (att @ v).transpose(1, 2).reshape_as(h)
+            h = h + b.proj(ctx)
+            z = b.ln2(h)
+            a = F.gelu(b.fc1(z))
+            h = h + b.fc2(a)
+            snapshots.append((b, u, q, k, v, att, ctx, z, a))
+        h = model.lnf(h)
+        logits = F.linear(h, model.tok.weight)
+        loss = F.cross_entropy(logits.reshape(-1, VOCAB), y.reshape(-1))
+        # Target displacement at the output boundary; the masked tokens
+        # exert no force, but earlier context can receive attention pulls.
+        target = F.one_hot(y.clamp(min=0), VOCAB).to(logits.dtype)
+        # Square-root probability coordinates define the distance constraint;
+        # this residual is deliberately not the cross-entropy logit derivative.
+        residual = (target - logits.softmax(-1).sqrt()) * (y != -100)[..., None]
+        d = residual @ model.tok.weight
+        # Tied embedding readout and input both receive local displacement.
+        readout = residual.flatten(0, 1).T @ self.bounded(h).flatten(0, 1)
+        for b, u, q, k, v, att, ctx, z, a in reversed(snapshots):
+            da = self._pull(b.fc2, a, d)
+            # An inactive GELU connection carries less of the local pull;
+            # use its actual activation, not the GELU derivative.
+            d = d + self._pull(b.fc1, z, da * a.abs().clamp(max=1))
+            dc = self._pull(b.proj, ctx, d).reshape(
+                *ctx.shape[:2], b.heads, -1).transpose(1, 2)
+            dv = att.transpose(-2, -1) @ dc
+            # Route toward values that can satisfy the context displacement.
+            # A bounded similarity constraint redistributes attention mass
+            # over legal neighbours (not the softmax Jacobian).
+            affinity = self.bounded(dc) @ self.bounded(v).transpose(-2, -1)
+            legal = ~b.cmask[:x.shape[1], :x.shape[1]]
+            affinity = affinity.masked_fill(~legal, 0.)
+            affinity = (affinity - affinity.sum(-1, keepdim=True) /
+                        legal.sum(-1, keepdim=True)).masked_fill(~legal, 0.)
+            affinity = affinity / legal.sum(-1, keepdim=True).sqrt()
+            dq = affinity @ self.bounded(k)
+            dk = affinity.transpose(-2, -1) @ self.bounded(q)
+            packed = torch.stack((dq, dk, dv), dim=2).permute(0, 3, 2, 1, 4).reshape(
+                *u.shape[:2], 3 * u.shape[-1])
+            d = d + self._pull(b.qkv, u, packed)
+        # No optimizer or gradients, including for shared embeddings. Norm
+        # affine parameters stay at initialization; normalization still runs.
+        count = max(1, int((y != -100).sum()))
+        readout.index_add_(0, x.flatten(), d.flatten(0, 1))
+        model.tok.weight.add_(.05 * readout / count)
+        model.pos.weight[:x.shape[1]].add_(.05 * d.sum(0) / count)
+        self.install()
+        assert loss.grad_fn is None
+        assert all(p.grad is None for p in model.parameters())
+        return loss
+
+    def balance(self):
+        return round(float(torch.cat([s.flatten() for s in self.state]).float().mean()), 4)
+
+
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
@@ -723,7 +903,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
+    if trainer_name == "bin-verlet":
+        if any((stagger, servo, kawasaki, lowbit_dw, row_gate, counter_bits != 8,
+                ternary_dw, b_filter, trace, freeze_from is not None)):
+            raise ValueError("bin-verlet does not support BiVote-only flags")
+    elif (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -752,6 +936,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw)
+    elif trainer_name == "bin-verlet":
+        tr = Verlet(model, gamma=gamma, tau=tau, total_steps=steps,
+                    alpha_beta_adamw=alpha_beta_adamw)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -766,10 +953,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
-        tr.begin()
-        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
-        loss.backward()
-        tr.finish(model, done=step / steps)
+        if trainer_name == "bin-verlet":
+            loss = tr.step(x, y)
+        else:
+            tr.begin()
+            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss.backward()
+            tr.finish(model, done=step / steps)
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
             if step in (100, 250, 500):
@@ -830,6 +1020,8 @@ def main():
     if args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
                     "bin-routeA", "bin-bivote", "bin-muonbivote", "bin-pwm"]
+        if "bin-verlet" in args.only:
+            trainers.append("bin-verlet")
         for task in TASKS:
             for tn in trainers:
                 cells.append((task, tn, {}))
@@ -854,7 +1046,7 @@ def main():
         if any((args.stagger, args.servo, args.kawasaki,
                 args.lowbit_dw, args.row_gate, args.counter_bits != 8,
                 args.ternary_dw, args.b_filter, args.alpha_beta_adamw)):
-            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm", "bin-verlet"):
                 continue
             kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
                       lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
