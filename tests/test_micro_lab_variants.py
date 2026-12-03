@@ -652,3 +652,84 @@ def test_hybrid_endpoints_bit_identical(monkeypatch, sync_steps, pure):
 def test_negative_sync_steps():
     with pytest.raises(ValueError, match="sync_steps"):
         lab.BiVote(OneLayer(), flip_schedule="hybrid", sync_steps=-1)
+
+
+@pytest.mark.parametrize("transformer", [True, False])
+def test_layeralt_flip_gate_and_off_step_votes(transformer):
+    class Stack(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layers = torch.nn.ModuleList(lab.QLinear(4, 4) for _ in range(4))
+
+        def qlinears(self):
+            return list(self.layers)
+
+    model = lab.Tiny(d=4, layers=2, heads=1) if transformer else Stack()
+    tr = lab.BiVote(model, flip_schedule="layeralt", gamma=0.5, tau=8,
+                    eta0=12, eta_min=12, ortho=True)
+    # The actual transformer registration order is qkv, proj, fc1, fc2.
+    colours = ([0, 1, 0, 1] * 2 if transformer else [0, 1, 0, 1])
+    for st, e in zip(tr.state, tr.evid):
+        st.zero_()
+        e.zero_()
+    tr.install()
+    for step in range(1, 5):
+        tr.begin()
+        before = [s.clone() for s in tr.state]
+        evidence = [e.clone() for e in tr.evid]
+        scales = [a.detach().clone() for a in tr.log_a]
+        shifts = [b.detach().clone() for b in tr.beta]
+        # A uniform gradient opposing the current bit guarantees a flip
+        # when the threshold is reached, but not on the inactive colour.
+        for m, st in zip(tr.layers, before):
+            m.weight.grad = 2 * st - 1
+        # Compute exact expected evidence with a copy of the rounding stream.
+        rng = tr.rng.get_state()
+        expected = [tr._vote_evidence(i, m.weight.grad, 12)
+                    for i, m in enumerate(tr.layers)]
+        tr.rng.set_state(rng)
+        tr.finish(model)
+        for i, colour in enumerate(colours):
+            if colour != step % 2:
+                assert torch.equal(tr.state[i], before[i])
+                assert torch.equal(tr.evid[i], expected[i])
+                assert not torch.equal(tr.evid[i], evidence[i])
+            else:
+                assert torch.any(tr.state[i] != before[i])
+            assert tr.log_a[i].grad is not None
+            assert tr.beta[i].grad is not None
+            assert not torch.equal(tr.beta[i], shifts[i])
+            if before[i].any():
+                assert not torch.equal(tr.log_a[i], scales[i])
+
+
+def test_default_sync_bit_identical_to_parent(monkeypatch):
+    import subprocess
+    import types
+
+    parent = types.ModuleType("micro_lab_parent")
+    parent.__file__ = lab.__file__
+    source = subprocess.check_output([
+        "git", "show", "a7fb17056e4386c2ef2f13b4036bc54a8ce09d9b:training/experiments/micro_lab.py"
+    ], cwd=lab.HERE)
+    exec(compile(source, parent.__file__, "exec"), parent.__dict__)
+    torch.set_num_threads(1)
+
+    def run(module):
+        snapshots = []
+        base = module.BiVote
+
+        class Capture(base):
+            def finish(self, model, done=0., **kwargs):
+                super().finish(model, done, **kwargs)
+                tensors = [*model.parameters(), *self.state, *self.evid,
+                           *self.log_a, *self.beta, self.rng.get_state()]
+                snapshots.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+        monkeypatch.setattr(module, "BiVote", Capture)
+        result = module.run_cell("add", "bin-muonbivote", steps=8,
+                                 bs=8, dim=16, eval_every=2)
+        result.pop("wall_s")
+        return snapshots, result
+
+    assert run(lab) == run(parent)
