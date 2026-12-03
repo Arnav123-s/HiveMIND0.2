@@ -201,6 +201,11 @@ int main(int argc, char** argv) {
             }
         }
         { Case test(128,256,640,Pattern::Random); good=test.verify("random rectangular / K tail") && good; }
+        // Exercise the unrolled K=4096 kernel even in --check-only mode.
+        for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
+            Case test(128,256,4096,p);
+            good = test.verify(name(p)) && good;
+        }
         if (!good) { std::cout << "Correctness FAIL\n"; return 1; }
         if (check_only) { std::cout << "Correctness PASS\n"; return 0; }
         Case test(m,n,k,Pattern::Random);

@@ -100,3 +100,13 @@ per SM. These are compile-time observations, not measured GPU utilization.
 The optional CPU layout/recovery model runs with `python check_layout.py`;
 it does not emulate the GPU instruction scheduler or replace `--check-only`.
 GPU correctness and round-2 throughput remain to be verified on Colab.
+
+## Round 3
+
+See [ROUND3_DIAGNOSIS.md](ROUND3_DIAGNOSIS.md) for the measured round-2
+anchor, sm_75 resource usage and SASS counts, bandwidth/issue arithmetic,
+and the remaining T4 verification. K=4096 now selects an eight-stage
+fully unrolled kernel; other K values use the original tail-safe schedule.
+The fixed path moves next-buffer ingress earlier and removes loop overhead
+without changing the BMMA count, dense output, or benchmark interface.
+`--check-only` also exercises the fixed K path with all five input patterns.

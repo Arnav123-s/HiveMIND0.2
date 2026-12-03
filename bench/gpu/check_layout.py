@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CPU model of round-2 staging, fragment/output layout and XOR recovery.
+"""CPU model of round-3 staging, fragment/output layout and XOR recovery.
 
 This checks indexing and integer arithmetic, not CUDA execution or timing.
 """
@@ -34,6 +34,8 @@ def staged_rows(values, k):
     buffer = 0
     fill(buffer, 0)
     for base in range(0, k, STAGE * 128):
+        if k == 4096 and base + STAGE * 128 < k:
+            fill(buffer ^ 1, base + STAGE * 128)
         # ldmatrix.x4: 32 address lanes, four groups of eight rows.
         for warp_row in range(0, TILE, 32):
             for lane in range(32):
@@ -42,7 +44,8 @@ def staged_rows(values, k):
                     out[row] |= shared[buffer][slot(row, s)] << (base + s * 128)
         if base + STAGE * 128 < k:
             buffer ^= 1
-            fill(buffer, base + STAGE * 128)
+            if k != 4096:
+                fill(buffer, base + STAGE * 128)
     return out
 
 
@@ -97,5 +100,7 @@ if __name__ == '__main__':
         for pattern in ('random', 'zero', 'one', 'checker', 'single'):
             check(size, size, size, pattern, coords)
     check(128, 256, 640, 'random', coords)
+    for pattern in ('random', 'zero', 'one', 'checker', 'single'):
+        check(128, 256, 4096, pattern, coords)
     check(4096, 4096, 4096, 'random', coords)
     print('Host layout/recovery PASS (not GPU correctness)')
