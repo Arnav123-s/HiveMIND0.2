@@ -25,6 +25,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
                eta 12 -> 1.5 over the run, alpha/beta AdamW lr 3e-4.
     bin-intmsg integer surrogate messages + signed int8 evidence; Route A
                alpha/beta AdamW, opt-in via run_cell.
+    bin-intmsg-v2 same trainer, signed fixed-point effective-weight propagation.
 
 Machine note: this VM is thread-sync-bound; torch threads=1 is ~6x faster
 than 2 for this workload (measured). Steps sized so a cell is ~5 min.
@@ -725,6 +726,19 @@ def _intmsg_upstream(message, bits):
     return _intmsg_clip(message.to(torch.int32) @ bits.to(torch.int32))
 
 
+def _intmsg_signed_upstream(message, bits, alpha, beta):
+    # Signed Q16.16: int32 codes, scale 2**16, range [-32768, 32768-2**-16].
+    # Quantize effective Route A weights to nearest (ties-to-even), saturating
+    # at int32 limits; widen to int64 for the dot product (no intermediate clipping).
+    scale = 1 << 16
+    weight = alpha[:, None] * bits + beta[:, None]
+    fixed = (weight.double() * scale).round().clamp(-(1 << 31), (1 << 31) - 1)
+    total = message.to(torch.int64) @ fixed.to(torch.int64)
+    # Return to integer message units, rounding away from zero so a nonzero
+    # fixed-point dot product (including a fractional weight) retains its sign.
+    return _intmsg_clip(total.sign() * ((total.abs() + scale - 1) // scale)).to(torch.int32)
+
+
 def _intmsg_counter(bits, counter, vote, gamma_num, tau, rng):
     """Unbiased integer stochastic rounding of gamma_num/10000 * counter."""
     numerator = counter.to(torch.int32) * gamma_num
@@ -760,10 +774,11 @@ class IntMsg(BiVote):
     """Integer surrogate credit path for Tiny; float autograd only for Route A
     row parameters and the unchanged shared parameters.
     """
-    def __init__(self, model, gamma=0.98, tau=64):
+    def __init__(self, model, gamma=0.98, tau=64, *, signed_upstream=False):
         if not 0 <= gamma <= 1 or not 1 <= tau <= 127:
             raise ValueError("bin-intmsg requires gamma in [0,1] and tau in [1,127]")
         super().__init__(model, gamma=gamma, tau=tau, alpha_beta_adamw=True)
+        self.signed_upstream = signed_upstream
         self.gamma_num = round(10000 * gamma)
         self.state = [s.to(torch.uint8) for s in self.state]
         self.evid = [c.to(torch.int8) for c in self.evid]
@@ -811,7 +826,10 @@ class IntMsg(BiVote):
 
     def _credit(self, layer, message):
         i = self._layer_index[layer]
-        upstream = _intmsg_upstream(message, self.state[i])
+        if self.signed_upstream:
+            upstream = _intmsg_signed_upstream(message, self.state[i], self.alpha[i], self.beta[i])
+        else:
+            upstream = _intmsg_upstream(message, self.state[i])
         vote = _intmsg_votes(message, self._inputs.pop(i))
         self.flips += _intmsg_counter(self.state[i], self.evid[i], vote,
                                       self.gamma_num, self.tau, self.rng)
@@ -873,9 +891,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if trainer_name == "bin-intmsg" and (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or trace or freeze_from is not None):
+    if trainer_name in ("bin-intmsg", "bin-intmsg-v2") and (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or trace or freeze_from is not None):
         raise ValueError("bin-intmsg does not support BiVote simulation flags")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name != "bin-intmsg")) and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name not in ("bin-intmsg", "bin-intmsg-v2"))) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -884,8 +902,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = STE(model)
     elif trainer_name == "ternary":
         tr = Vote(model, "ternary", votes=32)
-    elif trainer_name == "bin-intmsg":
-        tr = IntMsg(model, gamma=gamma, tau=tau)
+    elif trainer_name in ("bin-intmsg", "bin-intmsg-v2"):
+        tr = IntMsg(model, gamma=gamma, tau=tau, signed_upstream=(trainer_name == "bin-intmsg-v2"))
         alpha_beta_adamw = True
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
@@ -922,7 +940,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
-        if trainer_name == "bin-intmsg":
+        if trainer_name in ("bin-intmsg", "bin-intmsg-v2"):
             logits = model(x)
             loss = F.cross_entropy(logits.reshape(-1, VOCAB), y.reshape(-1))
             loss.backward()

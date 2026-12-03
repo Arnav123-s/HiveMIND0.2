@@ -102,3 +102,43 @@ def test_persistent_connection_storage():
     new = lab.IntMsg(lab.Tiny(d=16, layers=1))
     assert bytes_per_weight(ship) == 12
     assert bytes_per_weight(new) == 6
+
+
+def test_v2_credit_propagates_signed_effective_weights():
+    # Exercise the actual credit call path with live Route A parameters.
+    # Both fractional weights transmit credit, with opposite signs; then
+    # change beta to show the sign follows the learned shift, not the bit.
+    model = lab.Tiny(d=16, layers=1)
+    tr = lab.IntMsg(model, signed_upstream=True, gamma=1)
+    i = 0
+    layer = tr.layers[i]
+    with torch.no_grad():
+        tr.state[i].zero_()
+        tr.state[i][0, 1] = 1
+        tr.alpha[i].fill_(0.5)
+        tr.beta[i].fill_(-0.25)
+        tr.evid[i].zero_()
+        message = torch.zeros((1, layer.weight.shape[0]), dtype=torch.int32)
+        message[0, 0] = 1
+        activation = torch.zeros((1, layer.weight.shape[1]), dtype=torch.int8)
+        tr._inputs[i] = activation
+        upstream = tr._credit(layer, message)
+        assert upstream.dtype == torch.int32
+        assert upstream[0, :2].tolist() == [-1, 1]
+        assert tr.flips == 0
+        tr.beta[i].fill_(-0.75)
+        tr._inputs[i] = activation
+        assert tr._credit(layer, message)[0, :2].tolist() == [-1, -1]
+        # v1 retains the original unsigned message path.
+        tr.signed_upstream = False
+        tr._inputs[i] = activation
+        assert tr._credit(layer, message)[0, :2].tolist() == [0, 1]
+
+
+def test_v2_fixed_point_dot_cancellation_and_clipping():
+    bits = torch.tensor([[0, 1], [1, 0]], dtype=torch.uint8)
+    alpha = torch.tensor([2.0, 2.0])
+    beta = torch.tensor([-1.0, -1.0])
+    message = torch.tensor([[3, 3], [3, -3], [-3, 3]], dtype=torch.int32)
+    assert lab._intmsg_signed_upstream(message, bits, alpha, beta).tolist() == [
+        [0, 0], [-3, 3], [3, -3]]
