@@ -193,6 +193,7 @@ int main(int argc, char** argv) {
         std::cout << "GPU: " << prop.name << " sm_" << prop.major << prop.minor << std::endl;
         if (prop.major!=7 || prop.minor!=5)
             throw std::runtime_error("requires a Turing sm_75 GPU");
+        CUDA(configure_bmma());
         bool good=true;
         for (int s : {128,256,512}) {
             for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
@@ -201,7 +202,8 @@ int main(int argc, char** argv) {
             }
         }
         { Case test(128,256,640,Pattern::Random); good=test.verify("random rectangular / K tail") && good; }
-        { Case test(1152,384,640,Pattern::Random); good=test.verify("raster partial M group / K tail") && good; }
+        { Case test(1152,384,640,Pattern::Random); good=test.verify("random tall rectangular / K tail") && good; }
+        { Case test(384,1152,640,Pattern::Random); good=test.verify("raster partial N group / K tail") && good; }
         // Exercise all full K=4096 stages even in --check-only mode.
         for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
             Case test(128,256,4096,p);

@@ -133,3 +133,11 @@ See [ROUND6_DIAGNOSIS.md](ROUND6_DIAGNOSIS.md) for the BK=512 prefetch
 schedule, direct epilogue, grouped CTA rasterization, compiler/SASS
 measurements and pending GPU correctness gate. The Colab runner clones
 `codex/kernel-bench-gpu-round6`.
+
+## Round 7 (draft)
+
+See [ROUND7_DIAGNOSIS.md](ROUND7_DIAGNOSIS.md) for the explicit two-CTA
+launch bounds, max-shared carveout, exact chunk XOR swizzle, streaming
+register stores, column-strip raster, and compile/host correctness results.
+Run `python check_round7_layout.py` for the new host-only model.
+The Colab runner clones `codex/kernel-bench-gpu-round7`.

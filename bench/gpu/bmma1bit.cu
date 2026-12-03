@@ -1,7 +1,7 @@
 #include "bmma1bit.cuh"
 
 namespace {
-constexpr int Tile = 128, Stage = 4, Threads = 128, GroupM = 8;
+constexpr int Tile = 128, Stage = 4, Threads = 128, GroupN = 8;
 constexpr unsigned OperandBytes = Tile * Stage * 16;
 constexpr unsigned BufferBytes = 2 * OperandBytes;
 
@@ -31,8 +31,8 @@ __device__ __forceinline__ void mma(unsigned a, unsigned b, int& x, int& y) {
 }
 __device__ __forceinline__ void compute(unsigned ar, unsigned br, int (&acc)[8][8][2]) {
     unsigned a[8], b[8];
-    load4(ar, a); load4(ar + 512, a+4);
-    load4(br, b); load4(br + 512, b+4);
+    load4(ar, a); load4(ar + 2048, a+4);
+    load4(br, b); load4(br + 2048, b+4);
     #pragma unroll
     for (int i=0; i<8; ++i) {
         #pragma unroll
@@ -43,7 +43,7 @@ __device__ __forceinline__ void compute(unsigned ar, unsigned br, int (&acc)[8][
     }
 }
 
-__global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
+__global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
                      const uint32_t* __restrict__ b, const int* __restrict__ rows,
                      const int* __restrict__ cols, int* __restrict__ c, int m, int n, int k) {
     // Use relative offsets for XOR slice/buffer steps.
@@ -53,13 +53,13 @@ __global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
     const unsigned tid=threadIdx.x, warp=tid>>5, lane=tid&31;
     const unsigned mt=m/Tile, nt=n/Tile;
     const unsigned linear=blockIdx.x;
-    const unsigned group=linear/(GroupM*nt), first=group*GroupM;
-    const unsigned height=min(static_cast<unsigned>(GroupM), mt-first);
-    const unsigned within=linear%(GroupM*nt);
-    const unsigned mr=(first+within%height)*Tile, nc=(within/height)*Tile;
+    const unsigned group=linear/(GroupN*mt), first=group*GroupN;
+    const unsigned width=min(static_cast<unsigned>(GroupN), nt-first);
+    const unsigned within=linear%(GroupN*mt);
+    const unsigned mr=(within/width)*Tile, nc=(first+within%width)*Tile;
     const unsigned wr=(warp>>1)*64, wc=(warp&1)*64;
     const unsigned words=k/32, slice=tid&3, row=tid>>2;
-    const unsigned dst=16*(slice*Tile+(row^(2*slice)));
+    const unsigned dst=16*(row*Stage+(slice^((row>>1)&3)));
     const uint32_t* ap=a+static_cast<size_t>(mr+row)*words+4*slice;
     const uint32_t* bp=b+static_cast<size_t>(nc+row)*words+4*slice;
     const size_t stride=32ull*words;
@@ -69,13 +69,13 @@ __global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
     {
         const bool valid=4*slice<words;
         publish<0>(sm+dst,fetch(ap,valid));
-        publish<512>(sm+dst,fetch(ap+stride,valid));
-        publish<1024>(sm+dst,fetch(ap+2*stride,valid));
-        publish<1536>(sm+dst,fetch(ap+3*stride,valid));
+        publish<2048>(sm+dst,fetch(ap+stride,valid));
+        publish<4096>(sm+dst,fetch(ap+2*stride,valid));
+        publish<6144>(sm+dst,fetch(ap+3*stride,valid));
         publish<OperandBytes>(sm+dst,fetch(bp,valid));
-        publish<OperandBytes+512>(sm+dst,fetch(bp+stride,valid));
-        publish<OperandBytes+1024>(sm+dst,fetch(bp+2*stride,valid));
-        publish<OperandBytes+1536>(sm+dst,fetch(bp+3*stride,valid));
+        publish<OperandBytes+2048>(sm+dst,fetch(bp+stride,valid));
+        publish<OperandBytes+4096>(sm+dst,fetch(bp+2*stride,valid));
+        publish<OperandBytes+6144>(sm+dst,fetch(bp+3*stride,valid));
     }
     __syncthreads();
     unsigned buffer=0;
@@ -88,18 +88,19 @@ __global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
         const uint4 a1=fetch(ap+next+stride,valid), b1=fetch(bp+next+stride,valid);
         const uint4 a2=fetch(ap+next+2*stride,valid), b2=fetch(bp+next+2*stride,valid);
         const uint4 a3=fetch(ap+next+3*stride,valid), b3=fetch(bp+next+3*stride,valid);
-        // Slice-major layout: each slice advances by 2048 bytes and
-        // XORs row bits 1:2. Relative byte steps are 0x820, 0x1860, 0x820.
-        unsigned ar=buffer+16*(wr+lane), br=buffer+OperandBytes+16*(wc+lane);
+        // Row-major 16-byte chunks: chunk c maps to c XOR ((row>>1)&3).
+        // Warp row bases are multiples of 64; the swizzle depends only on lane.
+        const unsigned chunk=16*((lane>>1)&3);
+        unsigned ar=buffer+64*(wr+lane)+chunk, br=buffer+OperandBytes+64*(wc+lane)+chunk;
         compute(sm+ar,sm+br,acc);
-        ar^=0x820; br^=0x820;
+        ar^=0x10; br^=0x10;
         compute(sm+ar,sm+br,acc);
-        ar^=0x1860; br^=0x1860;
+        ar^=0x30; br^=0x30;
         compute(sm+ar,sm+br,acc);
-        ar^=0x820; br^=0x820;
+        ar^=0x10; br^=0x10;
         unsigned fa[8], fb[8];
-        load4(sm+ar, fa); load4(sm+ar+512, fa+4);
-        load4(sm+br, fb); load4(sm+br+512, fb+4);
+        load4(sm+ar, fa); load4(sm+ar+2048, fa+4);
+        load4(sm+br, fb); load4(sm+br+2048, fb+4);
         #pragma unroll
         for (int i=0; i<4; ++i) {
             #pragma unroll
@@ -111,9 +112,9 @@ __global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
         const unsigned dest=sm+(buffer^BufferBytes)+dst;
         if (next<words) {
             publish<0>(dest,a0); publish<OperandBytes>(dest,b0);
-            publish<512>(dest,a1); publish<OperandBytes+512>(dest,b1);
-            publish<1024>(dest,a2); publish<OperandBytes+1024>(dest,b2);
-            publish<1536>(dest,a3); publish<OperandBytes+1536>(dest,b3);
+            publish<2048>(dest,a1); publish<OperandBytes+2048>(dest,b1);
+            publish<4096>(dest,a2); publish<OperandBytes+4096>(dest,b2);
+            publish<6144>(dest,a3); publish<OperandBytes+6144>(dest,b3);
         }
         #pragma unroll
         for (int i=4; i<8; ++i) {
@@ -139,12 +140,17 @@ __global__ __launch_bounds__(Threads) void gemm(const uint32_t* __restrict__ a,
             const unsigned x=static_cast<unsigned>(ra+cb[j].x-acc[i][j][0])>>1;
             const unsigned y=static_cast<unsigned>(ra+cb[j].y-acc[i][j][1])>>1;
             int* out=c+static_cast<size_t>(r0+8*i)*n+c0+8*j;
-            asm volatile("st.global.v2.u32 [%0], {%1,%2};"
+            asm volatile("st.global.cs.v2.s32 [%0], {%1,%2};"
                          :: "l"(out), "r"(x), "r"(y) : "memory");
         }
     }
 }
 } // namespace
+
+cudaError_t configure_bmma() {
+    return cudaFuncSetAttribute(gemm, cudaFuncAttributePreferredSharedMemoryCarveout,
+                                cudaSharedmemCarveoutMaxShared);
+}
 
 void launch_bmma(const uint32_t* a, const uint32_t* b, const int* rows,
                  const int* cols, int* c, int m, int n, int k) {
