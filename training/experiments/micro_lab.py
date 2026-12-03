@@ -137,10 +137,10 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, examples=None):
     seqs, masks = [], []
-    for _ in range(bs):
-        p, a = gen_example(task, rng)
+    for j in range(bs):
+        p, a = gen_example(task, rng) if examples is None else examples[j]
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
         eq = len(enc(p))  # index of '=' in full; loss on targets from eq+1 on
@@ -626,7 +626,14 @@ class BiVote:
                     self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
                 raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
-                gv = ns3(raw_vote) if self.ortho else raw_vote
+                spine = getattr(self, "spine_mask", None)
+                mask = None if spine is None else spine[i]
+                if mask is None:
+                    gv = ns3(raw_vote) if self.ortho else raw_vote
+                elif mask.any():
+                    gv = ns3(raw_vote.masked_fill(~mask, 0)).masked_fill(~mask, 0)
+                else:
+                    gv = torch.zeros_like(raw_vote)
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 val = self.gamma * self.evid[i].float() \
@@ -647,6 +654,10 @@ class BiVote:
                     e = torch.where(active, e, self.evid[i])
                 st = self.state[i]
                 threshold = self._threshold(i)
+                if mask is not None:
+                    crude = crude_evidence(self.evid[i], raw_vote, self.step_n)
+                    e = torch.where(mask, e, crude)
+                    threshold = torch.where(mask, threshold, 6)
                 up = (st == 0) & (e >= threshold)
                 dn = (st == 1) & (e <= -threshold)
                 if active is not None:
@@ -658,6 +669,8 @@ class BiVote:
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
                 self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
                 e = self._reset(i, e, up, dn, threshold)
+                if mask is not None:
+                    e = torch.where(mask, e, torch.where(up, 3, torch.where(dn, -3, crude)).to(e.dtype))
                 row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
                 nf = int(flip.sum())
                 pairs = 0
@@ -684,7 +697,7 @@ class BiVote:
                     self._bflips += nf + 2 * pairs
                     self._bseen[i] |= flip
                     self._seen[i] |= flip
-                rho = nf / st.numel()
+                rho = nf / st.numel() if mask is None else int((flip & mask).sum()) / max(1, int(mask.sum()))
                 if rho > 0.015: self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
@@ -706,12 +719,193 @@ class BiVote:
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
+# ---------------------------------------------------------------- binary spine
+SPINE_FRACTIONS = (0.0, 0.0625, 0.125, 0.25, 1.0)
+SPINE_MODES = ("probe", "coupled-random", "uncoupled-random")
+
+
+def carry_run(prompt):
+    """Longest consecutive outgoing decimal carry chain (including final carry)."""
+    a, b = map(int, prompt.split("+"))
+    carry = run = longest = 0
+    while a or b:
+        carry = int(a % 10 + b % 10 + carry >= 10)
+        run = run + 1 if carry else 0
+        longest = max(longest, run)
+        a, b = a // 10, b // 10
+    return longest
+
+
+def crude_evidence(evidence, gradient, step):
+    """One ternary descent vote, with a one-tick leak toward zero every 8 steps."""
+    theta = 0.5 * gradient.abs().mean()
+    vote = (gradient < -theta).to(torch.int16) - (gradient > theta).to(torch.int16)
+    c = evidence
+    if step % 8 == 0:
+        c = c - c.sign()
+    return (c + vote).clamp(-7, 7)
+
+
+def spine_units(model):
+    """Groups of disjoint units. Each item contains (tensor index, slice)."""
+    groups = []
+    d = model.d
+    for layer in range(len(model.blocks)):
+        i = 4 * layer
+        groups.append([[(i, (j, slice(None))), (i, (j+d, slice(None))),
+                        (i, (j+2*d, slice(None))), (i+1, (slice(None), j))]
+                       for j in range(d)])
+        groups.append([[(i+2, (j, slice(None))), (i+3, (slice(None), j))]
+                       for j in range(4*d)])
+    return groups
+
+
+def _unit_vector(tensors, unit):
+    return torch.cat([tensors[i][idx].flatten() for i, idx in unit])
+
+
+def _carry_scores(model, bs, seed, excluded):
+    """Contrast coherent mean gradients, projecting heavy off free per unit."""
+    rng = random.Random(81000 + seed)
+    sums = []
+    for heavy in (True, False):
+        total = [torch.zeros_like(m.weight) for m in model.qlinears()]
+        for _ in range(8):
+            examples = []
+            while len(examples) < bs:
+                ex = gen_example("add", rng)
+                if ex not in excluded and (carry_run(ex[0]) >= 3 if heavy else carry_run(ex[0]) == 0):
+                    examples.append(ex)
+            x, y = make_batch("add", rng, bs, examples=examples)
+            model.zero_grad(set_to_none=True)
+            F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
+            for t, m in zip(total, model.qlinears()):
+                t.add_(m.weight.grad, alpha=1/8)
+        sums.append(total)
+    model.zero_grad(set_to_none=True)
+    scores = []
+    for group in spine_units(model):
+        values = []
+        for unit in group:
+            h, f = (_unit_vector(t, unit) for t in sums)
+            residual = h - f * (h.dot(f) / f.dot(f).clamp_min(1e-30))
+            values.append(residual.square().sum())
+        v = torch.stack(values)
+        scores.append(v / v.mean().clamp_min(1e-30))
+    return scores
+
+
+class BinSpine(BiVote):
+    """Common clean warmup, followed by one immutable binary-weight partition."""
+    def __init__(self, model, *, p, selection_mode, seed, bs, excluded=(), **kwargs):
+        if p not in SPINE_FRACTIONS or selection_mode not in SPINE_MODES:
+            raise ValueError("unsupported spine fraction or selection mode")
+        super().__init__(model, seed=7+seed, ortho=True, **kwargs)
+        self.p, self.selection_mode, self.seed, self.bs = p, selection_mode, seed, bs
+        self.excluded = set(excluded)
+        self.spine_mask = None
+        self.mask_stats = None
+        self.checkpoint_hook = None
+
+    @torch.no_grad()
+    def select_spine(self, scores=None):
+        if self.spine_mask is not None:
+            raise RuntimeError("spine already frozen")
+        if self.step_n != 50:
+            raise RuntimeError("spine selection requires step 50")
+        groups = spine_units(self.model)
+        masks = [torch.zeros_like(s, dtype=torch.bool) for s in self.state]
+        total = sum(m.numel() for m in masks)
+        budget = round(self.p * total)
+        counts = [0] * len(groups)
+        rng = torch.Generator().manual_seed(92000 + self.seed)
+        if self.p == 1:
+            for m in masks: m.fill_(True)
+        elif self.p != 0:
+            # Reference allocation is shared by all modes, so random controls
+            # have exactly the same number of weights, despite unequal unit sizes.
+            chosen = set()
+            size = [sum(masks[i][idx].numel() for i, idx in g[0]) for g in groups]
+            order = sorted(((g, j) for g, units in enumerate(groups) for j in range(len(units))),
+                           key=lambda gj: (-float(scores[gj[0]][gj[1]]), *gj))
+            count = 0
+            for g in range(len(groups)):
+                for pair in [pair for pair in order if pair[0] == g][:1 if g % 2 == 0 else 2]:
+                    chosen.add(pair)
+                    count += size[g]
+            for pair in order:
+                if count >= budget: break
+                if pair not in chosen:
+                    chosen.add(pair)
+                    count += size[pair[0]]
+            if self.selection_mode == "uncoupled-random":
+                flat = torch.zeros(total, dtype=torch.bool)
+                flat[torch.randperm(total, generator=rng)[:count]] = True
+                masks = [v.reshape_as(m) for v, m in zip(flat.split([m.numel() for m in masks]), masks)]
+            else:
+                if self.selection_mode == "coupled-random":
+                    n = [sum(g == k for g, _ in chosen) for k in range(len(groups))]
+                    chosen = {(g, j) for g, units in enumerate(groups)
+                              for j in torch.randperm(len(units), generator=rng)[:n[g]].tolist()}
+                for g, j in chosen:
+                    for i, idx in groups[g][j]:
+                        masks[i][idx] = True
+        for g, units in enumerate(groups):
+            counts[g] = sum(bool(_unit_vector(masks, unit).all()) for unit in units)
+        self.spine_mask = masks
+        self.mask_stats = {"frozen_at": 50, "weights": sum(int(m.sum()) for m in masks),
+                           "total_weights": total, "target_fraction": self.p,
+                           "units_per_layer": [{"attention": counts[i], "mlp": counts[i+1]}
+                                               for i in range(0, len(counts), 2)]}
+        self.mask_stats["actual_fraction"] = self.mask_stats["weights"] / total
+        # Convert inherited clean evidence to crude units at the fork.
+        for i, m in enumerate(masks):
+            self.evid[i] = torch.where(m, self.evid[i],
+                                       (self.evid[i].float() * (6/64)).round().clamp(-7, 7).to(torch.int16))
+
+    def warmup_checkpoint(self):
+        """Capture the complete fork state before mask selection."""
+        if self.step_n != 50 or self.spine_mask is not None:
+            raise RuntimeError("checkpoint must precede spine selection")
+        return {"model": self.model.state_dict(), "optimizer": self.opt.state_dict(),
+                "alpha": [a.detach().clone() for a in self.alpha],
+                "log_a": [a.detach().clone() for a in self.log_a],
+                "beta": [b.detach().clone() for b in self.beta],
+                "state": self.state, "evid": self.evid, "eta_mult": self.eta_mult,
+                "flips": self.flips, "rng": self.rng.get_state()}
+
+    @torch.no_grad()
+    def restore_warmup(self, checkpoint):
+        self.model.load_state_dict(checkpoint["model"])
+        self.opt.load_state_dict(checkpoint["optimizer"])
+        for name in ("alpha", "log_a", "beta"):
+            for target, source in zip(getattr(self, name), checkpoint[name]):
+                target.copy_(source)
+        self.state, self.evid = checkpoint["state"], checkpoint["evid"]
+        self.eta_mult, self.flips = checkpoint["eta_mult"], checkpoint["flips"]
+        self.rng.set_state(checkpoint["rng"])
+        self.step_n = self.t = 50
+        self.install()
+
+    def fork(self):
+        with torch.enable_grad():
+            scores = _carry_scores(self.model, self.bs, self.seed, self.excluded) if 0 < self.p < 1 else None
+        self.select_spine(scores)
+
+    def finish(self, model, done=0.0):
+        super().finish(model, done)
+        if self.step_n == 50:
+            if self.checkpoint_hook is not None:
+                self.checkpoint_hook(self.warmup_checkpoint())
+            self.fork()
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, p=0.125, selection_mode="probe", seed=0, spine_checkpoint=None):
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
         if trainer_name is not None and trainer_name != trainer:
@@ -719,6 +913,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         trainer_name = trainer
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
+    if trainer_name == "bin-spine":
+        if any((stagger, servo, kawasaki, lowbit_dw, row_gate, counter_bits != 8,
+                ternary_dw, b_filter, freeze_from is not None, trace)):
+            raise ValueError("bin-spine uses fixed clean/crude rules")
+        return run_spine_cell(task, steps, bs, dim, p, selection_mode, seed, eval_every,
+                              alpha_beta_adamw, spine_checkpoint)
     if not 0.0 <= b_filter < 1.0:
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
@@ -810,6 +1010,71 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
+def run_spine_cell(task, steps, bs, dim, p, selection_mode, seed, eval_every,
+                   alpha_beta_adamw, checkpoint_path=None):
+    if task not in ("add", "logic"):
+        raise ValueError("bin-spine supports add and logic")
+    torch.manual_seed(1234 + seed)
+    model = Tiny(d=dim)
+    add = held_set("add", 2048)
+    logic = held_set("logic", 2048)
+    long = [ex for ex in add if carry_run(ex[0]) >= 3]
+    excluded = set(add + logic)
+    tr = BinSpine(model, p=p, selection_mode=selection_mode, seed=seed, bs=bs,
+                  excluded=excluded, gamma=0.98, tau=64, total_steps=steps,
+                  alpha_beta_adamw=alpha_beta_adamw)
+    rng = random.Random(555 + TASKS.index(task) + 1000 * seed)
+    readouts, curve = {}, []
+    t0 = time.time()
+    start = 1
+    metadata = (task, steps, bs, dim, seed, alpha_beta_adamw)
+    if checkpoint_path is not None:
+        if steps <= 50:
+            raise ValueError("checkpoint reuse requires more than 50 steps")
+        if os.path.exists(checkpoint_path):
+            saved = torch.load(checkpoint_path, weights_only=True)
+            if saved["metadata"] != metadata:
+                raise ValueError("spine checkpoint configuration mismatch")
+            tr.restore_warmup(saved["warmup"])
+            rng.setstate(saved["data_rng"])
+            tr.fork()
+            start = 51
+        else:
+            def save_warmup(warmup):
+                torch.save({"metadata": metadata, "warmup": warmup,
+                            "data_rng": rng.getstate()}, checkpoint_path)
+            tr.checkpoint_hook = save_warmup
+    for step in range(start, steps + 1):
+        examples = []
+        while len(examples) < bs:
+            ex = gen_example(task, rng)
+            if ex not in excluded:
+                examples.append(ex)
+        x, y = make_batch(task, rng, bs, examples=examples)
+        tr.begin()
+        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+        loss.backward()
+        tr.finish(model, done=step / steps)
+        if step in (500, 550) or step == steps:
+            # Bound memory for the larger held sets; exact same greedy metric.
+            def em(held):
+                return sum(len(chunk) * exact_match(model, chunk)
+                           for start in range(0, len(held), 128)
+                           for chunk in [held[start:start+128]]) / len(held)
+            readouts[str(step)] = {"add_em": em(add), "long_carry_em": em(long),
+                                   "logic_em": em(logic), "spine_mask": tr.mask_stats}
+            curve.append([step, readouts[str(step)][task + "_em"]])
+    return {"task": task, "trainer": "bin-spine", "steps": steps, "bs": bs, "dim": dim,
+            "gamma": 0.98, "tau": 64, "alpha_beta_adamw": alpha_beta_adamw,
+            "seed": seed, "p": p, "selection_mode": selection_mode,
+            "readouts": readouts, "spine_mask": tr.mask_stats, **readouts[str(steps)],
+            "curve": curve, "exact_match": curve[-1][1], "steps_to_90": next(
+                (step for step, em in curve if em >= .9), None),
+            "final_train_loss": float(loss.detach()), "flips": tr.flips,
+            "swaps": 0, "swap_flips": 0, "bit_balance": tr.balance(),
+            "wall_s": round(time.time() - t0, 1)}
+
+
 def main():
     torch.set_num_threads(1)  # measured: threads=1 is ~6x faster here
     ap = argparse.ArgumentParser()
@@ -825,9 +1090,18 @@ def main():
     ap.add_argument("--alpha-beta-adamw", action="store_true")
     ap.add_argument("--ternary-dw", action="store_true")
     ap.add_argument("--b-filter", type=float, default=0.0)
+    ap.add_argument("--spine-p", type=float, choices=SPINE_FRACTIONS, default=0.125)
+    ap.add_argument("--selection-mode", choices=SPINE_MODES, default="probe")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--spine-checkpoint", default=None)
     args = ap.parse_args()
     cells = []
-    if args.stage == "A":
+    if args.best == "bin-spine":
+        cells = [(task, "bin-spine", {"p": args.spine_p, "selection_mode": args.selection_mode,
+                  "seed": args.seed, "alpha_beta_adamw": args.alpha_beta_adamw,
+                  "spine_checkpoint": args.spine_checkpoint})
+                 for task in ("add", "logic")]
+    elif args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
                     "bin-routeA", "bin-bivote", "bin-muonbivote", "bin-pwm"]
         for task in TASKS:
@@ -854,7 +1128,7 @@ def main():
         if any((args.stagger, args.servo, args.kawasaki,
                 args.lowbit_dw, args.row_gate, args.counter_bits != 8,
                 args.ternary_dw, args.b_filter, args.alpha_beta_adamw)):
-            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm", "bin-spine"):
                 continue
             kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
                       lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
