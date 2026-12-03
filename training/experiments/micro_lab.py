@@ -69,8 +69,8 @@ def gen_example(task, rng):
 
 TASKS = ["add", "sub", "mul", "logic", "copyrev"]
 
-def held_set(task, n=256):
-    rng = random.Random(9000 + TASKS.index(task))
+def held_set(task, n=256, *, seed=None):
+    rng = random.Random(9000 + TASKS.index(task) if seed is None else seed)
     seen, out = set(), []
     while len(out) < n:
         p, a = gen_example(task, rng)
@@ -849,7 +849,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
+             seed=None, held_seed=None, held_n=None):
+    """Run a cell with optional paired seeds.
+
+    seed controls model init, BiVote randomness and the training stream.
+    held_seed and held_n independently override the fixed held exam.
+    None preserves each corresponding legacy default.
+    """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
@@ -865,7 +872,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
-    torch.manual_seed(1234)  # same init for every trainer on this task/dim
+    torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
+    bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
     if trainer_name == "ste":
         tr = STE(model)
@@ -878,14 +886,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps)
+                    sync_steps=sync_steps, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps)
+                    sync_steps=sync_steps, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -893,13 +901,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps)
+                    sync_steps=sync_steps, **bivote_seed)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
-    rng = random.Random(555 + TASKS.index(task))  # same data stream per task
-    held = held_set(task)
+    rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
+    held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
