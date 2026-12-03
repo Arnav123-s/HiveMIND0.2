@@ -375,6 +375,126 @@ def _validate_flip_schedule(schedule):
         raise ValueError(f"unknown flip_schedule {schedule!r}; expected one of {FLIP_SCHEDULES}")
 
 
+@torch.no_grad()
+def _project_row_moments(x, bits, old_y, alpha, beta, eps=1e-7):
+    """Project positive alpha and weight-shift beta onto output mean/std.
+
+    With u = Xb, v = X1, m = (mean(u), mean(v)), solve
+    m @ w = mean(old_y), Var([u,v] @ w) = Var(old_y).
+    Write w = p + t*q, p = m*mean(old_y)/||m||², q = (-m_v,m_u)/||m||.
+    Centering the signals gives a scalar quadratic in t. Choose the
+    positive-alpha root nearest the incoming (alpha,beta) in coefficient
+    space. For near-zero m, try scaling the incoming direction instead.
+
+    Degenerate directions, negative discriminants, nonpositive alpha and
+    numerically unstable solutions are no-ops. Verify the candidate using
+    the actual stored weight dtype (including weight-space cancellation).
+    """
+    x64 = x.double()
+    u = F.linear(x64, bits.double())
+    v = x64.sum(1, keepdim=True).expand_as(u)
+    y = old_y.double()
+    mu, mv, target = u.mean(0), v.mean(0), y.mean(0)
+    uc, vc, yc = u - mu, v - mv, y - target
+    target_std = yc.square().mean(0).sqrt()
+    norm = torch.hypot(mu, mv)
+    scale = (u.square().mean(0) + v.square().mean(0)).sqrt().clamp_min(eps)
+    normal = norm > eps * scale
+    safe_norm = torch.where(normal, norm, 1.)
+    ma, mb = mu / safe_norm, mv / safe_norm
+    pa, pb = ma * target / safe_norm, mb * target / safe_norm
+    qa, qb = -mb, ma
+    base, direction = uc * pa + vc * pb, uc * qa + vc * qb
+    vv = direction.square().mean(0)
+    usable = normal & (vv > (eps * scale).square())
+    safe_vv = torch.where(usable, vv, 1.)
+    center = -(base * direction).mean(0) / safe_vv
+    min_var = (base + direction * center).square().mean(0)
+    delta = target_std.square() - min_var
+    feasible = usable & (delta >= -eps * target_std.square())
+    radius = (delta.clamp_min(0) / safe_vv).sqrt()
+    a0, b0 = alpha.double(), beta.double()
+    best_a, best_b = a0.clone(), b0.clone()
+    best_dist = torch.full_like(a0, float("inf"))
+    # Check each root using the actual stored weight dtype. An algebraically
+    # exact FP64 result can fail once beta cancels alpha in FP32 weights.
+    tol = 2e-5 * (target.abs() + target_std).clamp_min(0.05)
+
+    def consider(a, b, feasible):
+        nonlocal best_a, best_b, best_dist
+        dist = (a - a0).square() + (b - b0).square()
+        a = a.to(alpha.dtype)
+        b = b.to(beta.dtype)
+        actual = F.linear(x, a[:, None] * bits + b[:, None]).double()
+        valid = (feasible & torch.isfinite(a) & torch.isfinite(b) & (a > 0)
+                 & torch.isfinite(dist) & (dist < best_dist)
+                 & ((actual.mean(0) - target).abs() <= tol)
+                 & ((actual.std(0, unbiased=False) - target_std).abs() <= tol))
+        best_a = torch.where(valid, a.double(), best_a)
+        best_b = torch.where(valid, b.double(), best_b)
+        best_dist = torch.where(valid, dist, best_dist)
+
+    for t in (center - radius, center + radius):
+        consider(pa + qa * t, pb + qb * t, feasible)
+    # Rank-one features: if variance is already fixed by the mean constraint,
+    # the nearest point on that constraint may be an exact solution.
+    t_near = qa * (a0 - pa) + qb * (b0 - pb)
+    consider(pa + qa * t_near, pb + qb * t_near, normal & ~usable)
+    # If both feature means are negligible, variance alone fixes a common
+    # rescaling along the incoming direction; check mean as well. If that
+    # direction cancels out, try the positive-alpha, zero-beta direction.
+    current_std = (uc * a0 + vc * b0).square().mean(0).sqrt()
+    ratio = target_std / current_std.clamp_min(eps)
+    consider(a0 * ratio, b0 * ratio, ~normal & (current_std > eps))
+    u_std = uc.square().mean(0).sqrt()
+    consider(target_std / u_std.clamp_min(eps), torch.zeros_like(b0),
+             ~normal & (u_std > eps))
+    return best_a.to(alpha.dtype), best_b.to(beta.dtype), torch.isfinite(best_dist)
+
+
+class FlipTelemetry:
+    """Same-input, pre-optimizer moment jumps from committed bit changes.
+
+    Loss change is the next training batch's loss minus this batch's loss,
+    shared by all layer rows at a step (association, not causal attribution).
+    Jumps are absolute differences of population moments across batch/tokens.
+    """
+    def __init__(self):
+        self.steps = []
+
+    def start(self, loss):
+        if self.steps:
+            self.steps[-1]["next_loss_change"] = loss - self.steps[-1]["loss"]
+        self.steps.append({"loss": loss, "next_loss_change": None, "layers": []})
+
+    def record(self, i, flipped, old, new):
+        mean_jump = (new.mean(0) - old.mean(0)).abs()
+        var_jump = (new.var(0, unbiased=False) - old.var(0, unbiased=False)).abs()
+        self.steps[-1]["layers"].append({
+            "layer": i, "flipped_rows": flipped.nonzero().flatten().tolist(),
+            "mean_jump": mean_jump.tolist(), "variance_jump": var_jump.tolist(),
+        })
+
+    def summary(self):
+        groups = {key: {"loss_sum": 0., "loss_count": 0, "var_sum": 0., "rows": 0}
+                  for key in ("flipped", "unflipped")}
+        for step in self.steps:
+            for layer in step["layers"]:
+                flipped = set(layer["flipped_rows"])
+                for row, jump in enumerate(layer["variance_jump"]):
+                    g = groups["flipped" if row in flipped else "unflipped"]
+                    g["var_sum"] += jump
+                    g["rows"] += 1
+                    if step["next_loss_change"] is not None:
+                        g["loss_sum"] += step["next_loss_change"]
+                        g["loss_count"] += 1
+        return {"steps": self.steps, **{
+            key: {"row_count": g["rows"], "loss_row_count": g["loss_count"],
+                  "mean_loss_change": g["loss_sum"] / g["loss_count"] if g["loss_count"] else None,
+                  "mean_variance_jump": g["var_sum"] / g["rows"] if g["rows"] else None}
+            for key, g in groups.items()}}
+
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -402,12 +522,22 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, flip_telemetry=False,
+                 moment_matching=False, mm_damp=1.0):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
             raise ValueError("sync_steps must be nonnegative")
+        if flip_telemetry and (pwm or flip_schedule != "sync"):
+            raise ValueError("flip telemetry requires committed, synchronous BiVote weights")
+        if not 0.0 <= mm_damp <= 1.0:
+            raise ValueError("mm_damp must be in [0, 1]")
+        if moment_matching and (pwm or flip_schedule != "sync"):
+            raise ValueError("moment matching requires committed, synchronous BiVote weights")
+        self.moment_matching, self.mm_damp = moment_matching, mm_damp
+        self.flip_telemetry = FlipTelemetry() if flip_telemetry else None
+        self._moment_inputs = {}
         self.flip_schedule = flip_schedule
         self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
@@ -502,9 +632,18 @@ class BiVote:
                  {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
+        if self.flip_telemetry is not None or (moment_matching and mm_damp):
+            for i, m in enumerate(self.layers):
+                m.register_forward_pre_hook(self._capture_moment_input(i))
         if lowbit_dw or ternary_dw or b_filter:
             for i, m in enumerate(self.layers):
                 m.register_forward_hook(self._capture_factors(i))
+
+    def _capture_moment_input(self, i):
+        def capture(module, inputs):
+            if torch.is_grad_enabled():
+                self._moment_inputs[i] = inputs[0].detach().reshape(-1, module.weight.shape[1])
+        return capture
 
     def _capture_factors(self, i):
         def capture(module, inputs, output):
@@ -636,6 +775,7 @@ class BiVote:
         if self.flip_schedule != "sync" and not (
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
+        projections = [] if self.moment_matching and self.mm_damp else None
         self.step_n += 1
         self.t = self.step_n  # next forward uses comparator index = step_n
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
@@ -701,7 +841,20 @@ class BiVote:
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
                 self._record_flips(i, st != self.state[i])
-        self._finish_step()
+                if projections is not None:
+                    rows = (st != self.state[i]).any(1).nonzero().flatten()
+                    if rows.numel():
+                        x = self._moment_inputs[i]
+                        projections.append((i, rows, x, F.linear(x, m.weight[rows])))
+                if self.flip_telemetry is not None:
+                    x = self._moment_inputs[i]
+                    old = F.linear(x, m.weight)
+                    new = F.linear(x, a[:, None] * self.state[i] + self.beta[i][:, None])
+                    self.flip_telemetry.record(i, (st != self.state[i]).any(1), old, new)
+        if projections:
+            self._finish_step(projections)
+        else:
+            self._finish_step()
 
     def _vote_evidence(self, i, g, eta):
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
@@ -721,7 +874,7 @@ class BiVote:
         e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
         return e
 
-    def _finish_step(self):
+    def _finish_step(self, projections=None):
         with torch.no_grad():
             if self.trace and self.step_n % 50 == 0:
                 tot = sum(s.numel() for s in self.state)
@@ -737,7 +890,30 @@ class BiVote:
                 for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
                     a.clamp_(min=0.05 * a0, max=8.0 * a0)
                     b.clamp_(min=-2 * a, max=a)
+        if projections:
+            self._apply_moment_matching(projections)
         self.install()
+
+    @torch.no_grad()
+    def _apply_moment_matching(self, projections):
+        # The normal optimizer/clamp runs first, then the flip correction
+        # immediately before installing the committed weights. Targets are
+        # the actual pre-flip outputs, on the original layer inputs. Damping
+        # interpolates from the ordinary (unprojected) optimizer result.
+        for i, rows, x, old_y in projections:
+            alpha = self._alpha(i)[rows]
+            beta = self.beta[i][rows]
+            a, b, valid = _project_row_moments(x, self.state[i][rows], old_y, alpha, beta)
+            if not valid.any():
+                continue
+            rows = rows[valid]
+            a = (1 - self.mm_damp) * alpha[valid] + self.mm_damp * a[valid]
+            b = (1 - self.mm_damp) * beta[valid] + self.mm_damp * b[valid]
+            if self.alpha_beta_adamw:
+                self.alpha[i][rows] = a
+            else:
+                self.log_a[i][rows] = a.log()
+            self.beta[i][rows] = b
 
     def _record_flips(self, i, flip):
         # Only the nearest subsequent flip can reverse a given earlier flip.
@@ -850,12 +1026,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, flip_telemetry=False,
+             moment_matching=False, mm_damp=1.0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    flip_telemetry adds a JSON-serializable per-step record and row-weighted
+    summary to the returned dictionary; only synchronous non-PWM BiVote.
+    moment_matching projects flipped rows in that same synchronous path;
+    mm_damp interpolates from the ordinary optimizer result (0 is no-op).
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -872,6 +1053,15 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if flip_telemetry and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("flip telemetry requires bin-bivote or bin-muonbivote")
+    if not 0.0 <= mm_damp <= 1.0:
+        raise ValueError("mm_damp must be in [0, 1]")
+    if moment_matching and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("moment matching requires bin-bivote or bin-muonbivote")
+    telemetry_kw = {"flip_telemetry": True} if flip_telemetry else {}
+    if moment_matching:
+        telemetry_kw.update(moment_matching=True, mm_damp=mm_damp)
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
@@ -886,14 +1076,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -901,7 +1091,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_seed, **telemetry_kw)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -919,6 +1109,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
+        if flip_telemetry:
+            tr.flip_telemetry.start(float(loss.detach()))
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
         else:
@@ -968,6 +1160,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
+            **({"flip_telemetry": tr.flip_telemetry.summary()} if flip_telemetry else {}),
+            **({"moment_matching": True, "mm_damp": mm_damp} if moment_matching else {}),
             "wall_s": round(time.time() - t0, 1)}
 
 def main():
@@ -987,6 +1181,9 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--flip-telemetry", action="store_true")
+    ap.add_argument("--moment-matching", action="store_true")
+    ap.add_argument("--mm-damp", type=float, default=1.0)
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1024,6 +1221,14 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.flip_telemetry:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw["flip_telemetry"] = True
+        if args.moment_matching:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw.update(moment_matching=True, mm_damp=args.mm_damp)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
