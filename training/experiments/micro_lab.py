@@ -367,6 +367,14 @@ def _active_rows(g, cursor):
     return active[:, None], cursor
 
 
+FLIP_SCHEDULES = ("sync", "redblack", "random50")
+
+
+def _validate_flip_schedule(schedule):
+    if schedule not in FLIP_SCHEDULES:
+        raise ValueError(f"unknown flip_schedule {schedule!r}; expected one of {FLIP_SCHEDULES}")
+
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -384,13 +392,21 @@ class BiVote:
     servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
     alpha_beta_adamw=True -> direct Route A alpha/beta AdamW with scale-relative LR.
+    flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
+    requires a same-batch refresh_votes callback to recompute phase-2 gradients.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
-                 ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False):
+                 ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
+                 flip_schedule="sync"):
+        _validate_flip_schedule(flip_schedule)
+        if flip_schedule != "sync" and kawasaki:
+            raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
+        self.flip_schedule = flip_schedule
+        self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
         if not 0.0 <= b_filter < 1.0:
             raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
         self.ternary_dw, self.b_filter = ternary_dw, b_filter
@@ -428,6 +444,8 @@ class BiVote:
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
         self.eta_mult = []
         self.flips = 0
+        self.total_flip_count = self.reversed_flips = 0
+        self._last_flip = []
         self._inst_bits = []
         self._seen = []       # cumulative unique-flip mask per layer (trace)
         self._bseen = []      # per-bucket unique-flip mask per layer (trace)
@@ -448,6 +466,7 @@ class BiVote:
                 self.beta.append(nn.Parameter(
                     torch.full((w0.shape[0],), -1.0 / math.sqrt(n))))
                 self.state.append((w0 > 0).float())
+                self._last_flip.append(torch.full_like(w0, -4, dtype=torch.int32))
                 self.evid.append(torch.randint(
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
                 if counter_bits == 4:
@@ -609,7 +628,9 @@ class BiVote:
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
-    def finish(self, model, done=0.0):
+    def finish(self, model, done=0.0, *, refresh_votes=None):
+        if self.flip_schedule != "sync":
+            return self._finish_phased(model, done, refresh_votes)
         self.step_n += 1
         self.t = self.step_n  # next forward uses comparator index = step_n
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
@@ -625,21 +646,7 @@ class BiVote:
                 else:
                     self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
-                gv = ns3(raw_vote) if self.ortho else raw_vote
-                rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-                gt = (-gv / rms).clamp(-3, 3)
-                val = self.gamma * self.evid[i].float() \
-                    + eta * self.eta_mult[i] * gt
-                if self.counter_bits == 4:
-                    # Stochastic prescaling: round the scaled incoming vote
-                    # jointly with leaky evidence, unbiased before saturation.
-                    val = self.gamma * self.evid[i].float() \
-                        + eta * self.eta_mult[i] * gt * self.tau_scale
-                fl = torch.floor(val)
-                frac = val - fl
-                sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
-                e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
+                e = self._vote_evidence(i, g, eta)
                 active = None
                 if self.row_gate:
                     active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
@@ -688,6 +695,29 @@ class BiVote:
                 if rho > 0.015: self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
+                self._record_flips(i, st != self.state[i])
+        self._finish_step()
+
+    def _vote_evidence(self, i, g, eta):
+        raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
+        gv = ns3(raw_vote) if self.ortho else raw_vote
+        rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
+        gt = (-gv / rms).clamp(-3, 3)
+        val = self.gamma * self.evid[i].float() \
+            + eta * self.eta_mult[i] * gt
+        if self.counter_bits == 4:
+            # Stochastic prescaling: round the scaled incoming vote
+            # jointly with leaky evidence, unbiased before saturation.
+            val = self.gamma * self.evid[i].float() \
+                + eta * self.eta_mult[i] * gt * self.tau_scale
+        fl = torch.floor(val)
+        frac = val - fl
+        sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
+        e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
+        return e
+
+    def _finish_step(self):
+        with torch.no_grad():
             if self.trace and self.step_n % 50 == 0:
                 tot = sum(s.numel() for s in self.state)
                 bu = int(sum(int(x.sum()) for x in self._bseen))
@@ -703,6 +733,109 @@ class BiVote:
                     a.clamp_(min=0.05 * a0, max=8.0 * a0)
                     b.clamp_(min=-2 * a, max=a)
         self.install()
+
+    def _record_flips(self, i, flip):
+        # Only the nearest subsequent flip can reverse a given earlier flip.
+        # Count net committed bit changes (not PWM previews or transient swaps).
+        last = self._last_flip[i]
+        self.total_flip_count += int(flip.sum())
+        self.reversed_flips += int((flip & (self.step_n - last <= 4)).sum())
+        last.masked_fill_(flip, self.step_n)
+
+    @property
+    def flip_reversal_rate_4step(self):
+        return self.reversed_flips / self.total_flip_count if self.total_flip_count else 0.0
+
+    def _first_phase(self, st):
+        if self.flip_schedule == "redblack":
+            return (torch.arange(st.numel(), device=st.device) % 2 == 0).reshape(st.shape)
+        first = torch.zeros(st.numel(), dtype=torch.bool, device=st.device)
+        first[torch.randperm(st.numel(), generator=self._schedule_rng)[:st.numel() // 2]] = True
+        return first.reshape(st.shape)
+
+    def _finish_phased(self, model, done, refresh_votes):
+        # Given frozen votes the Schmitt rule is elementwise: merely splitting
+        # its mask is mathematically identical to sync. A fresh same-batch
+        # forward/backward after installing phase 1 supplies phase 2's votes.
+        # The optimizer (including alpha/beta) still uses the ORIGINAL grads
+        # exactly once; only the black/complement counters see refreshed votes.
+        if refresh_votes is None:
+            raise ValueError("phased flip_schedule requires a refresh_votes callback for the same batch")
+        self.step_n += 1
+        self.t = self.step_n
+        eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
+        frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
+        with torch.no_grad():
+            before = list(self.state)
+            masks = [self._first_phase(st) for st in before]
+            active_rows = []
+            for i, m in enumerate(self.layers):
+                g = m.weight.grad
+                active = None
+                if g is not None:
+                    inst = self._inst_bits[i]
+                    if self.alpha_beta_adamw:
+                        self.alpha[i].grad = (g * inst).sum(dim=1)
+                    else:
+                        self.log_a[i].grad = (g * (self._alpha(i)[:, None] * inst)).sum(dim=1)
+                    self.beta[i].grad = g.sum(dim=1)
+                    if self.row_gate:
+                        active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
+                active_rows.append(active)
+            grads = [p.grad for p in model.parameters()]
+            rounding_state = self.rng.get_state()
+        for phase in (0, 1):
+            if phase:
+                # Every tensor's first half is committed before ANY second
+                # half vote is recomputed. Keep the original PWM clock.
+                self.t -= 1
+                self.install()
+                self.t += 1
+                model.zero_grad(set_to_none=True)
+                self._lowbit_grads.clear()
+                refresh_votes()
+                # Reuse the first phase's per-coordinate rounding draws.
+                # For ordinary votes this advances the stream once per step,
+                # just as sync does. (Filtering hooks have their own draws.)
+                if not self.b_filter:
+                    self.rng.set_state(rounding_state)
+            with torch.no_grad():
+                for i, m in enumerate(self.layers):
+                    g = m.weight.grad
+                    if g is None:
+                        continue
+                    select = masks[i] if phase == 0 else ~masks[i]
+                    if active_rows[i] is not None:
+                        select = select & active_rows[i]
+                    st = self.state[i]
+                    e = torch.where(select, self._vote_evidence(i, g, eta), self.evid[i])
+                    threshold = self._threshold(i)
+                    up = select & (st == 0) & (e >= threshold)
+                    dn = select & (st == 1) & (e <= -threshold)
+                    if frozen:
+                        up.zero_(); dn.zero_()
+                    self.state[i] = torch.where(up, torch.ones_like(st),
+                                                torch.where(dn, torch.zeros_like(st), st))
+                    self.evid[i] = self._reset(i, e, up, dn, threshold)
+        with torch.no_grad():
+            for p, grad in zip(model.parameters(), grads):
+                p.grad = grad
+            for i, st in enumerate(before):
+                flip = st != self.state[i]
+                nf = int(flip.sum())
+                self.flips += nf
+                self._record_flips(i, flip)
+                if self.servo and not frozen:
+                    self._servo_update(i, flip.float().mean(dim=1, keepdim=True))
+                if self.trace:
+                    self._bflips += nf
+                    self._bseen[i] |= flip
+                    self._seen[i] |= flip
+                rho = nf / st.numel()
+                if rho > 0.015: self.eta_mult[i] *= 0.85
+                elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
+        self._finish_step()
+
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
@@ -711,7 +844,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync"):
+    _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
         if trainer_name is not None and trainer_name != trainer:
@@ -723,7 +857,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -738,20 +872,20 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
                     kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -769,7 +903,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
-        tr.finish(model, done=step / steps)
+        if flip_schedule == "sync":
+            tr.finish(model, done=step / steps)
+        else:
+            def refresh_votes():
+                F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
+            tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
             if step in (100, 250, 500):
@@ -807,6 +946,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"ternary_dw": ternary_dw, "b_filter": b_filter}
                if ternary_dw or b_filter else {}),
             "buckets": getattr(tr, "buckets", None),
+            **({"flip_schedule": flip_schedule,
+                "total_flip_count": tr.total_flip_count,
+                "flip_reversal_rate_4step": tr.flip_reversal_rate_4step}
+               if isinstance(tr, BiVote) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
