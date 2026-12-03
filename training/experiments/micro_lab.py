@@ -82,6 +82,61 @@ def enc(s):
     return list(s.encode("ascii"))
 
 # ---------------------------------------------------------------- model
+PALETTE_WIDTHS = {"off": None, "row64": 64, "sub16": 16}
+PALETTE_SIZE = 16
+
+
+class BinaryPalette:
+    """Layer-local, shared binary codebook; one index per contiguous block.
+
+    Fit one Hamming k-modes iteration to the counter's proposed binary
+    matrix: majority-update assigned patterns, then assign nearest pattern.
+    Empty clusters and ties in majority votes retain their previous bits.
+    Assignment ties retain the old index if possible, otherwise lowest index.
+    """
+    def __init__(self, bits, width):
+        self.width = width
+        blocks = bits.reshape(-1, width)
+        # Deterministic evenly spaced seeds; no extra random draws.
+        n = min(PALETTE_SIZE, len(blocks))
+        self.patterns = blocks[torch.arange(n) * len(blocks) // n].clone()
+        self.indices = self._nearest(blocks)
+
+    def _nearest(self, blocks, previous=None):
+        # Hamming distance for {0,1} vectors.
+        distance = (blocks.sum(1, keepdim=True) + self.patterns.sum(1)
+                    - 2 * (blocks @ self.patterns.T))
+        nearest = distance.argmin(1)
+        if previous is not None:
+            rows = torch.arange(len(blocks))
+            nearest = torch.where(distance[rows, previous] == distance[rows, nearest],
+                                  previous, nearest)
+        return nearest
+
+    def decode(self, shape):
+        return self.patterns[self.indices].reshape(shape)
+
+    def project(self, proposal):
+        blocks = proposal.reshape(-1, self.width)
+        membership = F.one_hot(self.indices, len(self.patterns)).to(blocks.dtype)
+        ones = membership.T @ blocks
+        count = membership.sum(0)[:, None]
+        self.patterns = torch.where(2 * ones > count, 1.,
+                         torch.where(2 * ones < count, 0., self.patterns))
+        self.indices = self._nearest(blocks, self.indices)
+        return self.decode(proposal.shape)
+
+    def statistics(self, shape):
+        # Count distinct actual bit patterns, not distinct IDs (duplicates
+        # can arise during learning).
+        rows = self.decode(shape).reshape(shape[0], -1, self.width)
+        return {
+            "palette_size": len(self.patterns),
+            "patterns_used": int(rows.flatten(0, 1).unique(dim=0).shape[0]),
+            "patterns_used_per_row": [int(row.unique(dim=0).shape[0]) for row in rows],
+        }
+
+
 class QLinear(nn.Module):
     def __init__(self, d_in, d_out):
         super().__init__()
@@ -117,8 +172,14 @@ class Block(nn.Module):
         return x
 
 class Tiny(nn.Module):
-    def __init__(self, d=64, layers=3, heads=4):
+    def __init__(self, d=64, layers=3, heads=4, palette_mode="off"):
         super().__init__()
+        if palette_mode not in PALETTE_WIDTHS:
+            raise ValueError("palette_mode must be off, row64 or sub16")
+        width = PALETTE_WIDTHS[palette_mode]
+        if width is not None and d % width:
+            raise ValueError(f"palette_mode={palette_mode} requires dim divisible by {width}")
+        self.palette_mode = palette_mode
         self.tok = nn.Embedding(VOCAB, d)
         self.pos = nn.Embedding(CTX, d)
         self.blocks = nn.ModuleList(Block(d, heads) for _ in range(layers))
@@ -190,6 +251,8 @@ def exact_match(model, held):
 # ---------------------------------------------------------------- trainers
 class STE:
     def __init__(self, model, lr=3e-3):
+        if getattr(model, "palette_mode", "off") != "off":
+            raise ValueError("palette_mode requires a BiVote trainer")
         self.opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=(0.9, 0.95))
         self.flips = None
     def begin(self): self.opt.zero_grad(set_to_none=True)
@@ -202,6 +265,8 @@ class Vote:
     kind 'ternary' (passive reference, votes=32) or 'binary' with offset
     'raw' | 'half' | 'center' | 'routeA' (learned per-row beta shift)."""
     def __init__(self, model, kind, offset="center", votes=16, gate=True, lr=1e-3):
+        if getattr(model, "palette_mode", "off") != "off":
+            raise ValueError("palette_mode requires a BiVote trainer")
         self.kind, self.offset, self.V, self.gate = kind, offset, votes, gate
         self.layers = model.qlinears()
         own = {id(m.weight) for m in self.layers}
@@ -423,6 +488,11 @@ class BiVote:
         self.t = 0  # PWM comparator step index
         self.model = model
         self.layers = model.qlinears()
+        self.palette_mode = getattr(model, "palette_mode", "off")
+        width = PALETTE_WIDTHS[self.palette_mode]
+        if width is not None and (pwm or kawasaki or row_gate):
+            raise ValueError("palettes cannot combine with PWM, Kawasaki or row_gate")
+        self.palettes = []
         self._row_cursors = [0] * len(self.layers)
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
@@ -448,6 +518,10 @@ class BiVote:
                 self.beta.append(nn.Parameter(
                     torch.full((w0.shape[0],), -1.0 / math.sqrt(n))))
                 self.state.append((w0 > 0).float())
+                if width is not None:
+                    palette = BinaryPalette(self.state[-1], width)
+                    self.palettes.append(palette)
+                    self.state[-1] = palette.decode(w0.shape)
                 self.evid.append(torch.randint(
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
                 if counter_bits == 4:
@@ -657,6 +731,13 @@ class BiVote:
                 # Ordinary flips happen first, then density-preserving swaps.
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
                 self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
+                if self.palettes and not frozen:
+                    # Project the ordinary counter proposal before committing
+                    # flips. Reset evidence and account for *actual* changes.
+                    self.state[i] = self.palettes[i].project(self.state[i])
+                    up = (st == 0) & (self.state[i] == 1)
+                    dn = (st == 1) & (self.state[i] == 0)
+                    flip = up | dn
                 e = self._reset(i, e, up, dn, threshold)
                 row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
                 nf = int(flip.sum())
@@ -711,7 +792,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, palette_mode="off", *, trainer=None):
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
         if trainer_name is not None and trainer_name != trainer:
@@ -727,7 +808,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
-    model = Tiny(d=dim)
+    if palette_mode != "off" and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("palette_mode requires bin-bivote or bin-muonbivote")
+    model = Tiny(d=dim, palette_mode=palette_mode)
     if trainer_name == "ste":
         tr = STE(model)
     elif trainer_name == "ternary":
@@ -796,6 +879,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
             **({"alpha_beta_adamw": True} if alpha_beta_adamw else {}),
+            **({"palette_mode": palette_mode,
+                "palette_stats": [dict(layer=name, **palette.statistics(m.weight.shape))
+                                  for (name, m), palette in zip(
+                                      ((name, m) for name, m in model.named_modules()
+                                       if isinstance(m, QLinear)), tr.palettes)]}
+               if palette_mode != "off" else {}),
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),
             **({"threshold_snapshots": threshold_snapshots,
@@ -825,6 +914,7 @@ def main():
     ap.add_argument("--alpha-beta-adamw", action="store_true")
     ap.add_argument("--ternary-dw", action="store_true")
     ap.add_argument("--b-filter", type=float, default=0.0)
+    ap.add_argument("--palette-mode", choices=PALETTE_WIDTHS, default="off")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -860,6 +950,12 @@ def main():
                       lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw)
+        if args.palette_mode != "off":
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            if kw.get("dim", 64) % PALETTE_WIDTHS[args.palette_mode]:
+                continue
+            kw["palette_mode"] = args.palette_mode
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
