@@ -367,7 +367,7 @@ def _active_rows(g, cursor):
     return active[:, None], cursor
 
 
-FLIP_SCHEDULES = ("sync", "redblack", "random50", "hybrid")
+FLIP_SCHEDULES = ("sync", "redblack", "random50", "hybrid", "layeralt")
 
 
 def _validate_flip_schedule(schedule):
@@ -395,6 +395,8 @@ class BiVote:
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
     flip_schedule="hybrid" -> sync for sync_steps steps, then redblack.
+    flip_schedule="layeralt" -> alternate committed flips by projection role
+    (even steps: producers; odd steps: consumers), with votes every step.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
@@ -443,6 +445,14 @@ class BiVote:
         self.t = 0  # PWM comparator step index
         self.model = model
         self.layers = model.qlinears()
+        if flip_schedule == "layeralt":
+            if isinstance(model, Tiny):
+                colours = {id(m): colour for block in model.blocks
+                           for m, colour in ((block.qkv, 0), (block.fc1, 0),
+                                             (block.proj, 1), (block.fc2, 1))}
+                self._layer_colours = [colours[id(m)] for m in self.layers]
+            else:
+                self._layer_colours = [i % 2 for i in range(len(self.layers))]
         self._row_cursors = [0] * len(self.layers)
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
@@ -633,7 +643,7 @@ class BiVote:
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
     def finish(self, model, done=0.0, *, refresh_votes=None):
-        if self.flip_schedule != "sync" and not (
+        if self.flip_schedule not in ("sync", "layeralt") and not (
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
         self.step_n += 1
@@ -658,18 +668,26 @@ class BiVote:
                 if active is not None:
                     e = torch.where(active, e, self.evid[i])
                 st = self.state[i]
-                threshold = self._threshold(i)
-                up = (st == 0) & (e >= threshold)
-                dn = (st == 1) & (e <= -threshold)
+                layer_active = (self.flip_schedule != "layeralt"
+                                or self._layer_colours[i] == self.step_n % 2)
+                if layer_active:
+                    threshold = self._threshold(i)
+                    up = (st == 0) & (e >= threshold)
+                    dn = (st == 1) & (e <= -threshold)
+                else:
+                    # Evidence and row gradients above run even on off-steps.
+                    up = torch.zeros_like(st, dtype=torch.bool)
+                    dn = torch.zeros_like(st, dtype=torch.bool)
                 if active is not None:
                     up, dn = up & active, dn & active
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
                 flip = up | dn
                 # Ordinary flips happen first, then density-preserving swaps.
-                self.state[i] = torch.where(up, torch.ones_like(st), st)
-                self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
-                e = self._reset(i, e, up, dn, threshold)
+                if layer_active:
+                    self.state[i] = torch.where(up, torch.ones_like(st), st)
+                    self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
+                    e = self._reset(i, e, up, dn, threshold)
                 row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
                 nf = int(flip.sum())
                 pairs = 0
@@ -919,7 +937,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
-        if flip_schedule == "sync":
+        if flip_schedule in ("sync", "layeralt"):
             tr.finish(model, done=step / steps)
         else:
             def refresh_votes():
