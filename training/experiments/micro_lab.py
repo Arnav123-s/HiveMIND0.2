@@ -23,6 +23,8 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
                leaky int8 counter (gamma=0.95) + stochastic rounding,
                Schmitt flips (tau=64, reset +-32), per-layer flip governor,
                eta 12 -> 1.5 over the run, alpha/beta AdamW lr 3e-4.
+    bin-intmsg integer surrogate messages + signed int8 evidence; Route A
+               alpha/beta AdamW, opt-in via run_cell.
 
 Machine note: this VM is thread-sync-bound; torch threads=1 is ~6x faster
 than 2 for this workload (measured). Steps sized so a cell is ~5 min.
@@ -706,6 +708,154 @@ class BiVote:
     def balance(self):
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
+def _intmsg_clip(message):
+    return message.clamp(-3, 3)
+
+
+def _intmsg_votes(message, activation):
+    """Signed co-occurrence, row-max normalized to at most eight votes."""
+    m = message.reshape(-1, message.shape[-1]).to(torch.int32)
+    x = activation.reshape(-1, activation.shape[-1]).to(torch.int32)
+    credit = m.T @ x
+    peak = credit.abs().amax(dim=1, keepdim=True).clamp(min=1)
+    return credit.sign() * ((8 * credit.abs() + peak // 2) // peak)
+
+
+def _intmsg_upstream(message, bits):
+    return _intmsg_clip(message.to(torch.int32) @ bits.to(torch.int32))
+
+
+def _intmsg_counter(bits, counter, vote, gamma_num, tau, rng):
+    """Unbiased integer stochastic rounding of gamma_num/10000 * counter."""
+    numerator = counter.to(torch.int32) * gamma_num
+    floor = numerator // 10000
+    remainder = numerator - 10000 * floor
+    decay = floor + (torch.randint(10000, floor.shape, generator=rng) < remainder)
+    evidence = (decay + vote).clamp(-127, 127)
+    up = (bits == 0) & (evidence >= tau)
+    down = (bits == 1) & (evidence <= -tau)
+    bits.masked_fill_(up, 1).masked_fill_(down, 0)
+    evidence.masked_fill_(up, 32).masked_fill_(down, -32)
+    counter.copy_(evidence)
+    return int(up.sum() + down.sum())
+
+
+class _IntMsgLinear(torch.autograd.Function):
+    """Exact Route A forward and row/shared gradients, never a weight gradient."""
+    @staticmethod
+    def forward(ctx, x, weight, bits, alpha, beta):
+        ctx.save_for_backward(x, weight, bits)
+        return F.linear(x, weight)
+
+    @staticmethod
+    def backward(ctx, dy):
+        x, weight, bits = ctx.saved_tensors
+        x2, dy2 = x.reshape(-1, x.shape[-1]), dy.reshape(-1, dy.shape[-1])
+        da = (dy2 * F.linear(x2, bits.to(x.dtype))).sum(dim=0)
+        db = (dy2 * x2.sum(dim=1, keepdim=True)).sum(dim=0)
+        return dy @ weight, None, None, da, db
+
+
+class IntMsg(BiVote):
+    """Integer surrogate credit path for Tiny; float autograd only for Route A
+    row parameters and the unchanged shared parameters.
+    """
+    def __init__(self, model, gamma=0.98, tau=64):
+        if not 0 <= gamma <= 1 or not 1 <= tau <= 127:
+            raise ValueError("bin-intmsg requires gamma in [0,1] and tau in [1,127]")
+        super().__init__(model, gamma=gamma, tau=tau, alpha_beta_adamw=True)
+        self.gamma_num = round(10000 * gamma)
+        self.state = [s.to(torch.uint8) for s in self.state]
+        self.evid = [c.to(torch.int8) for c in self.evid]
+        self._seen.clear()
+        self._bseen.clear()
+        self._inputs = {}
+        self._attention = {}
+        self._layer_index = {m: i for i, m in enumerate(self.layers)}
+        self.install()
+        for i, m in enumerate(self.layers):
+            m.weight.requires_grad_(False)
+            m.forward = self._linear(i)
+        for b in model.blocks:
+            b.qkv.register_forward_hook(self._capture_attention(b))
+
+    def _linear(self, i):
+        def forward(x):
+            if torch.is_grad_enabled():
+                self._inputs[i] = x.detach().sign().to(torch.int8)
+            return _IntMsgLinear.apply(x, self.layers[i].weight, self.state[i],
+                                       self.alpha[i], self.beta[i])
+        return forward
+
+    def _capture_attention(self, block):
+        def capture(module, inputs, output):
+            if not torch.is_grad_enabled():
+                return
+            with torch.no_grad():
+                B, T, d = output.shape[0], output.shape[1], block.d
+                q, k, v = output.view(B, T, 3, block.heads, d // block.heads).unbind(2)
+                q, k, v = (t.transpose(1, 2) for t in (q, k, v))
+                att = (q @ k.transpose(-2, -1)) / math.sqrt(d // block.heads)
+                att = att.masked_fill(block.cmask[:T, :T], float("-inf"))
+                # Encode forward routing probabilities in units of 1/16.
+                a = (16 * att.softmax(-1)).round().to(torch.int8)
+                self._attention[block] = (a, q.sign().to(torch.int8),
+                                          k.sign().to(torch.int8), v.sign().to(torch.int8))
+        return capture
+
+    def begin(self):
+        super().begin()
+        self._inputs.clear()
+        self._attention.clear()
+        self._output_codes = self.model.tok.weight.detach().sign().to(torch.int8)
+
+    def _credit(self, layer, message):
+        i = self._layer_index[layer]
+        upstream = _intmsg_upstream(message, self.state[i])
+        vote = _intmsg_votes(message, self._inputs.pop(i))
+        self.flips += _intmsg_counter(self.state[i], self.evid[i], vote,
+                                      self.gamma_num, self.tau, self.rng)
+        return upstream
+
+    @torch.no_grad()
+    def messages(self, pred, targets):
+        # Byte output is categorical, not binary: target minus greedy
+        # prediction is the signed one-hot error; ignore unsupervised tokens.
+        codes = self._output_codes.to(torch.int32)
+        error = codes[targets.clamp(min=0)] - codes[pred]
+        del self._output_codes
+        message = error.masked_fill((targets == -100)[..., None], 0)
+        for b in reversed(self.model.blocks):
+            # Residuals add messages; layernorm and GELU use identity surrogates.
+            fc1_message = self._credit(b.fc2, message)
+            message = _intmsg_clip(message + self._credit(b.fc1, fc1_message))
+            att_message = self._credit(b.proj, message)
+            a, q, k, v = (t.to(torch.int32) for t in self._attention.pop(b))
+            B, T, d = att_message.shape
+            m = att_message.reshape(B, T, b.heads, d // b.heads).transpose(1, 2)
+            # Integer surrogate of attention's value and score derivatives.
+            dv = _intmsg_clip((a.transpose(-2, -1) @ m).div(16, rounding_mode="trunc"))
+            da = m @ v.transpose(-2, -1)
+            centered = da - (a * da).sum(dim=-1, keepdim=True, dtype=torch.int32).div(16, rounding_mode="trunc")
+            ds = a * centered
+            dq = _intmsg_clip((ds @ k).div(16, rounding_mode="trunc"))
+            dk = _intmsg_clip((ds.transpose(-2, -1) @ q).div(16, rounding_mode="trunc"))
+            qkv = torch.cat([t.transpose(1, 2).reshape(B, T, d)
+                             for t in (dq, dk, dv)], dim=-1)
+            message = _intmsg_clip(message + self._credit(b.qkv, qkv))
+
+    def finish(self, model, done=0.0):
+        self.opt.step()
+        with torch.no_grad():
+            for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+                a.clamp_(min=0.05 * a0, max=8.0 * a0)
+                b.clamp_(min=-2 * a, max=a)
+        self.install()
+
+    def balance(self):
+        return round(float(torch.cat([s.reshape(-1) for s in self.state]).float().mean()), 4)
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
@@ -723,7 +873,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
+    if trainer_name == "bin-intmsg" and (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or trace or freeze_from is not None):
+        raise ValueError("bin-intmsg does not support BiVote simulation flags")
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name != "bin-intmsg")) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -732,6 +884,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = STE(model)
     elif trainer_name == "ternary":
         tr = Vote(model, "ternary", votes=32)
+    elif trainer_name == "bin-intmsg":
+        tr = IntMsg(model, gamma=gamma, tau=tau)
+        alpha_beta_adamw = True
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
@@ -767,8 +922,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
-        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
-        loss.backward()
+        if trainer_name == "bin-intmsg":
+            logits = model(x)
+            loss = F.cross_entropy(logits.reshape(-1, VOCAB), y.reshape(-1))
+            loss.backward()
+            tr.messages(logits.detach().argmax(dim=-1), y)
+        else:
+            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss.backward()
         tr.finish(model, done=step / steps)
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
