@@ -126,3 +126,10 @@ See [ROUND5_DIAGNOSIS.md](ROUND5_DIAGNOSIS.md) for the 64x64 warp
 tile, retained 128x128 CTA, rolled K loops, shared layout, compiler
 and SASS evidence, and remaining T4 correctness and timing gate.
 The Colab runner on this branch clones `codex/kernel-bench-gpu-round5`.
+
+## Round 6 (draft)
+
+See [ROUND6_DIAGNOSIS.md](ROUND6_DIAGNOSIS.md) for the BK=512 prefetch
+schedule, direct epilogue, grouped CTA rasterization, compiler/SASS
+measurements and pending GPU correctness gate. The Colab runner clones
+`codex/kernel-bench-gpu-round6`.

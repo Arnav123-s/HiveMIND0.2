@@ -201,6 +201,7 @@ int main(int argc, char** argv) {
             }
         }
         { Case test(128,256,640,Pattern::Random); good=test.verify("random rectangular / K tail") && good; }
+        { Case test(1152,384,640,Pattern::Random); good=test.verify("raster partial M group / K tail") && good; }
         // Exercise all full K=4096 stages even in --check-only mode.
         for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
             Case test(128,256,4096,p);
