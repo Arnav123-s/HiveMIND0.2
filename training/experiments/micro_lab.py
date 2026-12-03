@@ -285,7 +285,30 @@ def ns3(g, steps=3):
         x = a * x + B @ x
     return x.T if transposed else x
 
-def _lowbit_factor(v, bits, rng):
+def _blue_uniform(shape, seed, step, layer, site):
+    """Ordered dither: tiled 8x8 Bayer ranks with a temporal Weyl rotation.
+
+    Separate sites/layers get distinct reproducible phases; no RNG state
+    is consumed. A full tile has one threshold in each 1/64 interval.
+    """
+    bayer = torch.zeros((1, 1), dtype=torch.int64)
+    for _ in range(3):
+        bayer = torch.cat((torch.cat((4*bayer, 4*bayer + 2), dim=1),
+                           torch.cat((4*bayer + 3, 4*bayer + 1), dim=1)), dim=0)
+    rows = torch.arange(shape[0])[:, None] % 8
+    cols = torch.arange(shape[1] if len(shape) == 2 else 1)[None, :] % 8
+    # For vectors, traverse the tile in row-major order rather than one column.
+    if len(shape) == 1:
+        idx = torch.arange(shape[0]) % 64
+        ranks = bayer[idx // 8, idx % 8]
+    else:
+        ranks = bayer[rows, cols]
+    phi = (math.sqrt(5) - 1) / 2
+    phase = ((seed % 104729 + step + 17*layer + 31*site) * phi) % 1.0
+    return ((ranks.double() + .5) / 64 + phase).remainder(1).float()
+
+
+def _lowbit_factor(v, bits, rng, uniform=None):
     """Signed magnitude stochastic quantization along the reduction axis.
 
     Each column is one input/output feature; rows are example-token pairs.
@@ -298,7 +321,8 @@ def _lowbit_factor(v, bits, rng):
     unit = torch.where(vmax > 0, vmax / levels, 1.0)
     scaled = (v.abs() / unit).clamp(0, levels)
     lo = scaled.floor()
-    q = lo + (torch.rand(v.shape, generator=rng) < scaled - lo)
+    u = torch.rand(v.shape, generator=rng) if uniform is None else uniform
+    q = lo + (u < scaled - lo)
     return v.sign() * q * unit
 
 
@@ -308,7 +332,7 @@ def ternarize_dw(g):
     return (g > tau).to(g.dtype) - (g < -tau).to(g.dtype)
 
 
-def _filter_batch(g, fraction, rng):
+def _filter_batch(g, fraction, rng, uniform=None):
     """Select whole samples from exact G (B, ..., output features).
 
     Energy e_b = sum(abs(G_b)); budget = round(fraction * B).
@@ -336,11 +360,20 @@ def _filter_batch(g, fraction, rng):
         probs = weights / weights.sum()
     positive = int((probs > 0).sum())
     n = min(positive, sampled_k)
-    draws = torch.multinomial(probs, n, replacement=False, generator=rng)
+    if uniform is None:
+        draws = torch.multinomial(probs, n, replacement=False, generator=rng)
+    else:
+        # Exponential race: weighted sampling without replacement for uniform
+        # thresholds; deterministic mode ranks by energy (stable ties).
+        keys = -uniform[:remaining.numel()].clamp_min(1e-12).log() / probs
+        draws = keys.argsort(stable=True)[:n]
     scales = probs[draws].reciprocal()
     if n < sampled_k:
         zeros = (probs == 0).nonzero().flatten()
-        extra = zeros[torch.randperm(zeros.numel(), generator=rng)[:sampled_k - n]]
+        if uniform is None:
+            extra = zeros[torch.randperm(zeros.numel(), generator=rng)[:sampled_k - n]]
+        else:
+            extra = zeros[uniform[zeros].argsort(stable=True)[:sampled_k - n]]
         draws = torch.cat((draws, extra))
         scales = torch.cat((scales, g.new_ones(extra.numel())))
     return torch.cat((top, remaining[draws])), torch.cat((g.new_ones(top_k), scales))
@@ -390,7 +423,13 @@ class BiVote:
                  ortho=False, pwm=False, trace=False, freeze_from=None,
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
-                 ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False):
+                 ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
+                 noise_mode=None):
+        # None is the pre-experiment compatibility path: seeded stochastic
+        # rounding was already active in the base, even with every flag off.
+        if noise_mode not in (None, "deterministic", "white", "blue"):
+            raise ValueError("invalid noise_mode")
+        self.noise_mode, self.noise_seed = noise_mode, seed
         if not 0.0 <= b_filter < 1.0:
             raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
         self.ternary_dw, self.b_filter = ternary_dw, b_filter
@@ -483,6 +522,13 @@ class BiVote:
             for i, m in enumerate(self.layers):
                 m.register_forward_hook(self._capture_factors(i))
 
+    def _noise(self, shape, i, site, step):
+        if self.noise_mode == "blue":
+            return _blue_uniform(shape, self.noise_seed, step, i, site)
+        if self.noise_mode == "deterministic":
+            return torch.full(shape, .5)
+        return None  # existing RNG path (white and legacy)
+
     def _capture_factors(self, i):
         def capture(module, inputs, output):
             if not output.requires_grad:
@@ -496,13 +542,16 @@ class BiVote:
                 # gradients still train shared parameters and alpha/beta.
                 with torch.no_grad():
                     if self.b_filter:
-                        indices, scales = _filter_batch(dy, self.b_filter, self.rng)
+                        indices, scales = _filter_batch(dy, self.b_filter, self.rng,
+                                                        self._noise((dy.shape[0],), i, 3, self.step_n + 1))
                     dy = dy.reshape(-1, module.weight.shape[0])
                     qx, qdy = x, dy
                     if self.lowbit_dw:
-                        qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng)
+                        qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng,
+                                             self._noise(x.shape, i, 1, self.step_n + 1))
                         if not self.ternary_dw:
-                            qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng)
+                            qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng,
+                                                  self._noise(dy.shape, i, 2, self.step_n + 1))
                     if self.ternary_dw:
                         qdy = ternarize_dw(dy)
                     if self.b_filter:
@@ -638,7 +687,10 @@ class BiVote:
                         + eta * self.eta_mult[i] * gt * self.tau_scale
                 fl = torch.floor(val)
                 frac = val - fl
-                sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
+                u = self._noise(val.shape, i, 0, self.step_n)
+                if u is None:
+                    u = torch.rand(val.shape, generator=self.rng)
+                sr = fl + (u < frac).float()
                 e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
                 active = None
                 if self.row_gate:
@@ -711,7 +763,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None,
+             noise_mode=None, seed=None):
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
         if trainer_name is not None and trainer_name != trainer:
@@ -726,7 +779,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
-    torch.manual_seed(1234)  # same init for every trainer on this task/dim
+    if noise_mode not in (None, "deterministic", "white", "blue"):
+        raise ValueError("invalid noise_mode")
+    if (noise_mode is not None or seed is not None) and trainer_name != "bin-muonbivote":
+        raise ValueError("noise_mode and seed require bin-muonbivote")
+    # Seed is an offset so seed=0 reproduces the historical matched streams.
+    seed_offset = 0 if seed is None else seed
+    torch.manual_seed(1234 + seed_offset)  # same init across noise modes
     model = Tiny(d=dim)
     if trainer_name == "ste":
         tr = STE(model)
@@ -744,7 +803,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw)
+                    alpha_beta_adamw=alpha_beta_adamw, noise_mode=noise_mode,
+                    seed=7 + seed_offset)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -756,7 +816,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
-    rng = random.Random(555 + TASKS.index(task))  # same data stream per task
+    rng = random.Random(555 + TASKS.index(task) + seed_offset)  # same data stream per task
     held = held_set(task)
     curve, t90, t0 = [], None, time.time()
     loss150 = None
@@ -795,6 +855,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
+            **({"noise_mode": noise_mode} if noise_mode is not None else {}),
+            **({"seed": seed} if seed is not None else {}),
             **({"alpha_beta_adamw": True} if alpha_beta_adamw else {}),
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),

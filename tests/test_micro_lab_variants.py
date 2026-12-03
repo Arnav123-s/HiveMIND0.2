@@ -508,3 +508,87 @@ def test_alpha_beta_adamw_run_cell(trainer):
 def test_alpha_beta_adamw_requires_bivote():
     with pytest.raises(ValueError, match="BiVote variant flags"):
         lab.run_cell("add", "ste", 2, alpha_beta_adamw=True)
+
+
+def test_blue_dither_spatial_and_temporal():
+    u = lab._blue_uniform((16, 16), 7, 1, 0, 0)
+    assert torch.all((u >= 0) & (u < 1))
+    assert torch.equal(u[:8, :8], u[8:, 8:])
+    assert sorted((u[:8, :8] * 64).floor().int().flatten().tolist()) == list(range(64))
+    assert (u[:8, :8] < .5).sum() == 32
+    assert torch.equal(u, lab._blue_uniform((16, 16), 7, 1, 0, 0))
+    sequence = torch.stack([lab._blue_uniform((1, 1), 7, step, 0, 0)
+                            for step in range(256)])
+    assert abs(float((sequence < .37).float().mean()) - .37) < .02
+    assert not torch.equal(u, lab._blue_uniform((16, 16), 8, 1, 0, 0))
+
+
+@pytest.mark.parametrize("mode", ["deterministic", "white", "blue"])
+def test_noise_modes_counter_and_optional_draws(mode):
+    torch.manual_seed(1234)
+    model = OneLayer(8, 8)
+    tr = lab.BiVote(model, gamma=1, eta0=.25, eta_min=.25, noise_mode=mode)
+    tr.evid[0].zero_()
+    before = tr.rng.get_state().clone()
+    model.linear.weight.grad = -torch.ones_like(model.linear.weight)
+    tr.finish(model)
+    assert torch.equal(before, tr.rng.get_state()) == (mode != "white")
+    if mode == "deterministic":
+        assert tr.evid[0].sum() == 0
+    elif mode == "blue":
+        assert tr.evid[0].sum() == 16
+    else:
+        expected = torch.rand((8, 8), generator=torch.Generator().manual_seed(8)) < .25
+        assert torch.equal(tr.evid[0], expected.to(torch.int16))
+
+    tr = lab.BiVote(OneLayer(8, 8), noise_mode=mode, lowbit_dw=1, b_filter=.5)
+    states = [g.get_state().clone() for g in (tr.rng, tr._lowbit_rng)]
+    tr.begin()
+    x = torch.arange(64, dtype=torch.float32).reshape(8, 1, 8)
+    tr.model.linear(x).sum().backward()
+    assert tr._lowbit_grads[0].shape == (8, 8)
+    for before, generator in zip(states, (tr.rng, tr._lowbit_rng)):
+        assert torch.equal(before, generator.get_state()) == (mode != "white")
+
+
+def test_matched_noise_runs(monkeypatch):
+    torch.set_num_threads(1)
+    initial, batches, final = [], [], []
+    original_batch = lab.make_batch
+
+    class Capture(lab.BiVote):
+        def __init__(self, model, **kwargs):
+            super().__init__(model, **kwargs)
+            initial.append([p.detach().clone() for p in model.parameters()]
+                           + [e.clone() for e in self.evid])
+
+        def finish(self, model, done=0.):
+            super().finish(model, done)
+            final.append(torch.cat([e.flatten() for e in self.evid]))
+
+    def capture_batch(*args):
+        result = original_batch(*args)
+        batches.append(result)
+        return result
+
+    monkeypatch.setattr(lab, "BiVote", Capture)
+    monkeypatch.setattr(lab, "make_batch", capture_batch)
+    for mode in (None, "white", "deterministic", "blue", "blue"):
+        result = lab.run_cell("add", "bin-muonbivote", 2, bs=8, dim=16,
+                              alpha_beta_adamw=True, seed=0, noise_mode=mode)
+        assert result.get("noise_mode") == mode
+    assert all(torch.equal(x, y) for arm in initial[1:] for x, y in zip(initial[0], arm))
+    assert all(torch.equal(x, y) for i in range(3, len(batches))
+               for x, y in zip(batches[i % 3], batches[i]))
+    assert torch.equal(final[1], final[3])  # omitted mode is legacy white
+    assert not torch.equal(final[3], final[5])
+    assert not torch.equal(final[3], final[7])
+    assert not torch.equal(final[5], final[7])
+    assert torch.equal(final[7], final[9])
+
+
+def test_noise_mode_validation():
+    with pytest.raises(ValueError, match="noise_mode"):
+        lab.run_cell("add", "bin-muonbivote", 2, noise_mode="invalid")
+    with pytest.raises(ValueError, match="bin-muonbivote"):
+        lab.run_cell("add", "ste", 2, noise_mode="blue")
