@@ -112,24 +112,36 @@ def test_bivote_uses_only_current_step_gradient(flags):
 #
 # CORRECTED per-step baseline: reproduce with the identical pytest command
 # on this branch. The battery B flags remain off in all three cases.
-@pytest.mark.parametrize("ortho,pwm,flips,checksum", [
-    (False, False, 1599, "ddf9f972d6043fdb334c71a167bb21bf2ddae1545139720314052fc473264d0a"),
-    (True, False, 1606, "ed43b4e0a93e37dd0cb26f603dd1628a950a39a01bc33aeafd97a71f5e210407"),
-    (True, True, 1621, "a05493e0450845c09c34fb68956bd116cda3b37f8ef41a62e2dd5948f615ee56"),
+@pytest.mark.parametrize("ortho,pwm,flips,checksum,output_checksum", [
+    (False, False, 1599, "ddf9f972d6043fdb334c71a167bb21bf2ddae1545139720314052fc473264d0a",
+     "4d60d183554e9576ba50467bd2d857a5cdee88150b3fbf16dac227d06c4d493a"),
+    (True, False, 1606, "ed43b4e0a93e37dd0cb26f603dd1628a950a39a01bc33aeafd97a71f5e210407",
+     "58d51d0563b06c59612033d2ee175097e8917d492235ad681a06fb08295ddaea"),
+    (True, True, 1621, "a05493e0450845c09c34fb68956bd116cda3b37f8ef41a62e2dd5948f615ee56",
+     "7bf01419cbe258f051bdb137914f3849a969fb5927927e24a25fdf773325feb8"),
 ])
-def test_flags_off_golden_parity(ortho, pwm, flips, checksum):
+def test_flags_off_golden_parity(ortho, pwm, flips, checksum, output_checksum):
     torch.set_num_threads(1)
     torch.manual_seed(1234)
     model = lab.Tiny(d=16, layers=1)
     tr = lab.BiVote(model, tau=8, total_steps=10, ortho=ortho, pwm=pwm,
-                    stagger=False, servo=False, kawasaki=False)
+                    stagger=False, servo=False, kawasaki=False,
+                    lowbit_dw=0, row_gate=False, counter_bits=8)
     rng = random.Random(555)
+    # Recorded from corrected baseline commit 667713a before the simulation
+    # changes: every step's logits and post-update model parameters.
+    outputs = hashlib.sha256()
     for step in range(1, 11):
         x, y = lab.make_batch("add", rng, 8)
         tr.begin()
+        logits = model(x)
+        outputs.update(logits.detach().numpy().astype("<f4").tobytes())
         torch.nn.functional.cross_entropy(
-            model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+            logits.reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
         tr.finish(model, done=step/10)
+        for p in model.parameters():
+            outputs.update(p.detach().numpy().astype("<f4").tobytes())
+    assert outputs.hexdigest() == output_checksum
     digest = hashlib.sha256()
     for bit, counter in zip(tr.state, tr.evid):
         digest.update(bit.to(torch.uint8).numpy().tobytes())
@@ -173,3 +185,121 @@ def test_servo_epsilon_schedule_and_bounds():
     tr.flip_ema[0][:, 0] = torch.tensor([0., 1.])
     tr._servo_update(0, torch.tensor([[0.], [1.]]))
     torch.testing.assert_close(t[:, 0], torch.tensor([8., 127.]))
+
+
+@pytest.mark.parametrize("bits", [1, 2])
+def test_lowbit_factors_and_counter_votes(bits):
+    x = torch.tensor([[1., 0., -2., 4.], [3., 0., 1., -2.],
+                      [-2., 0., 3., 1.], [4., 0., -4., 3.]])
+    dy = torch.tensor([[1., -2.], [4., 1.], [-2., -4.], [3., 3.]])
+    exact = dy.T @ x
+    rng = torch.Generator().manual_seed(9)
+    qx = lab._lowbit_factor(x, bits, rng)
+    qdy = lab._lowbit_factor(dy, bits, rng)
+    for factor, q in [(x, qx), (dy, qdy)]:
+        vmax = factor.abs().amax(dim=0)
+        unit = torch.where(vmax > 0, vmax / ((1 << bits) - 1), 1.)
+        codes = q.abs() / unit
+        torch.testing.assert_close(codes, codes.round())
+        assert codes.max() <= (1 << bits) - 1
+        assert torch.all(q * factor >= 0)
+        assert torch.all(q[factor == 0] == 0)
+    expected = qdy.T @ qx
+    assert not torch.equal(expected, exact)
+
+    trainers = []
+    for b in (0, bits):
+        torch.manual_seed(1234)
+        model = OneLayer(4, 2)
+        tr = lab.BiVote(model, lowbit_dw=b, gamma=1, eta0=8, eta_min=8)
+        tr.evid[0].zero_()
+        tr.begin()
+        (model.linear(x) * dy).sum().backward()
+        assert torch.equal(model.linear.weight.grad, exact)
+        if b:
+            assert torch.equal(tr._lowbit_grads[0], expected)
+        tr.finish(model)
+        trainers.append(tr)
+    assert not torch.equal(trainers[0].evid[0], trainers[1].evid[0])
+    torch.testing.assert_close(trainers[0].log_a[0], trainers[1].log_a[0], rtol=0, atol=0)
+    torch.testing.assert_close(trainers[0].beta[0], trainers[1].beta[0], rtol=0, atol=0)
+    if bits:
+        trainers[1].begin()
+        assert not trainers[1]._lowbit_grads
+
+
+@pytest.mark.parametrize("bits", [1, 2])
+def test_lowbit_stochastic_mean(bits):
+    v = torch.tensor([1., -0.25, 0.4, 0.]).repeat(4096, 1).reshape(-1, 1)
+    q = lab._lowbit_factor(v, bits, torch.Generator().manual_seed(9)).reshape(-1, 4)
+    torch.testing.assert_close(q.mean(0), v[:4, 0], rtol=0, atol=0.025)
+
+
+def test_row_gate_keeps_skipped_counters_and_rotates():
+    g = torch.ones(64, 4)
+    g[:16] *= 10
+    trainers = []
+    for gate in (False, True):
+        model = OneLayer(4, 64)
+        tr = lab.BiVote(model, row_gate=gate, gamma=1, eta0=1, eta_min=1)
+        tr.evid[0].zero_()
+        model.linear.weight.grad = g.clone()
+        tr.finish(model)
+        trainers.append(tr)
+    plain, gated = trainers
+    assert torch.all(plain.evid[0] == -1)
+    assert torch.all(gated.evid[0][:19] == -1)  # top 16 + 3 of 48
+    assert torch.all(gated.evid[0][19:] == 0)
+    for _ in range(15):
+        before = gated.evid[0].clone()
+        active, _ = lab._active_rows(g, gated._row_cursors[0])
+        gated.model.linear.weight.grad = g.clone()
+        gated.finish(gated.model)
+        assert torch.equal(gated.evid[0][~active[:, 0]], before[~active[:, 0]])
+    assert torch.all(gated.evid[0][16:] == -1)
+    assert torch.all(gated.evid[0][:16] == -16)
+
+
+def test_narrow_counter_rails():
+    model = OneLayer(4, 2)
+    tr = lab.BiVote(model, counter_bits=4, tau=64, gamma=1, eta0=32, eta_min=32)
+    assert tr.effective_tau == 4 and tr.tau_scale == 1/16
+    tr.evid[0].zero_()
+    tr.state[0][0].fill_(1)
+    tr.state[0][1].zero_()
+    for _ in range(12):
+        model.linear.weight.grad = torch.tensor([[-1.] * 4, [1.] * 4])
+        tr.finish(model)
+        assert tr.evid[0].min() >= -8 and tr.evid[0].max() <= 7
+    assert tr.evid[0].tolist() == [[7]*4, [-8]*4]
+
+
+def test_narrow_prescaler_expected_first_flip_time():
+    # Constant opposing votes, no leak/governor: baseline reaches 64 in
+    # eight steps of +8. Narrow reaches 4 in four Bernoulli(1/2)
+    # successes, so expected first-passage time is likewise eight steps.
+    for bits in (8, 4):
+        model = OneLayer(8192, 1)
+        tr = lab.BiVote(model, counter_bits=bits, tau=64, gamma=1,
+                        eta0=8, eta_min=8)
+        tr.evid[0].zero_()
+        tr.state[0].zero_()
+        times = torch.zeros_like(tr.state[0])
+        for step in range(1, 41):
+            tr.eta_mult[0] = 1.0  # isolate counter dynamics from governor
+            model.linear.weight.grad = -torch.ones_like(model.linear.weight)
+            tr.finish(model)
+            times[(tr.state[0] == 1) & (times == 0)] = step
+            if step == 1:
+                expected = 8 if bits == 8 else 0.5
+                assert abs(float(tr.evid[0].float().mean()) - expected) < 0.025
+        assert torch.all(times > 0)
+        assert abs(float(times.mean()) - 8) < 0.12
+
+
+@pytest.mark.parametrize("flags", [{"lowbit_dw": 1}, {"lowbit_dw": 2},
+                                   {"row_gate": True, "counter_bits": 4}])
+def test_simulation_cell_smoke(flags):
+    result = lab.run_cell("logic", "bin-bivote", 2, bs=8, dim=16, **flags)
+    for key, value in flags.items():
+        assert result[key] == value

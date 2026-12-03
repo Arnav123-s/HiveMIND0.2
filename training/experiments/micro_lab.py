@@ -285,6 +285,44 @@ def ns3(g, steps=3):
         x = a * x + B @ x
     return x.T if transposed else x
 
+def _lowbit_factor(v, bits, rng):
+    """Signed magnitude stochastic quantization along the reduction axis.
+
+    Each column is one input/output feature; rows are example-token pairs.
+    v_max is max(abs(v)) over *all* those pairs, independently per feature.
+    1-bit magnitude levels: 0, v_max; 2-bit: 0, v_max/3, 2*v_max/3, v_max.
+    Sign is retained separately; these are magnitude bits, not total bits.
+    """
+    vmax = v.abs().amax(dim=0, keepdim=True)
+    levels = (1 << bits) - 1
+    unit = torch.where(vmax > 0, vmax / levels, 1.0)
+    scaled = (v.abs() / unit).clamp(0, levels)
+    lo = scaled.floor()
+    q = lo + (torch.rand(v.shape, generator=rng) < scaled - lo)
+    return v.sign() * q * unit
+
+
+def _active_rows(g, cursor):
+    """Top ceil(rows/4) by L1 energy, ties in row-index order.
+
+    Visit ceil(remaining/16) additional rows in cyclic row-index order,
+    skipping top rows, starting at the per-layer cursor. Advance the cursor
+    past the last additional row (wrapping); top rows are already served,
+    so no row can starve even when the energy ordering changes.
+    """
+    rows = g.shape[0]
+    top = g.abs().sum(dim=1).argsort(descending=True, stable=True)[:(rows + 3)//4]
+    active = torch.zeros(rows, dtype=torch.bool)
+    active[top] = True
+    order = (torch.arange(rows) + cursor) % rows
+    remaining = order[~active[order]]
+    extra = remaining[:(remaining.numel() + 15)//16]
+    active[extra] = True
+    if extra.numel():
+        cursor = (int(extra[-1]) + 1) % rows
+    return active[:, None], cursor
+
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -305,7 +343,23 @@ class BiVote:
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
-                 stagger=False, servo=False, kawasaki=False):
+                 stagger=False, servo=False, kawasaki=False,
+                 lowbit_dw=0, row_gate=False, counter_bits=8):
+        if lowbit_dw not in (0, 1, 2) or counter_bits not in (4, 8):
+            raise ValueError("lowbit_dw must be 0, 1 or 2; counter_bits must be 4 or 8")
+        if counter_bits == 4 and (stagger or servo or kawasaki):
+            raise ValueError("4-bit counters require fixed thresholds and ordinary resets")
+        if counter_bits == 4 and tau <= 0:
+            raise ValueError("4-bit counters require positive tau")
+        self.lowbit_dw, self.row_gate, self.counter_bits = lowbit_dw, row_gate, counter_bits
+        # Scale both incoming evidence and threshold by the same ratio,
+        # preserving expected normalized drift (not the exact first-passage
+        # distribution). At tau=64: prescaler 1/16, effective tau=4.
+        # Round effective tau to a reachable positive integer for other taus.
+        self.effective_tau = max(1, min(7, round(tau / 16))) if counter_bits == 4 else tau
+        self.tau_scale = self.effective_tau / tau if counter_bits == 4 else 1.0
+        self._lowbit_grads = {}
+        self._lowbit_rng = torch.Generator().manual_seed(seed + 2) if lowbit_dw else None
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
         self.thresholds = []  # one FP32 value per row, only with servo
         self.flip_ema = []    # another FP32 value per row (8 bytes/row total)
@@ -318,6 +372,7 @@ class BiVote:
         self.t = 0  # PWM comparator step index
         self.model = model
         self.layers = model.qlinears()
+        self._row_cursors = [0] * len(self.layers)
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
         self.eta_mult = []
@@ -339,6 +394,8 @@ class BiVote:
                 self.state.append((w0 > 0).float())
                 self.evid.append(torch.randint(
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
+                if counter_bits == 4:
+                    self.evid[-1] = (self.evid[-1].float() * self.tau_scale).round().clamp(-8, 7).to(torch.int16)
                 if servo:
                     self.thresholds.append(torch.full((w0.shape[0], 1),
                                                       float(tau), dtype=torch.float32).clamp_(8.0, 127.0))
@@ -355,6 +412,33 @@ class BiVote:
              {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
+        if lowbit_dw:
+            for i, m in enumerate(self.layers):
+                m.register_forward_hook(self._capture_factors(i))
+
+    def _capture_factors(self, i):
+        def capture(module, inputs, output):
+            if not output.requires_grad:
+                return
+            x = inputs[0].detach().reshape(-1, module.weight.shape[1])
+
+            def capture_grad(dy):
+                # Linear dW = dY.T @ X, reducing over examples AND token
+                # positions. Quantize both factors before that reduction.
+                # Only the counter vote sees this estimate: exact autograd
+                # gradients still train shared parameters and alpha/beta.
+                with torch.no_grad():
+                    dy = dy.reshape(-1, module.weight.shape[0])
+                    qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng)
+                    qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng)
+                    g = qdy.T @ qx
+                    if i in self._lowbit_grads:
+                        self._lowbit_grads[i].add_(g)
+                    else:
+                        self._lowbit_grads[i] = g
+            output.register_hook(capture_grad)
+        return capture
+
     def _kappa(self, t):
         if t < 0.75 * self.total: return 0.5
         return 0.5 * max(0.0, 1.0 - (t - 0.75 * self.total) / (0.25 * self.total))
@@ -368,7 +452,7 @@ class BiVote:
         h = h ^ (h >> 16)
         return (h & 0xFFFFFF).float() / float(0x1000000)
     def _threshold(self, i):
-        return self.thresholds[i] if self.servo else self.tau
+        return self.thresholds[i] if self.servo else self.effective_tau
 
     def _phase_coords(self, i, shape, threshold):
         # Uniform over integer coordinates in [-T/2, T); h = 1/2.
@@ -396,8 +480,9 @@ class BiVote:
         if self.servo:
             half = (threshold * 0.5).round().to(e.dtype)
             return torch.where(up, half, torch.where(dn, -half, e))
-        e = torch.where(up, torch.full_like(e, 32), e)
-        return torch.where(dn, torch.full_like(e, -32), e)
+        reset = round(32 * self.tau_scale)
+        e = torch.where(up, torch.full_like(e, reset), e)
+        return torch.where(dn, torch.full_like(e, -reset), e)
 
     def _kawasaki_masks(self, st, e, threshold):
         # Bounded integer evidence allows a counting/bucket scan in O(D+255)
@@ -441,6 +526,7 @@ class BiVote:
         self.opt.zero_grad(set_to_none=True)
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
+        self._lowbit_grads.clear()
     def finish(self, model, done=0.0):
         self.step_n += 1
         self.t = self.step_n  # next forward uses comparator index = step_n
@@ -454,19 +540,32 @@ class BiVote:
                 inst = self._inst_bits[i]  # bits actually used this step
                 self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = ns3(g) if self.ortho else g
+                raw_vote = self._lowbit_grads[i] if self.lowbit_dw else g
+                gv = ns3(raw_vote) if self.ortho else raw_vote
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 val = self.gamma * self.evid[i].float() \
                     + eta * self.eta_mult[i] * gt
+                if self.counter_bits == 4:
+                    # Stochastic prescaling: round the scaled incoming vote
+                    # jointly with leaky evidence, unbiased before saturation.
+                    val = self.gamma * self.evid[i].float() \
+                        + eta * self.eta_mult[i] * gt * self.tau_scale
                 fl = torch.floor(val)
                 frac = val - fl
                 sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
-                e = sr.clamp(-127, 127).to(torch.int16)
+                e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
+                active = None
+                if self.row_gate:
+                    active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
+                if active is not None:
+                    e = torch.where(active, e, self.evid[i])
                 st = self.state[i]
                 threshold = self._threshold(i)
                 up = (st == 0) & (e >= threshold)
                 dn = (st == 1) & (e <= -threshold)
+                if active is not None:
+                    up, dn = up & active, dn & active
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
                 flip = up | dn
@@ -479,6 +578,8 @@ class BiVote:
                 pairs = 0
                 if self.kawasaki and not frozen:
                     su, sd = self._kawasaki_masks(self.state[i], e, threshold)
+                    if active is not None:
+                        su, sd = su & active, sd & active
                     self.state[i] = torch.where(su, torch.ones_like(st), self.state[i])
                     self.state[i] = torch.where(sd, torch.zeros_like(st), self.state[i])
                     # Read Kawasaki "partial reset" as the standard signed +/-32
@@ -501,7 +602,7 @@ class BiVote:
                 rho = nf / st.numel()
                 if rho > 0.015: self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
-                self.evid[i] = e
+                self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
             if self.trace and self.step_n % 50 == 0:
                 tot = sum(s.numel() for s in self.state)
                 bu = int(sum(int(x.sum()) for x in self._bseen))
@@ -518,10 +619,11 @@ class BiVote:
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
-             stagger=False, servo=False, kawasaki=False):
+             stagger=False, servo=False, kawasaki=False,
+             lowbit_dw=0, row_gate=False, counter_bits=8):
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki) and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -533,14 +635,17 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
-                    servo=servo, kawasaki=kawasaki)
+                    servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
+                    row_gate=row_gate, counter_bits=counter_bits)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
-                    stagger=stagger, servo=servo, kawasaki=kawasaki)
+                    stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
+                    row_gate=row_gate, counter_bits=counter_bits)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
-                    kawasaki=kawasaki)
+                    kawasaki=kawasaki, lowbit_dw=lowbit_dw,
+                    row_gate=row_gate, counter_bits=counter_bits)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -588,6 +693,10 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
             "swap_flips": getattr(tr, "swap_flips", 0),
             **({"threshold_snapshots": threshold_snapshots,
                 "eta_mult_history": eta_mult_history} if servo else {}),
+            **({"lowbit_dw": lowbit_dw, "row_gate": row_gate,
+                "counter_bits": counter_bits, "tau_scale": tr.tau_scale,
+                "effective_tau": tr.effective_tau}
+               if lowbit_dw or row_gate or counter_bits != 8 else {}),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
@@ -601,6 +710,9 @@ def main():
     ap.add_argument("--best", default="bin-routeA")
     for flag in ("stagger", "servo", "kawasaki"):
         ap.add_argument("--" + flag, action="store_true")
+    ap.add_argument("--lowbit-dw", type=int, choices=(0, 1, 2), default=0)
+    ap.add_argument("--row-gate", action="store_true")
+    ap.add_argument("--counter-bits", type=int, choices=(4, 8), default=8)
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -627,10 +739,13 @@ def main():
     for task, tn, kw in cells:
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
-        if any((args.stagger, args.servo, args.kawasaki)):
+        if any((args.stagger, args.servo, args.kawasaki,
+                args.lowbit_dw, args.row_gate, args.counter_bits != 8)):
             if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
                 continue
-            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki)
+            kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
+                      lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
+                      counter_bits=args.counter_bits)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
