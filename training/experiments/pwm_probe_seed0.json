@@ -1,0 +1,915 @@
+{
+  "task": "add",
+  "trainer": "bin-pwm",
+  "dim": 64,
+  "votes": 16,
+  "gate": true,
+  "gamma": 0.98,
+  "tau": 64,
+  "steps": 600,
+  "exact_match": 0.6172,
+  "steps_to_90": null,
+  "final_train_loss": 0.35,
+  "curve": [
+    [
+      100,
+      0.0508
+    ],
+    [
+      200,
+      0.0977
+    ],
+    [
+      300,
+      0.1484
+    ],
+    [
+      400,
+      0.3555
+    ],
+    [
+      500,
+      0.3672
+    ],
+    [
+      600,
+      0.6172
+    ]
+  ],
+  "loss150": 1.1833,
+  "probe100": 1.3209,
+  "probe450": 0.7675,
+  "stagger": false,
+  "servo": false,
+  "kawasaki": false,
+  "alpha_beta_adamw": true,
+  "swaps": 0,
+  "swap_flips": 0,
+  "buckets": [],
+  "flip_schedule": "sync",
+  "total_flip_count": 120357,
+  "flip_reversal_rate_4step": 4.985169121862459e-05,
+  "flips": 120357,
+  "bit_balance": 0.4995,
+  "pwm_probe": [
+    {
+      "step": 100,
+      "pwm_clock": 99,
+      "preview_flips": 6184,
+      "random_flips": 6184,
+      "preview_flips_by_layer": [
+        519,
+        174,
+        651,
+        682,
+        478,
+        158,
+        646,
+        685,
+        568,
+        204,
+        741,
+        678
+      ],
+      "untouched_rows": 121,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.5417236230706544,
+          "after_ns3": 11.685448671887608
+        },
+        "committed": {
+          "before_ns3": 0.8468780946843633,
+          "after_ns3": 11.918860531542988
+        },
+        "random": {
+          "before_ns3": 1.1125110433946783,
+          "after_ns3": 12.152146224013505
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.28555912730746,
+          "after_norm": 12.610541103625946,
+          "amplification": 9.809382420268838,
+          "untouched_before_norm": 0.21100904803073045,
+          "untouched_after_norm": 3.111644680697115,
+          "untouched_after_fraction": 0.24674949751382316
+        },
+        "random": {
+          "before_norm": 0.8744556900589316,
+          "after_norm": 11.496042668565416,
+          "amplification": 13.146512509731247,
+          "untouched_before_norm": 0.159067886305305,
+          "untouched_after_norm": 2.9587952347784046,
+          "untouched_after_fraction": 0.257375108990234
+        }
+      },
+      "A_NS3": 0.746158527823085,
+      "R_struct": 1.0969462681369473,
+      "spillover_ratio": 1.051659352469573
+    },
+    {
+      "step": 130,
+      "pwm_clock": 129,
+      "preview_flips": 6284,
+      "random_flips": 6284,
+      "preview_flips_by_layer": [
+        573,
+        192,
+        701,
+        651,
+        470,
+        147,
+        691,
+        704,
+        578,
+        196,
+        734,
+        647
+      ],
+      "untouched_rows": 105,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.741040271783988,
+          "after_ns3": 12.433729355896412
+        },
+        "committed": {
+          "before_ns3": 0.5932215384844532,
+          "after_ns3": 13.09088809651485
+        },
+        "random": {
+          "before_ns3": 1.9364676596896258,
+          "after_ns3": 11.819977189183156
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.3783004417145095,
+          "after_norm": 13.994819809268046,
+          "amplification": 10.1536786797075,
+          "untouched_before_norm": 0.20844891502047475,
+          "untouched_after_norm": 2.958921752554534,
+          "untouched_after_fraction": 0.21142978565504594
+        },
+        "random": {
+          "before_norm": 1.6120472184284869,
+          "after_norm": 13.442781060522181,
+          "amplification": 8.338949943182776,
+          "untouched_before_norm": 0.2815989367281326,
+          "untouched_after_norm": 2.9377479413304606,
+          "untouched_after_fraction": 0.21853721548421504
+        }
+      },
+      "A_NS3": 1.2176207734654043,
+      "R_struct": 1.0410658141541154,
+      "spillover_ratio": 1.007207497595755
+    },
+    {
+      "step": 160,
+      "pwm_clock": 159,
+      "preview_flips": 6353,
+      "random_flips": 6353,
+      "preview_flips_by_layer": [
+        559,
+        177,
+        750,
+        654,
+        495,
+        139,
+        663,
+        768,
+        533,
+        196,
+        757,
+        662
+      ],
+      "untouched_rows": 94,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.6291945836601638,
+          "after_ns3": 12.824097604693486
+        },
+        "committed": {
+          "before_ns3": 0.434438278063367,
+          "after_ns3": 14.064547601372682
+        },
+        "random": {
+          "before_ns3": 0.7427154493703676,
+          "after_ns3": 13.572376764761838
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.4374206605075888,
+          "after_norm": 15.29656486222794,
+          "amplification": 10.641675942536088,
+          "untouched_before_norm": 0.23614104616535242,
+          "untouched_after_norm": 3.365970684522134,
+          "untouched_after_fraction": 0.22004748875571278
+        },
+        "random": {
+          "before_norm": 0.602089352021821,
+          "after_norm": 14.294303859253757,
+          "amplification": 23.741167006613498,
+          "untouched_before_norm": 0.12526876261688485,
+          "untouched_after_norm": 2.9277635707505243,
+          "untouched_after_fraction": 0.2048202976219207
+        }
+      },
+      "A_NS3": 0.4482372723957365,
+      "R_struct": 1.0701161114834805,
+      "spillover_ratio": 1.1496729852606495
+    },
+    {
+      "step": 190,
+      "pwm_clock": 189,
+      "preview_flips": 6124,
+      "random_flips": 6124,
+      "preview_flips_by_layer": [
+        578,
+        165,
+        778,
+        658,
+        478,
+        146,
+        625,
+        660,
+        570,
+        165,
+        717,
+        584
+      ],
+      "untouched_rows": 102,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.4434967315030898,
+          "after_ns3": 13.310854636212008
+        },
+        "committed": {
+          "before_ns3": 0.5523617557876411,
+          "after_ns3": 14.205890449792323
+        },
+        "random": {
+          "before_ns3": 0.7343696260599762,
+          "after_ns3": 14.006969908510767
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.354679338592141,
+          "after_norm": 17.19535223844448,
+          "amplification": 12.69330073072116,
+          "untouched_before_norm": 0.2896959110102939,
+          "untouched_after_norm": 4.018342036024428,
+          "untouched_after_fraction": 0.23368768375912805
+        },
+        "random": {
+          "before_norm": 0.7136621199577343,
+          "after_norm": 14.996962921714825,
+          "amplification": 21.014094068216764,
+          "untouched_before_norm": 0.14766573564107432,
+          "untouched_after_norm": 3.52697517973532,
+          "untouched_after_fraction": 0.2351792958445235
+        }
+      },
+      "A_NS3": 0.6040374945270387,
+      "R_struct": 1.146588967926733,
+      "spillover_ratio": 1.1393167888201534
+    },
+    {
+      "step": 220,
+      "pwm_clock": 219,
+      "preview_flips": 6111,
+      "random_flips": 6111,
+      "preview_flips_by_layer": [
+        541,
+        209,
+        788,
+        744,
+        504,
+        142,
+        613,
+        663,
+        505,
+        191,
+        675,
+        536
+      ],
+      "untouched_rows": 120,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 0.9820779339337291,
+          "after_ns3": 14.143588869649768
+        },
+        "committed": {
+          "before_ns3": 0.961583930195007,
+          "after_ns3": 13.206975004563423
+        },
+        "random": {
+          "before_ns3": 1.1663714496803277,
+          "after_ns3": 13.337776722208012
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.7077156014857304,
+          "after_norm": 18.51585231588965,
+          "amplification": 10.842468324222525,
+          "untouched_before_norm": 0.30553140207677404,
+          "untouched_after_norm": 4.449188098929153,
+          "untouched_after_fraction": 0.24029075318941798
+        },
+        "random": {
+          "before_norm": 0.8522322136031889,
+          "after_norm": 14.121130956046018,
+          "amplification": 16.569581307355993,
+          "untouched_before_norm": 0.1709259618681124,
+          "untouched_after_norm": 3.525697175717718,
+          "untouched_after_fraction": 0.24967526940242535
+        }
+      },
+      "A_NS3": 0.6543598249769328,
+      "R_struct": 1.3112159623420256,
+      "spillover_ratio": 1.2619314357375127
+    },
+    {
+      "step": 250,
+      "pwm_clock": 249,
+      "preview_flips": 6117,
+      "random_flips": 6117,
+      "preview_flips_by_layer": [
+        584,
+        194,
+        752,
+        676,
+        515,
+        168,
+        661,
+        606,
+        529,
+        167,
+        679,
+        586
+      ],
+      "untouched_rows": 93,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.1685956604140602,
+          "after_ns3": 14.404464070263554
+        },
+        "committed": {
+          "before_ns3": 0.594341925307144,
+          "after_ns3": 14.303132513847753
+        },
+        "random": {
+          "before_ns3": 1.2447015020544547,
+          "after_ns3": 13.841943133937427
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.0861292386157164,
+          "after_norm": 16.56250106977707,
+          "amplification": 15.249107086819759,
+          "untouched_before_norm": 0.22276708006628873,
+          "untouched_after_norm": 3.3060576438638547,
+          "untouched_after_fraction": 0.199611014661106
+        },
+        "random": {
+          "before_norm": 0.9907407105671616,
+          "after_norm": 14.941819670227222,
+          "amplification": 15.081463304029967,
+          "untouched_before_norm": 0.1877601109112579,
+          "untouched_after_norm": 3.021402071857807,
+          "untouched_after_fraction": 0.2022111187620738
+        }
+      },
+      "A_NS3": 1.0111158830817826,
+      "R_struct": 1.1084661329957815,
+      "spillover_ratio": 1.094213072353862
+    },
+    {
+      "step": 280,
+      "pwm_clock": 279,
+      "preview_flips": 6340,
+      "random_flips": 6340,
+      "preview_flips_by_layer": [
+        603,
+        211,
+        864,
+        725,
+        515,
+        148,
+        674,
+        648,
+        529,
+        203,
+        666,
+        554
+      ],
+      "untouched_rows": 103,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.1017130085021918,
+          "after_ns3": 15.541665786784575
+        },
+        "committed": {
+          "before_ns3": 0.550289852537699,
+          "after_ns3": 15.049371397232811
+        },
+        "random": {
+          "before_ns3": 0.7774900523162591,
+          "after_ns3": 15.051682170619207
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.254431217527497,
+          "after_norm": 19.65988611272747,
+          "amplification": 15.672350813683835,
+          "untouched_before_norm": 0.2487608812831339,
+          "untouched_after_norm": 4.470902846025405,
+          "untouched_after_fraction": 0.2274124489017777
+        },
+        "random": {
+          "before_norm": 0.7340362917180663,
+          "after_norm": 17.01625405814347,
+          "amplification": 23.18176124277952,
+          "untouched_before_norm": 0.17068299263611908,
+          "untouched_after_norm": 3.866067790830916,
+          "untouched_after_fraction": 0.22719852310742455
+        }
+      },
+      "A_NS3": 0.6760638525066917,
+      "R_struct": 1.1553592256880318,
+      "spillover_ratio": 1.156447089890396
+    },
+    {
+      "step": 310,
+      "pwm_clock": 309,
+      "preview_flips": 6293,
+      "random_flips": 6293,
+      "preview_flips_by_layer": [
+        586,
+        197,
+        795,
+        663,
+        567,
+        153,
+        710,
+        591,
+        567,
+        152,
+        739,
+        573
+      ],
+      "untouched_rows": 81,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.3912519119542215,
+          "after_ns3": 14.829767663085054
+        },
+        "committed": {
+          "before_ns3": 0.7932081829481807,
+          "after_ns3": 14.827315471421056
+        },
+        "random": {
+          "before_ns3": 0.8664145003130149,
+          "after_ns3": 14.915425439198465
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.3956434524724108,
+          "after_norm": 18.311214198232708,
+          "amplification": 13.12026661665916,
+          "untouched_before_norm": 0.22570917311865477,
+          "untouched_after_norm": 3.348765019638547,
+          "untouched_after_fraction": 0.18288055523711533
+        },
+        "random": {
+          "before_norm": 0.7097540045392084,
+          "after_norm": 16.64964295548569,
+          "amplification": 23.458329011183373,
+          "untouched_before_norm": 0.12812894615107373,
+          "untouched_after_norm": 3.059332637066391,
+          "untouched_after_fraction": 0.18374764223147552
+        }
+      },
+      "A_NS3": 0.5593009890177723,
+      "R_struct": 1.0997962086748274,
+      "spillover_ratio": 1.0946063788766998
+    },
+    {
+      "step": 340,
+      "pwm_clock": 339,
+      "preview_flips": 6401,
+      "random_flips": 6401,
+      "preview_flips_by_layer": [
+        585,
+        193,
+        820,
+        718,
+        548,
+        166,
+        720,
+        596,
+        547,
+        204,
+        684,
+        620
+      ],
+      "untouched_rows": 87,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.3382425217503762,
+          "after_ns3": 14.654244398487483
+        },
+        "committed": {
+          "before_ns3": 0.9842537744453914,
+          "after_ns3": 14.627386638246081
+        },
+        "random": {
+          "before_ns3": 1.441994649243662,
+          "after_ns3": 14.681853007661525
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.5054455237379973,
+          "after_norm": 18.45763668968593,
+          "amplification": 12.260580936768745,
+          "untouched_before_norm": 0.32714425768520883,
+          "untouched_after_norm": 3.8665388929838813,
+          "untouched_after_fraction": 0.20948179650455961
+        },
+        "random": {
+          "before_norm": 0.864772305235209,
+          "after_norm": 15.508597975965058,
+          "amplification": 17.933735715260774,
+          "untouched_before_norm": 0.18588843622285567,
+          "untouched_after_norm": 3.3110021534038583,
+          "untouched_after_fraction": 0.21349461495714758
+        }
+      },
+      "A_NS3": 0.6836601771897175,
+      "R_struct": 1.190155081606425,
+      "spillover_ratio": 1.1677850734735724
+    },
+    {
+      "step": 370,
+      "pwm_clock": 369,
+      "preview_flips": 6487,
+      "random_flips": 6487,
+      "preview_flips_by_layer": [
+        587,
+        195,
+        846,
+        698,
+        567,
+        166,
+        743,
+        559,
+        595,
+        200,
+        714,
+        617
+      ],
+      "untouched_rows": 80,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.6310307514439788,
+          "after_ns3": 15.741770768450492
+        },
+        "committed": {
+          "before_ns3": 0.4355828185247741,
+          "after_ns3": 15.909615662606656
+        },
+        "random": {
+          "before_ns3": 1.1759058684694554,
+          "after_ns3": 15.672700118113868
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.744074438245661,
+          "after_norm": 21.06257751922092,
+          "amplification": 12.076650547328391,
+          "untouched_before_norm": 0.32730701820588354,
+          "untouched_after_norm": 4.1975575246134555,
+          "untouched_after_fraction": 0.19928983149298427
+        },
+        "random": {
+          "before_norm": 1.2106654767850467,
+          "after_norm": 20.20918369265641,
+          "amplification": 16.692624081693,
+          "untouched_before_norm": 0.2508289918989625,
+          "untouched_after_norm": 4.130287276415201,
+          "untouched_after_fraction": 0.20437674966139577
+        }
+      },
+      "A_NS3": 0.7234722646496903,
+      "R_struct": 1.0422280206634282,
+      "spillover_ratio": 1.0162870627867417
+    },
+    {
+      "step": 400,
+      "pwm_clock": 399,
+      "preview_flips": 6497,
+      "random_flips": 6497,
+      "preview_flips_by_layer": [
+        561,
+        206,
+        849,
+        734,
+        588,
+        162,
+        734,
+        611,
+        547,
+        190,
+        652,
+        663
+      ],
+      "untouched_rows": 91,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.26805337648903,
+          "after_ns3": 15.530923936985603
+        },
+        "committed": {
+          "before_ns3": 0.787179126901268,
+          "after_ns3": 15.318477268708484
+        },
+        "random": {
+          "before_ns3": 1.220657971576582,
+          "after_ns3": 15.516204922027194
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.13403768663047,
+          "after_norm": 18.581915119324933,
+          "amplification": 16.385623986215823,
+          "untouched_before_norm": 0.18792098415182149,
+          "untouched_after_norm": 3.905625665001003,
+          "untouched_after_fraction": 0.21018423773441988
+        },
+        "random": {
+          "before_norm": 1.0633276976159776,
+          "after_norm": 17.629415605986228,
+          "amplification": 16.579475589239394,
+          "untouched_before_norm": 0.21214104569507844,
+          "untouched_after_norm": 3.732226230559083,
+          "untouched_after_fraction": 0.21170447812755472
+        }
+      },
+      "A_NS3": 0.9883077361536461,
+      "R_struct": 1.05402898965155,
+      "spillover_ratio": 1.0464600545974794
+    },
+    {
+      "step": 430,
+      "pwm_clock": 429,
+      "preview_flips": 6455,
+      "random_flips": 6455,
+      "preview_flips_by_layer": [
+        543,
+        195,
+        800,
+        711,
+        547,
+        189,
+        840,
+        646,
+        530,
+        152,
+        684,
+        618
+      ],
+      "untouched_rows": 80,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.07916127903054,
+          "after_ns3": 16.108077491975415
+        },
+        "committed": {
+          "before_ns3": 0.6001470477135482,
+          "after_ns3": 15.659151618926575
+        },
+        "random": {
+          "before_ns3": 1.6919637218316133,
+          "after_ns3": 14.793612924348777
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.0207903261443791,
+          "after_norm": 18.865857499997496,
+          "amplification": 18.48161862118699,
+          "untouched_before_norm": 0.19494175305739997,
+          "untouched_after_norm": 3.455384989945535,
+          "untouched_after_fraction": 0.18315546960672174
+        },
+        "random": {
+          "before_norm": 1.5329582526039536,
+          "after_norm": 18.860149057063182,
+          "amplification": 12.303106770863762,
+          "untouched_before_norm": 0.34338979251546387,
+          "untouched_after_norm": 3.66976895821335,
+          "untouched_after_fraction": 0.19457794034978798
+        }
+      },
+      "A_NS3": 1.502191191655362,
+      "R_struct": 1.0003026722067276,
+      "spillover_ratio": 0.9415810720759409
+    },
+    {
+      "step": 460,
+      "pwm_clock": 459,
+      "preview_flips": 6106,
+      "random_flips": 6106,
+      "preview_flips_by_layer": [
+        573,
+        188,
+        791,
+        702,
+        510,
+        175,
+        753,
+        604,
+        495,
+        163,
+        620,
+        532
+      ],
+      "untouched_rows": 94,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.177126779620479,
+          "after_ns3": 16.339697378193854
+        },
+        "committed": {
+          "before_ns3": 0.6435180457142388,
+          "after_ns3": 15.95221294084059
+        },
+        "random": {
+          "before_ns3": 1.933304571725276,
+          "after_ns3": 14.765244478082185
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.1511335257325832,
+          "after_norm": 19.8839703801767,
+          "amplification": 17.27338309213304,
+          "untouched_before_norm": 0.22151960431665457,
+          "untouched_after_norm": 4.460061644957945,
+          "untouched_after_fraction": 0.22430437984379611
+        },
+        "random": {
+          "before_norm": 1.765851136912773,
+          "after_norm": 17.9252001875024,
+          "amplification": 10.15102565148324,
+          "untouched_before_norm": 0.41018229339112877,
+          "untouched_after_norm": 4.08012076624383,
+          "untouched_after_fraction": 0.22761925800351865
+        }
+      },
+      "A_NS3": 1.7016391924503809,
+      "R_struct": 1.1092746620503557,
+      "spillover_ratio": 1.0931200080785575
+    },
+    {
+      "step": 490,
+      "pwm_clock": 489,
+      "preview_flips": 4956,
+      "random_flips": 4956,
+      "preview_flips_by_layer": [
+        456,
+        155,
+        616,
+        558,
+        443,
+        131,
+        627,
+        478,
+        405,
+        115,
+        536,
+        436
+      ],
+      "untouched_rows": 161,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 1.3808319687814095,
+          "after_ns3": 15.854772624771387
+        },
+        "committed": {
+          "before_ns3": 0.44536537737118653,
+          "after_ns3": 17.10533511058848
+        },
+        "random": {
+          "before_ns3": 1.546836859627456,
+          "after_ns3": 15.332703012291583
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 1.3009722171538556,
+          "after_norm": 19.681105980320886,
+          "amplification": 15.12799867731023,
+          "untouched_before_norm": 0.32739064208504365,
+          "untouched_after_norm": 5.358512694673524,
+          "untouched_after_fraction": 0.2722668482163296
+        },
+        "random": {
+          "before_norm": 1.492754725894966,
+          "after_norm": 19.268915608164235,
+          "amplification": 12.908293153526445,
+          "untouched_before_norm": 0.39523308755694053,
+          "untouched_after_norm": 5.452859653642435,
+          "untouched_after_fraction": 0.2829873649626687
+        }
+      },
+      "A_NS3": 1.1719596462044541,
+      "R_struct": 1.0213914669895594,
+      "spillover_ratio": 0.9826977100160851
+    },
+    {
+      "step": 520,
+      "pwm_clock": 519,
+      "preview_flips": 3664,
+      "random_flips": 3664,
+      "preview_flips_by_layer": [
+        317,
+        118,
+        454,
+        417,
+        303,
+        104,
+        437,
+        354,
+        330,
+        92,
+        422,
+        316
+      ],
+      "untouched_rows": 276,
+      "total_rows": 1728,
+      "gradient_norms": {
+        "pwm": {
+          "before_ns3": 0.6966357628285782,
+          "after_ns3": 17.034917687736158
+        },
+        "committed": {
+          "before_ns3": 0.4602223301060224,
+          "after_ns3": 17.09948107129356
+        },
+        "random": {
+          "before_ns3": 0.7657504538442678,
+          "after_ns3": 16.820476113492674
+        }
+      },
+      "perturbations": {
+        "pwm": {
+          "before_norm": 0.6275313636123021,
+          "after_norm": 18.69893042610912,
+          "amplification": 29.797602973134563,
+          "untouched_before_norm": 0.22435123186624645,
+          "untouched_after_norm": 6.757218306306102,
+          "untouched_after_fraction": 0.3613692415728265
+        },
+        "random": {
+          "before_norm": 0.7178048002208552,
+          "after_norm": 18.26882504047747,
+          "amplification": 25.450965269188075,
+          "untouched_before_norm": 0.2649729988090783,
+          "untouched_after_norm": 6.8036694124147425,
+          "untouched_after_fraction": 0.37241964917503656
+        }
+      },
+      "A_NS3": 1.1707847878449111,
+      "R_struct": 1.0235431334351652,
+      "spillover_ratio": 0.9931726391608798
+    }
+  ],
+  "wall_s": 46.1,
+  "seed": 0,
+  "batch": 256,
+  "held_n": 256
+}
