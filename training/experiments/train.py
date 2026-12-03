@@ -1,0 +1,395 @@
+"""Binary chassis for run_binary_chassis.py: the from-scratch {0,1} network and its
+locked shipping trainer (imported there as ``import train as CH``).
+
+The original 140 KB ternary chassis (``bitnet-lab/train.py``) was never supplied to
+this repository. This file is the binary variant written to the interface the
+runner calls, and nothing more:
+
+    CH.VOCAB, CH.CTX, CH.EASE         module settings the runner writes
+    CH.Tiny(layers=, dim=, rotary=)   the decoder; .next_piece(x) -> logits
+    CH.chunked_ce_loss(model, x, y)   mean next-byte cross-entropy
+    CH.BiVote(model, lr=, gamma=, tau=, route_d=)
+        .step(loss, done)  .layers  .state_bytes()  .flips  .balance()
+
+The trainer is the shipping stack, locked: micro_lab ``bin-muonbivote`` (BiVote-8,
+NS-3 orthogonalized votes) with the alpha/beta recalibration ON
+(micro_lab ``alpha_beta_adamw=True``, PR #31, on top of the per-step gradient fix,
+PR #29), gamma 0.98, tau 64. Route A weights W = alpha * B + beta, B in {0, 1}.
+There is no PWM preview anywhere: it was proven harmful and dropped. Route D is
+not available.
+
+Its update matches micro_lab's BiVote(ortho=True, alpha_beta_adamw=True) exactly
+(same arithmetic in the same order, same RNG draws on CPU);
+tests/test_binary_train.py holds a golden digest taken from that reference.
+Two storage changes do not change any value: the evidence counter is held as
+int8 (micro_lab: int16, always clamped to [-127, 127]) and the bits as uint8
+(micro_lab: float 0/1).
+
+Model: micro_lab's Tiny (pre-LayerNorm, bias-free Q/K/V, proj and 4x GELU FFN
+projections, tied byte embedding/head), with rotary positions in place of the
+learned position table when ``rotary=True`` (the full-scale setting). There is no
+activation quantization: micro_lab has none.
+
+Data: ``fineweb_bytes`` streams FineWeb-Edu sample-10BT in its published order
+(no shuffle); ``SequentialBatches`` reads the train region front to back with no
+shuffle, each byte predicted once per pass.
+"""
+import argparse
+import json
+import math
+import time
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+VOCAB, CTX = 256, 512
+# The runner ramps EASE[0] 0 -> 1 over the first half. In the ternary chassis it
+# blends a straight-through quantizer; Route A weights are installed exactly on
+# grid, so the blend is the identity and nothing here reads it.
+EASE = [1.0]
+
+# Locked shipping configuration (micro_lab bin-muonbivote + alpha_beta_adamw).
+LOCKED = {"gamma": 0.98, "tau": 64, "eta0": 12.0, "eta_min": 1.5, "ns_steps": 3,
+          "lr_shared": 1e-3, "ab_lr_scale": 0.015, "ab_betas": (0.9, 0.99),
+          "alpha_clamp": (0.05, 8.0), "reset": 32, "seed": 7}
+
+
+# ---------------------------------------------------------------- model
+class QLinear(nn.Module):
+    """A bias-free projection whose weight the trainer overwrites with W = alpha*B + beta."""
+
+    def __init__(self, d_in, d_out):
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(d_out, d_in))
+        nn.init.normal_(self.weight, std=d_in ** -0.5)
+
+    def forward(self, x):
+        return F.linear(x, self.weight, None)
+
+
+def rotary_tables(T, head_dim, device, base=10000.0):
+    half = head_dim // 2
+    inv = 1.0 / (base ** (torch.arange(half, device=device, dtype=torch.float32) / half))
+    ang = torch.arange(T, device=device, dtype=torch.float32)[:, None] * inv[None, :]
+    return ang.cos(), ang.sin()
+
+
+def apply_rotary(x, cos, sin):
+    half = x.shape[-1] // 2
+    x1, x2 = x[..., :half], x[..., half:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Block(nn.Module):
+    def __init__(self, d, heads, rotary):
+        super().__init__()
+        if d % heads or (rotary and (d // heads) % 2):
+            raise ValueError(f"dim {d} does not split into {heads} heads for rotary")
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.qkv = QLinear(d, 3 * d)
+        self.proj = QLinear(d, d)
+        self.fc1 = QLinear(d, 4 * d)
+        self.fc2 = QLinear(4 * d, d)
+        self.heads, self.d, self.rotary = heads, d, rotary
+
+    def forward(self, x, rope=None):
+        B, T, d = x.shape
+        hd = d // self.heads
+        qkv = self.qkv(self.ln1(x)).view(B, T, 3, self.heads, hd)
+        q, k, v = (qkv[:, :, i].transpose(1, 2) for i in range(3))
+        if self.rotary:
+            q, k = apply_rotary(q, *rope), apply_rotary(k, *rope)
+        h = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        x = x + self.proj(h.transpose(1, 2).reshape(B, T, d))
+        return x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
+
+
+class Tiny(nn.Module):
+    """Byte-level decoder. Full scale: Tiny(layers=12, dim=768, rotary=True) with
+    VOCAB 256, CTX 512 -> 84,934,656 binary linear weights. Heads default to
+    max(4, dim // 64): 4 at dim 64 (micro_lab), 12 at 768, 17 at 1088."""
+
+    def __init__(self, layers=12, dim=768, heads=None, rotary=True):
+        super().__init__()
+        heads = heads or max(4, dim // 64)
+        self.ctx, self.rotary, self.d, self.heads = CTX, rotary, dim, heads
+        self.tok = nn.Embedding(VOCAB, dim)
+        self.pos = None if rotary else nn.Embedding(CTX, dim)
+        self.blocks = nn.ModuleList(Block(dim, heads, rotary) for _ in range(layers))
+        self.lnf = nn.LayerNorm(dim)
+
+    def hidden(self, x):
+        T = x.shape[1]
+        if T > self.ctx:
+            raise ValueError(f"sequence {T} longer than context {self.ctx}")
+        h = self.tok(x)
+        rope = None
+        if self.rotary:
+            rope = rotary_tables(T, self.d // self.heads, x.device)
+        else:
+            h = h + self.pos(torch.arange(T, device=x.device)[None, :])
+        for b in self.blocks:
+            h = b(h, rope)
+        return self.lnf(h)
+
+    def forward(self, x):
+        return F.linear(self.hidden(x), self.tok.weight)
+
+    next_piece = forward
+
+    def qlinears(self):
+        return [m for m in self.modules() if isinstance(m, QLinear)]
+
+
+def chunked_ce_loss(model, x, y, chunk=8192):
+    """Mean next-byte cross-entropy over targets != -100, the tied head applied
+    a chunk of positions at a time (equal to F.cross_entropy on full logits)."""
+    h = model.hidden(x).reshape(-1, model.d)
+    y = y.reshape(-1)
+    total = h.new_zeros(())
+    for s in range(0, h.shape[0], chunk):
+        total = total + F.cross_entropy(F.linear(h[s:s + chunk], model.tok.weight),
+                                        y[s:s + chunk], ignore_index=-100, reduction="sum")
+    return total / (y != -100).sum().clamp(min=1)
+
+
+# ---------------------------------------------------------------- trainer
+def ns3(g, steps=3):
+    """Newton-Schulz orthogonalization (Muon NS-3, Keller Jordan coefficients),
+    identical to micro_lab.ns3."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (g.norm() + 1e-8)
+    transposed = x.shape[0] > x.shape[1]
+    if transposed:
+        x = x.T
+    for _ in range(steps):
+        A = x @ x.T
+        B = b * A + c * (A @ A)
+        x = a * x + B @ x
+    return x.T if transposed else x
+
+
+class BiVote:
+    """BiVote-8 on Route A weights W = alpha * B + beta, B in {0, 1}: the locked
+    shipping trainer (micro_lab bin-muonbivote, alpha_beta_adamw=True).
+
+    Per step, per binary layer, with g = dL/dW from this step only:
+      alpha.grad = sum_j g * B, beta.grad = sum_j g       (raw gradient)
+      v = NS3(g); gt = clip(-v / rowRMS(v), -3, 3)         (NS-3 always on)
+      e = SR(gamma * e + eta * mult * gt) clamped to [-127, 127], int8
+      Schmitt flips at +-tau, reset to +-32; flip governor per layer
+      eta 12 -> 1.5 over the run.
+    alpha/beta: physical (not log) AdamW, one group per layer, lr 0.015 * alpha_0,
+    weight decay 0, betas (0.9, 0.99), eps 1e-8; after each step alpha is clamped to
+    [0.05, 8] * alpha_0 and beta to [-2 alpha, alpha]. Shared (non-binary) parameters:
+    AdamW lr ``lr``, betas (0.9, 0.95). No PWM preview, no Route D.
+
+    The anneal runs over ``total_steps`` when given (micro_lab), otherwise over the
+    run fraction ``done`` the caller passes (the wall-clock runner)."""
+
+    def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
+                 route_d=False, total_steps=None, eta0=LOCKED["eta0"],
+                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"]):
+        if route_d:
+            raise ValueError("Route D is not part of the locked binary trainer")
+        self.model = model
+        self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
+        self.total, self.step_n = total_steps, 0
+        self.layers = model.qlinears()
+        own = {id(m.weight) for m in self.layers}
+        self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
+        self.eta_mult = []
+        self.flips = 0
+        gen = torch.Generator().manual_seed(seed)  # CPU draws: device-independent init
+        with torch.no_grad():
+            for m in self.layers:
+                w0 = m.weight.data
+                rows, n = w0.shape
+                a0 = torch.full((rows,), math.log(2.0 / math.sqrt(n)), device=w0.device).exp()
+                self.alpha_0.append(a0)
+                self.alpha.append(nn.Parameter(a0.clone()))
+                self.beta.append(nn.Parameter(
+                    torch.full((rows,), -1.0 / math.sqrt(n), device=w0.device)))
+                self.bits.append((w0 > 0).to(torch.uint8))
+                self.evid.append(torch.randint(-32, 33, w0.shape, dtype=torch.int16,
+                                               generator=gen).to(torch.int8).to(w0.device))
+                self.eta_mult.append(1.0)
+        shared = [p for p in model.parameters() if id(p) not in own]
+        # One group per layer: every row of a layer starts at the same fan-in scale.
+        groups = [{"params": shared, "lr": lr}]
+        for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+            groups.append({"params": [a, b], "lr": LOCKED["ab_lr_scale"] * a0[0].item(),
+                           "weight_decay": 0.0, "betas": LOCKED["ab_betas"], "eps": 1e-8})
+        self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
+        dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
+        self.rng = torch.Generator(device=dev).manual_seed(seed + 1)
+        self.install()
+
+    def install(self):
+        with torch.no_grad():
+            for i, m in enumerate(self.layers):
+                b = self.bits[i].to(m.weight.dtype)
+                m.weight.data.copy_(self.alpha[i][:, None] * b + self.beta[i][:, None])
+
+    def begin(self):
+        self.opt.zero_grad(set_to_none=True)
+        # Binary weights are not owned by AdamW: clear their gradients too (PR #29).
+        self.model.zero_grad(set_to_none=True)
+
+    def step(self, loss, done=0.0):
+        """Runner entry point: one update from this step's loss alone."""
+        self.begin()
+        loss.backward()
+        self.finish(done=done)
+
+    def finish(self, model=None, done=0.0):
+        self.step_n += 1
+        frac = min(1.0, self.step_n / self.total) if self.total else min(1.0, max(0.0, done))
+        eta = self.eta0 + (self.eta_min - self.eta0) * frac
+        lo, hi = LOCKED["alpha_clamp"]
+        R = LOCKED["reset"]
+        with torch.no_grad():
+            for i, m in enumerate(self.layers):
+                g = m.weight.grad
+                if g is None:
+                    continue
+                st = self.bits[i]
+                inst = st.to(g.dtype)  # bits used in this step's forward
+                self.alpha[i].grad = (g * inst).sum(dim=1)
+                self.beta[i].grad = g.sum(dim=1)
+                gv = ns3(g, LOCKED["ns_steps"])
+                rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
+                gt = (-gv / rms).clamp(-3, 3)
+                val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                fl = torch.floor(val)
+                sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
+                           < (val - fl)).float()
+                e = sr.clamp(-127, 127).to(torch.int8)
+                up = (st == 0) & (e >= self.tau)
+                dn = (st == 1) & (e <= -self.tau)
+                self.bits[i] = torch.where(up, torch.ones_like(st),
+                                           torch.where(dn, torch.zeros_like(st), st))
+                e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
+                self.evid[i] = e
+                nf = int((up | dn).sum())
+                self.flips += nf
+                rho = nf / st.numel()
+                if rho > 0.015:
+                    self.eta_mult[i] *= 0.85
+                elif rho < 1e-5 and done > 0.2:
+                    self.eta_mult[i] *= 1.05
+        self.opt.step()
+        with torch.no_grad():
+            for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+                a.clamp_(min=lo * a0, max=hi * a0)
+                b.clamp_(min=-2 * a, max=a)
+        self.install()
+
+    def balance(self):
+        return round(float(torch.cat([s.reshape(-1).float() for s in self.bits]).mean()), 4)
+
+    def state_bytes(self):
+        """Lab convention mechanism state: int8 evidence (1 B/weight) + fp32 alpha
+        and beta per row. Packed bits (1/8 B/weight) are counted by the runner."""
+        return sum(e.numel() for e in self.evid) + sum(8 * a.numel() for a in self.alpha)
+
+
+def _not_in_binary_chassis(name):
+    def make(*_a, **_k):
+        raise NotImplementedError(
+            f"{name} lives in the ternary chassis, which was not supplied; "
+            "this binary chassis ships only BiVote (run with --arm bivote)")
+    return make
+
+
+Layered = _not_in_binary_chassis("Layered")
+Direct = _not_in_binary_chassis("Direct")
+BinaryDirect = _not_in_binary_chassis("BinaryDirect")
+
+
+# ---------------------------------------------------------------- data
+def fineweb_bytes(target_bytes, name="HuggingFaceFW/fineweb-edu", config="sample-10BT"):
+    """The first ``target_bytes`` UTF-8 bytes of FineWeb-Edu in streamed order (no
+    shuffle), one newline after each document: the runner's download, verbatim."""
+    from datasets import load_dataset
+    ds = load_dataset(name, config, split="train", streaming=True)
+    buf = bytearray()
+    for row in ds:
+        buf += row["text"].encode("utf-8", "ignore") + b"\n"
+        if len(buf) >= target_bytes:
+            break
+    return bytes(buf[:target_bytes])
+
+
+class SequentialBatches:
+    """Front-to-back batches from a uint8 byte array, no shuffle. Row r of a batch
+    is the window starting ``ctx`` bytes after row r-1, and the next batch starts
+    where this one ended, so every byte in [start, end) is a target once per pass.
+    Wraps to ``start`` (and counts a pass) when the next batch would cross ``end``."""
+
+    def __init__(self, stream, end, batch, ctx, start=0):
+        if end - start < batch * ctx + 1:
+            raise ValueError("train region shorter than one batch")
+        self.stream, self.end, self.batch, self.ctx = stream, end, batch, ctx
+        self.start, self.pos, self.passes = start, start, 0
+
+    def next(self):
+        import numpy as np
+        span = self.batch * self.ctx
+        if self.pos + span + 1 > self.end:
+            self.pos, self.passes = self.start, self.passes + 1
+        flat = np.asarray(self.stream[self.pos:self.pos + span + 1], dtype=np.int64)
+        idx = np.arange(self.batch)[:, None] * self.ctx + np.arange(self.ctx + 1)[None, :]
+        self.pos += span
+        return torch.from_numpy(flat[idx])
+
+
+# ---------------------------------------------------------------- smoke CLI
+def _smoke_add(dim, layers, steps, batch, every, threads):
+    """Micro addition task (micro_lab's frozen generator, held set and greedy exact
+    match) through this chassis' Tiny (rotary) and the locked trainer."""
+    import random
+    import micro_lab as ML
+    global CTX
+    torch.set_num_threads(threads)
+    CTX = ML.CTX
+    torch.manual_seed(1234)
+    model = Tiny(layers=layers, dim=dim, rotary=True)
+    tr = BiVote(model, total_steps=steps)
+    rng = random.Random(555)
+    xp, yp = ML.make_batch("add", random.Random(31337), 256)
+    held = ML.held_set("add")
+    t0 = time.time()
+    for step in range(1, steps + 1):
+        x, y = ML.make_batch("add", rng, batch)
+        loss = chunked_ce_loss(model, x, y)
+        tr.step(loss, done=step / steps)
+        if step == 1 or step % every == 0 or step == steps:
+            with torch.no_grad():
+                probe = float(chunked_ce_loss(model, xp, yp))
+            rec = {"step": step, "train_loss": round(float(loss), 4),
+                   "probe_loss": round(probe, 4), "flips": tr.flips,
+                   "balance": tr.balance(), "wall_s": round(time.time() - t0, 1)}
+            if step % (every * 2) == 0 or step == steps:
+                rec["exact_match"] = round(ML.exact_match(model, held), 4)
+            print(json.dumps(rec), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--smoke-add", action="store_true", help="micro add-task smoke")
+    ap.add_argument("--dim", type=int, default=64)
+    ap.add_argument("--layers", type=int, default=3)
+    ap.add_argument("--steps", type=int, default=300)
+    ap.add_argument("--batch", type=int, default=256)
+    ap.add_argument("--every", type=int, default=25)
+    ap.add_argument("--threads", type=int, default=1)
+    a = ap.parse_args()
+    if not a.smoke_add:
+        ap.error("full-scale runs go through run_binary_chassis.py --arm bivote")
+    _smoke_add(a.dim, a.layers, a.steps, a.batch, a.every, a.threads)
+
+
+if __name__ == "__main__":
+    main()

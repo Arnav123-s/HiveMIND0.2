@@ -5,6 +5,11 @@
 #         (CPU smoke); the held-tail split below is byte-identical either way.
 #   [BIN] the final record gains trainer mech-state bytes + packed weight
 #         bytes so the equal-storage comparison is provable from the record.
+#   [BIN] --order stream (default): train batches read the train region front
+#         to back with no shuffle (CH.SequentialBatches); --order random keeps
+#         the original random windows. Locked binary defaults: batch 12,
+#         gamma 0.98, tau 64 (BiVote = NS-3 votes + alpha/beta recalibration,
+#         no PWM; see train.py).
 # Everything else — data pipeline, held set (fixed 256-block subset of the
 # 2 MB contiguous tail), eval, EASE ramp, loop — is the original, unchanged.
 # Arms (same data, same wall-clock budget each):
@@ -29,15 +34,16 @@ ap.add_argument("--minutes", type=float, default=80.0)
 ap.add_argument("--layers", type=int, default=12)
 ap.add_argument("--dim", type=int, default=768)
 ap.add_argument("--ctx", type=int, default=512)
-ap.add_argument("--batch", type=int, default=48)
+ap.add_argument("--batch", type=int, default=12)  # [BIN] locked binary batch
 ap.add_argument("--data-mb", type=int, default=350)
 ap.add_argument("--data-file", default=None)  # [BIN]
 ap.add_argument("--votes", type=int, default=32)  # [BIN] flip threshold
 ap.add_argument("--offset", choices=["learned", "fixed", "none", "row"],
                 default="learned")  # [BIN] offset mechanism variant
 ap.add_argument("--route-d", action="store_true")  # [BIN] BiVote + column scale h_j
-ap.add_argument("--gamma", type=float, default=0.95)  # [BIN] BiVote leak
+ap.add_argument("--gamma", type=float, default=0.98)  # [BIN] BiVote leak (locked)
 ap.add_argument("--tau", type=int, default=64)  # [BIN] BiVote Schmitt threshold
+ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [BIN]
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 a = ap.parse_args()
@@ -100,6 +106,7 @@ def eval_bpb():
     return tot / (held_scored * LN2)
 
 rnd = random.Random(a.seed)
+batches = CH.SequentialBatches(stream, train_end, a.batch, CTX) if a.order == "stream" else None  # [BIN]
 curve = OUT / f"curve_{a.arm}.jsonl"
 curve.write_text("")
 budget = a.minutes * 60.0
@@ -115,8 +122,11 @@ try:
             break
         done = train_elapsed / budget
         CH.EASE[0] = min(1.0, done / 0.5)
-        at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
-        x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
+        if batches is not None:  # [BIN] no-shuffle stream
+            x = batches.next().to(dev)
+        else:
+            at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
+            x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
         text_bytes += int(x.numel())
         loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
         trainer.step(loss, done)
@@ -147,7 +157,11 @@ try:
              "votes": a.votes, "offset": a.offset,  # [BIN]
              "route_d": bool(a.route_d), "gamma": a.gamma, "tau": a.tau,  # [BIN]
              "linear_weights": n_lin, "packed_weight_bytes": packed,  # [BIN]
-             "mech_state_bytes": mech}  # [BIN]
+             "mech_state_bytes": mech,  # [BIN]
+             "order": a.order, "ctx": CTX,  # [BIN]
+             "stream_passes": batches.passes if batches else None,  # [BIN]
+             "flips": getattr(trainer, "flips", None),  # [BIN]
+             "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
 except Exception:
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
