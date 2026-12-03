@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 REPO = "https://github.com/Arnav123-s/HiveMIND0.2.git"
-BRANCH = "codex/kernel-bench-gpu-round6"
+BRANCH = "codex/kernel-bench-gpu-round7"
 
 
 def run(*args, cwd=None):
