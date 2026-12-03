@@ -177,6 +177,20 @@ def ns3(g, steps=3):
     return x.T if transposed else x
 
 
+def ns3_batched(g, steps=3):
+    """Independent FP32 NS-3 for a stack of same-shape matrices."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (g.flatten(1).norm(dim=1)[:, None, None] + 1e-8)
+    transposed = x.shape[-2] > x.shape[-1]
+    if transposed:
+        x = x.transpose(-2, -1)
+    for _ in range(steps):
+        A = x @ x.transpose(-2, -1)
+        B = b * A + c * (A @ A)
+        x = a * x + B @ x
+    return x.transpose(-2, -1) if transposed else x
+
+
 class BiVote:
     """BiVote-8 on Route A weights W = alpha * B + beta, B in {0, 1}: the locked
     shipping trainer (micro_lab bin-muonbivote, alpha_beta_adamw=True).
@@ -197,10 +211,11 @@ class BiVote:
 
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
-                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"]):
+                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
+        self.fast = fast
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
@@ -256,7 +271,19 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
         lo, hi = LOCKED["alpha_clamp"]
         R = LOCKED["reset"]
+        # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
+            if self.fast:
+                groups = {}
+                for i, m in enumerate(self.layers):
+                    if m.weight.grad is not None:
+                        groups.setdefault(m.weight.shape, []).append(i)
+                votes = {}
+                for indices in groups.values():
+                    stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
+                    votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
+                    del stacked
+                counts, active = [], []
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None:
@@ -265,7 +292,7 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = ns3(g, LOCKED["ns_steps"])
+                gv = votes.pop(i) if self.fast else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
@@ -279,6 +306,10 @@ class BiVote:
                                            torch.where(dn, torch.zeros_like(st), st))
                 e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
                 self.evid[i] = e
+                if self.fast:
+                    counts.append((up | dn).sum())
+                    active.append(i)
+                    continue
                 nf = int((up | dn).sum())
                 self.flips += nf
                 rho = nf / st.numel()
@@ -286,6 +317,16 @@ class BiVote:
                     self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2:
                     self.eta_mult[i] *= 1.05
+            if self.fast and counts:
+                # One transfer rather than a host sync for each layer. Keep the
+                # original Python governor arithmetic and layer/RNG order.
+                for i, nf in zip(active, torch.stack(counts).tolist()):
+                    self.flips += nf
+                    rho = nf / self.bits[i].numel()
+                    if rho > 0.015:
+                        self.eta_mult[i] *= 0.85
+                    elif rho < 1e-5 and done > 0.2:
+                        self.eta_mult[i] *= 1.05
         self.opt.step()
         with torch.no_grad():
             for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
