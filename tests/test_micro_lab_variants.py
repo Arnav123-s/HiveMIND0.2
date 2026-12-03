@@ -298,7 +298,10 @@ def test_narrow_prescaler_expected_first_flip_time():
 
 
 @pytest.mark.parametrize("flags", [{"lowbit_dw": 1}, {"lowbit_dw": 2},
-                                   {"row_gate": True, "counter_bits": 4}])
+                                   {"row_gate": True}, {"counter_bits": 4},
+                                   {"row_gate": True, "counter_bits": 4},
+                                   {"ternary_dw": True}, {"b_filter": .3},
+                                   {"alpha_beta_adamw": True}])
 def test_simulation_cell_smoke(flags):
     result = lab.run_cell("logic", "bin-bivote", 2, bs=8, dim=16, **flags)
     for key, value in flags.items():
@@ -402,7 +405,9 @@ def test_vote_sim_keeps_exact_optimizer_gradients(flags):
         assert torch.equal(first, second)
 
 
-@pytest.mark.parametrize("flags", [{}, {"ternary_dw": False, "b_filter": 0.0}])
+@pytest.mark.parametrize("flags", [{}, {"ternary_dw": False, "b_filter": 0.0,
+    "lowbit_dw": 0, "row_gate": False, "counter_bits": 8,
+    "alpha_beta_adamw": False, "stagger": False, "servo": False, "kawasaki": False}])
 def test_binary_speed_sims2_golden(monkeypatch, flags):
     # Captured before editing on 62a08eac88dd2f5cec6dec2dbb076b7d6f532d7d.
     # Hash each step's installed parameters, bits, evidence and RNG state.
@@ -440,3 +445,66 @@ def test_invalid_batch_filter(value):
         lab.run_cell("add", "bin-pwm", 2, b_filter=value)
     with pytest.raises(ValueError, match="b_filter"):
         lab.BiVote(OneLayer(), b_filter=value)
+
+
+def test_alpha_beta_adamw_short_run():
+    torch.set_num_threads(1)
+    movement = []
+    for enabled in (False, True):
+        torch.manual_seed(1234)
+        model = lab.Tiny(d=16, layers=1)
+        tr = lab.BiVote(model, total_steps=30, alpha_beta_adamw=enabled)
+        a0 = [tr._alpha(i).detach().clone() for i in range(len(tr.layers))]
+        b0 = [b.detach().clone() for b in tr.beta]
+        if enabled:
+            for group, initial in zip(tr.opt.param_groups[1:], a0):
+                assert group["lr"] == pytest.approx(0.015 * initial[0].item())
+                assert group["weight_decay"] == 0.0
+                assert group["betas"] == (0.9, 0.99)
+                assert group["eps"] == 1e-8
+        rng = random.Random(555)
+        for step in range(1, 31):
+            x, y = lab.make_batch("add", rng, 8)
+            tr.begin()
+            torch.nn.functional.cross_entropy(
+                model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+            tr.finish(model, done=step / 30)
+            if enabled:
+                for a, b, initial in zip(tr.alpha, tr.beta, a0):
+                    assert torch.all((a >= 0.05 * initial) & (a <= 8 * initial))
+                    assert torch.all((b >= -2 * a) & (b <= a))
+        da = torch.cat([(tr._alpha(i).detach() - a).abs() / a
+                        for i, a in enumerate(a0)]).mean().item()
+        db = torch.cat([(b.detach() - initial).abs() / a
+                        for b, initial, a in zip(tr.beta, b0, a0)]).mean().item()
+        movement.append((da, db))
+    print("Mean absolute movement / alpha_0 (off, on):", movement)
+    assert movement[1][0] > max(0.02, 2 * movement[0][0])
+    assert movement[1][1] > max(0.02, 2 * movement[0][1])
+
+
+def test_alpha_beta_adamw_clamps_before_install():
+    model = OneLayer(rows=4)
+    tr = lab.BiVote(model, alpha_beta_adamw=True)
+    a, b, a0 = tr.alpha[0], tr.beta[0], tr.alpha_0[0]
+    # Force both alpha endpoints and both beta endpoints; no gradient is
+    # needed to exercise the unconditional post-step safety projection.
+    with torch.no_grad():
+        a.copy_(a0 * torch.tensor([-1., 10., 1., 1.]))
+        b.copy_(a0 * torch.tensor([-100., 100., -100., 100.]))
+    tr.begin()
+    tr.finish(model)
+    torch.testing.assert_close(a, a0 * torch.tensor([0.05, 8., 1., 1.]))
+    torch.testing.assert_close(b, a * torch.tensor([-2., 1., -2., 1.]))
+    torch.testing.assert_close(model.linear.weight, a[:, None] * tr.state[0] + b[:, None])
+
+
+@pytest.mark.parametrize("trainer", ["bin-bivote", "bin-muonbivote", "bin-pwm"])
+def test_alpha_beta_adamw_run_cell(trainer):
+    result = lab.run_cell("add", trainer, 2, bs=8, dim=16, alpha_beta_adamw=True)
+    assert result["alpha_beta_adamw"] is True
+
+
+def test_alpha_beta_adamw_requires_bivote():
+    with pytest.raises(ValueError, match="BiVote variant flags"):
+        lab.run_cell("add", "ste", 2, alpha_beta_adamw=True)
