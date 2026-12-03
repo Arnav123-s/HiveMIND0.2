@@ -508,3 +508,105 @@ def test_alpha_beta_adamw_run_cell(trainer):
 def test_alpha_beta_adamw_requires_bivote():
     with pytest.raises(ValueError, match="BiVote variant flags"):
         lab.run_cell("add", "ste", 2, alpha_beta_adamw=True)
+
+
+@pytest.mark.parametrize("mode", ["off", None])
+def test_palette_off_base_golden(mode):
+    # Recorded on exact parent 716db7e, before adding the palette variant.
+    # Short trajectory at dim=64 using NS-3 and direct alpha/beta AdamW.
+    torch.set_num_threads(1)
+    torch.manual_seed(1234)
+    model = lab.Tiny(d=64, layers=1, **({"palette_mode": mode} if mode else {}))
+    tr = lab.BiVote(model, tau=64, gamma=.98, total_steps=5,
+                    ortho=True, alpha_beta_adamw=True)
+    rng = random.Random(555)
+    digest = hashlib.sha256()
+    for step in range(1, 6):
+        x, y = lab.make_batch("add", rng, 8)
+        tr.begin()
+        logits = model(x)
+        digest.update(logits.detach().numpy().astype("<f4").tobytes())
+        torch.nn.functional.cross_entropy(
+            logits.reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        tr.finish(model, step / 5)
+        for p in model.parameters():
+            digest.update(p.detach().numpy().astype("<f4").tobytes())
+        for bit, counter in zip(tr.state, tr.evid):
+            digest.update(bit.byte().numpy().tobytes())
+            digest.update(counter.numpy().astype("<i2").tobytes())
+        digest.update(tr.rng.get_state().numpy().tobytes())
+    assert tr.flips == 192
+    assert digest.hexdigest() == "e29ea9581f2a15fbddf0f3d7ebeb969eefe50d773f1de322159f3a37c870cf95"
+
+
+@pytest.mark.parametrize("mode,width", [("row64", 64), ("sub16", 16)])
+def test_palette_binary_route_a(mode, width):
+    torch.set_num_threads(1)
+    torch.manual_seed(1234)
+    model = lab.Tiny(d=64, layers=1, palette_mode=mode)
+    tr = lab.BiVote(model, tau=8, total_steps=5, ortho=True,
+                    alpha_beta_adamw=True)
+    rng = random.Random(555)
+    changed = 0
+    for step in range(6):
+        for i, (layer, palette, bits) in enumerate(zip(tr.layers, tr.palettes, tr.state)):
+            assert palette.width == width
+            assert palette.patterns.shape == (16, width)
+            assert torch.all((bits == 0) | (bits == 1))
+            assert torch.equal(bits, palette.decode(bits.shape))
+            assert torch.equal(layer.weight, tr._alpha(i)[:, None] * bits + tr.beta[i][:, None])
+        if step == 5:
+            break
+        old = [bits.clone() for bits in tr.state]
+        tr.begin()
+        x, y = lab.make_batch("logic", rng, 8)
+        torch.nn.functional.cross_entropy(
+            model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        tr.finish(model, (step + 1) / 5)
+        changed += sum(int((x != y).sum()) for x, y in zip(old, tr.state))
+        assert tr.flips == changed
+    assert changed > 0
+
+
+def test_palette_learns_patterns_and_indices():
+    # Two repeated clusters; a coherent proposal updates both prototypes,
+    # and a later complete block can switch to the other learned pattern.
+    bits = torch.zeros(32, 16)
+    palette = lab.BinaryPalette(bits, 16)
+    palette.patterns[1].fill_(1)
+    palette.indices[16:] = 1
+    proposal = palette.decode(bits.shape)
+    proposal[:16, 0] = 1
+    assert torch.equal(palette.project(proposal), proposal)
+    assert palette.patterns[0, 0] == 1
+    proposal[0] = palette.patterns[1]
+    assert torch.equal(palette.project(proposal), proposal)
+    assert palette.indices[0] == 1
+
+
+@pytest.mark.parametrize("mode,width", [("row64", 64), ("sub16", 16)])
+def test_palette_run_reporting(mode, width):
+    torch.set_num_threads(1)
+    result = lab.run_cell("logic", "bin-muonbivote", 2, bs=8, dim=64,
+                          palette_mode=mode, alpha_beta_adamw=True)
+    assert result["palette_mode"] == mode
+    assert len(result["palette_stats"]) == 12
+    for layer in result["palette_stats"]:
+        blocks = (256 if layer["layer"].endswith("fc2") else 64) // width
+        assert 1 <= layer["patterns_used"] <= layer["palette_size"] == 16
+        assert all(1 <= n <= blocks for n in layer["patterns_used_per_row"])
+
+
+@pytest.mark.parametrize("flags", [{"pwm": True}, {"kawasaki": True}, {"row_gate": True}])
+def test_palette_incompatible_flags(flags):
+    with pytest.raises(ValueError, match="palettes cannot combine"):
+        lab.BiVote(lab.Tiny(palette_mode="row64"), **flags)
+
+
+def test_palette_invalid_config():
+    with pytest.raises(ValueError, match="palette_mode"):
+        lab.Tiny(palette_mode="unknown")
+    with pytest.raises(ValueError, match="divisible"):
+        lab.Tiny(d=16, palette_mode="row64")
+    with pytest.raises(ValueError, match="palette_mode"):
+        lab.run_cell("add", "ste", 2, palette_mode="sub16")
