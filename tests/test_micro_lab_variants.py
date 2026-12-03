@@ -599,3 +599,56 @@ def test_invalid_flip_schedule():
         lab.BiVote(OneLayer(), flip_schedule="invalid")
     with pytest.raises(ValueError, match="flip_schedule"):
         lab.run_cell("add", "bin-bivote", 2, flip_schedule="invalid")
+
+
+def test_hybrid_switch_at_configured_step(monkeypatch):
+    torch.set_num_threads(1)
+    refreshed = []
+    phased = lab.BiVote._finish_phased
+
+    def capture(self, model, done, refresh_votes):
+        def refresh():
+            refreshed.append(self.step_n)
+            refresh_votes()
+        return phased(self, model, done, refresh)
+
+    monkeypatch.setattr(lab.BiVote, "_finish_phased", capture)
+    result = lab.run_cell("add", "bin-muonbivote", steps=5, bs=8, dim=16,
+                          tau=8, flip_schedule="hybrid", sync_steps=2)
+    assert refreshed == [3, 4, 5]
+    assert result["sync_steps"] == 2
+    assert result["total_flip_count"] == result["flips"]
+
+
+@pytest.mark.parametrize("sync_steps, pure", [(0, "redblack"), (5, "sync"),
+                                             (8, "sync"), (None, "sync")])
+def test_hybrid_endpoints_bit_identical(monkeypatch, sync_steps, pure):
+    torch.set_num_threads(1)
+    states = []
+
+    class Capture(lab.BiVote):
+        def finish(self, model, done=0., **kwargs):
+            super().finish(model, done, **kwargs)
+            tensors = [*model.parameters(), *self.state, *self.evid,
+                       self.rng.get_state()]
+            states.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+    monkeypatch.setattr(lab, "BiVote", Capture)
+    kwargs = dict(task="add", trainer_name="bin-pwm", steps=5, bs=8,
+                  dim=16, tau=8, alpha_beta_adamw=True)
+    expected = lab.run_cell(**kwargs, flip_schedule=pure)
+    expected_states = states.copy()
+    states.clear()
+    hybrid = {} if sync_steps is None else {"sync_steps": sync_steps}
+    actual = lab.run_cell(**kwargs, flip_schedule="hybrid", **hybrid)
+    assert states == expected_states
+    assert actual.pop("sync_steps") == (500 if sync_steps is None else sync_steps)
+    for result in (expected, actual):
+        result.pop("wall_s")
+        result.pop("flip_schedule")
+    assert actual == expected
+
+
+def test_negative_sync_steps():
+    with pytest.raises(ValueError, match="sync_steps"):
+        lab.BiVote(OneLayer(), flip_schedule="hybrid", sync_steps=-1)
