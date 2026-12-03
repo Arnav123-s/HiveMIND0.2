@@ -9,14 +9,17 @@ those experimental trainer-tree files. No trainer code is changed or linked.
 
 - Logical A is M×K, B is K×N; each A row and B column is packed into
   contiguous uint32 words (bit k%32). C is dense row-major int32.
-- Each CTA computes 128×128 outputs with 256 threads (eight warps arranged
-  2×4); each warp register-blocks 64×32 outputs (8×4 BMMA instructions per
+- Each CTA computes 128×128 outputs with 512 threads (16 warps arranged
+  4×4); each warp register-blocks 32×32 outputs (4×4 BMMA instructions per
   K=128 slice, two accumulators per lane per instruction).
-- A and B stage four K=128 slices (K=512) in shared memory. Each 16-byte
-  vector uses slot `slice XOR (row & 3)` within its row, distributing
-  the row accesses across shared-memory banks. Aligned
-  `ldmatrix.sync.aligned.m8n8.x4.shared.b16` loads four 128-bit-row matrices
-  directly into the warp's packed registers. B columns are stored as rows
+- A and B use two alternating 16 KiB shared-memory stages (32 KiB total),
+  each holding four K=128 slices. A packed vector at `(row, slice)` uses
+  slot `slice * 128 + (row XOR (2 * slice))`. This distributes each eight-row
+  ldmatrix transaction and each eight-lane vector-store transaction across
+  eight distinct bank quartets. The next stage is prefetched into registers
+  while the current stage is read; only one CTA barrier per stage is needed.
+  Aligned `ldmatrix.sync.aligned.m8n8.x4.shared.b16` loads four 128-bit-row
+  matrices directly into packed registers. B columns are stored as rows
   so the same non-transposed load gives the column-major BMMA operand.
 - Inline PTX uses Turing's
   `mma.sync.aligned.m8n8k128.row.col.s32.b1.b1.s32.xor.popc`.
@@ -26,7 +29,7 @@ those experimental trainer-tree files. No trainer code is changed or linked.
 
 ```text
 numerator = row_popcount(A) + col_popcount(B) - accumulated_popcount(A XOR B)
-AND_dot = numerator / 2   # numerator is nonnegative and even; otherwise write -1 (test failure)
+AND_dot = numerator >> 1  # numerator is nonnegative and even for valid counts
 ```
 
 The counts are computed on the host before launching and passed as device
@@ -89,5 +92,11 @@ Throughput (mean): <value> T-bMAC/s; <value> TOPS
    then the benchmark. Any failing subprocess stops the script non-zero.
 4. Read the measured throughput/gate line; no numbers are assumed beforehand.
 
-No T4 or NVCC was available in the development environment; GPU compile,
-correctness and throughput remain to be verified on Colab.
+Round 2 was compiled for sm_75 with CUDA 13.0.88 in the CPU-only Codex
+cloud environment. ptxas reports 64 registers/thread, 32 KiB shared memory,
+and zero spills (original: 104 registers/thread, 16 KiB, zero spills).
+Theoretical residency at a 64 KiB shared carveout is 32 rather than 16 warps
+per SM. These are compile-time observations, not measured GPU utilization.
+The optional CPU layout/recovery model runs with `python check_layout.py`;
+it does not emulate the GPU instruction scheduler or replace `--check-only`.
+GPU correctness and round-2 throughput remain to be verified on Colab.
