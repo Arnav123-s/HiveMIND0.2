@@ -367,7 +367,7 @@ def _active_rows(g, cursor):
     return active[:, None], cursor
 
 
-FLIP_SCHEDULES = ("sync", "redblack", "random50")
+FLIP_SCHEDULES = ("sync", "redblack", "random50", "hybrid")
 
 
 def _validate_flip_schedule(schedule):
@@ -394,6 +394,7 @@ class BiVote:
     alpha_beta_adamw=True -> direct Route A alpha/beta AdamW with scale-relative LR.
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
+    flip_schedule="hybrid" -> sync for sync_steps steps, then redblack.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
@@ -401,11 +402,14 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync"):
+                 flip_schedule="sync", sync_steps=500):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
+        if sync_steps < 0:
+            raise ValueError("sync_steps must be nonnegative")
         self.flip_schedule = flip_schedule
+        self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
         if not 0.0 <= b_filter < 1.0:
             raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
@@ -629,7 +633,8 @@ class BiVote:
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
     def finish(self, model, done=0.0, *, refresh_votes=None):
-        if self.flip_schedule != "sync":
+        if self.flip_schedule != "sync" and not (
+                self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
         self.step_n += 1
         self.t = self.step_n  # next forward uses comparator index = step_n
@@ -747,7 +752,7 @@ class BiVote:
         return self.reversed_flips / self.total_flip_count if self.total_flip_count else 0.0
 
     def _first_phase(self, st):
-        if self.flip_schedule == "redblack":
+        if self.flip_schedule in ("redblack", "hybrid"):
             return (torch.arange(st.numel(), device=st.device) % 2 == 0).reshape(st.shape)
         first = torch.zeros(st.numel(), dtype=torch.bool, device=st.device)
         first[torch.randperm(st.numel(), generator=self._schedule_rng)[:st.numel() // 2]] = True
@@ -844,7 +849,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
-             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync"):
+             ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500):
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
@@ -872,20 +877,23 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
+                    sync_steps=sync_steps)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
+                    sync_steps=sync_steps)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
                     kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
-                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule)
+                    alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
+                    sync_steps=sync_steps)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -950,6 +958,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "total_flip_count": tr.total_flip_count,
                 "flip_reversal_rate_4step": tr.flip_reversal_rate_4step}
                if isinstance(tr, BiVote) else {}),
+            **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
@@ -968,6 +977,8 @@ def main():
     ap.add_argument("--alpha-beta-adamw", action="store_true")
     ap.add_argument("--ternary-dw", action="store_true")
     ap.add_argument("--b-filter", type=float, default=0.0)
+    ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
+    ap.add_argument("--sync-steps", type=int, default=500)
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -996,13 +1007,15 @@ def main():
         if args.only and args.only not in tag: continue
         if any((args.stagger, args.servo, args.kawasaki,
                 args.lowbit_dw, args.row_gate, args.counter_bits != 8,
-                args.ternary_dw, args.b_filter, args.alpha_beta_adamw)):
+                args.ternary_dw, args.b_filter, args.alpha_beta_adamw,
+                args.flip_schedule != "sync")):
             if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
                 continue
             kw.update(stagger=args.stagger, servo=args.servo, kawasaki=args.kawasaki,
                       lowbit_dw=args.lowbit_dw, row_gate=args.row_gate,
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
-                      b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw)
+                      b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
+                      flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
