@@ -78,7 +78,7 @@ __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
         publish<OperandBytes+4096>(sm+dst,fetch(bp+2*stride,valid));
         publish<OperandBytes+6144>(sm+dst,fetch(bp+3*stride,valid));
     }
-    __syncthreads();
+    if constexpr (!Packed) __syncthreads();
     unsigned buffer=0;
     #pragma unroll 1
     for (unsigned base=0; base<words; base+=16) {
@@ -89,6 +89,18 @@ __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
         const uint4 a1=fetch(ap+next+stride,valid), b1=fetch(bp+next+stride,valid);
         const uint4 a2=fetch(ap+next+2*stride,valid), b2=fetch(bp+next+2*stride,valid);
         const uint4 a3=fetch(ap+next+3*stride,valid), b3=fetch(bp+next+3*stride,valid);
+        if constexpr (Packed) {
+            // Prefetch before waiting for the previous stage to become visible.
+            // The barrier also protects reuse of the alternate buffer.
+            const unsigned dest=sm+(buffer^BufferBytes)+dst;
+            __syncthreads();
+            if (next<words) {
+                publish<0>(dest,a0); publish<OperandBytes>(dest,b0);
+                publish<2048>(dest,a1); publish<OperandBytes+2048>(dest,b1);
+                publish<4096>(dest,a2); publish<OperandBytes+4096>(dest,b2);
+                publish<6144>(dest,a3); publish<OperandBytes+6144>(dest,b3);
+            }
+        }
         // Row-major 16-byte chunks: chunk c maps to c XOR ((row>>1)&3).
         // Warp row bases are multiples of 64; the swizzle depends only on lane.
         const unsigned chunk=16*((lane>>1)&3);
@@ -111,7 +123,7 @@ __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
             }
         }
         const unsigned dest=sm+(buffer^BufferBytes)+dst;
-        if (next<words) {
+        if (!Packed && next<words) {
             publish<0>(dest,a0); publish<OperandBytes>(dest,b0);
             publish<2048>(dest,a1); publish<OperandBytes+2048>(dest,b1);
             publish<4096>(dest,a2); publish<OperandBytes+4096>(dest,b2);
@@ -126,7 +138,7 @@ __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
             }
         }
         buffer^=BufferBytes;
-        if (next<words) __syncthreads();
+        if (!Packed && next<words) __syncthreads();
     }
     const unsigned r0=mr+wr+lane/4, c0=nc+wc+2*(lane&3);
     int2 cb[8];
