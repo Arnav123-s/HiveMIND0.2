@@ -488,6 +488,9 @@ class BiVote:
             if not output.requires_grad:
                 return
             x = inputs[0].detach().reshape(-1, module.weight.shape[1])
+            # Capture only the batch size: the output owns this gradient hook.
+            # Capturing output itself creates a cycle that retains activations.
+            b = output.shape[0]
 
             def capture_grad(dy):
                 # Linear dW = dY.T @ X, reducing over examples AND token
@@ -506,7 +509,6 @@ class BiVote:
                     if self.ternary_dw:
                         qdy = ternarize_dw(dy)
                     if self.b_filter:
-                        b = output.shape[0]
                         qx = qx.reshape(b, -1, qx.shape[-1])[indices].flatten(0, 1)
                         qdy = qdy.reshape(b, -1, qdy.shape[-1])[indices]
                         qdy = (qdy * scales[:, None, None]).flatten(0, 1)
@@ -774,7 +776,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             eta_mult_history.append(tr.eta_mult.copy())
             if step in (100, 250, 500):
                 threshold_snapshots[str(step)] = [t.flatten().tolist() for t in tr.thresholds]
-        if step == 150: loss150 = round(float(loss), 4)
+        if step == 150: loss150 = round(loss.detach().item(), 4)
         if step == 100:
             with torch.no_grad():
                 probe100 = round(float(F.cross_entropy(

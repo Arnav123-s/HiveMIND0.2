@@ -1,6 +1,7 @@
 """Focused BiVote battery checks, without long experiment cells."""
 import hashlib
 import random
+import weakref
 
 import pytest
 import torch
@@ -508,3 +509,25 @@ def test_alpha_beta_adamw_run_cell(trainer):
 def test_alpha_beta_adamw_requires_bivote():
     with pytest.raises(ValueError, match="BiVote variant flags"):
         lab.run_cell("add", "ste", 2, alpha_beta_adamw=True)
+
+
+@pytest.mark.parametrize("flags", [
+    {"ternary_dw": True, "ortho": True, "alpha_beta_adamw": True},
+    {"lowbit_dw": 1},
+    {"b_filter": .5},
+])
+def test_factor_hook_releases_forward_tensor(flags):
+    model = OneLayer(4, 2)
+    tr = lab.BiVote(model, **flags)
+    for _ in range(3):
+        tr.begin()
+        x = torch.randn(2, 3, 4, requires_grad=True)
+        out = model.linear(x)
+        ref = weakref.ref(out)
+        out.sum().backward()
+        tr.finish(model)
+        del out
+        # The output owns its backward hook, which must not own the output.
+        assert ref() is None
+        assert all(g.grad_fn is None and not g.requires_grad
+                   for g in tr._lowbit_grads.values())
