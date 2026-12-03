@@ -67,6 +67,21 @@ def gen_example(task, rng):
         return ("C:" + s, s) if rng.random() < 0.5 else ("R:" + s, s[::-1])
     raise ValueError(task)
 
+def _curriculum_add(rng, stage):
+    """Draw from the standard addition stream, conditioned on the stage."""
+    if stage == 5:
+        return gen_example("add", rng)
+    digits = (1, 2, 2, 3)[stage - 1]
+    while True:
+        p, a = gen_example("add", rng)
+        left, right = p.split("+")
+        if len(left) != digits or len(right) != digits:
+            continue
+        if stage == 2 and any(int(x) + int(y) >= 10 for x, y in zip(left, right)):
+            continue
+        return p, a
+
+
 TASKS = ["add", "sub", "mul", "logic", "copyrev"]
 
 def held_set(task, n=256, *, seed=None):
@@ -137,10 +152,11 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, curriculum_stage=None):
     seqs, masks = [], []
     for _ in range(bs):
-        p, a = gen_example(task, rng)
+        p, a = (gen_example(task, rng) if curriculum_stage is None
+                else _curriculum_add(rng, curriculum_stage))
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
         eq = len(enc(p))  # index of '=' in full; loss on targets from eq+1 on
@@ -850,13 +866,18 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, curriculum=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    curriculum=True stages addition training by completed-step fraction:
+    single digits, two digits without carries, two digits, three digits,
+    then the standard distribution. The held exam and loss probe stay fixed.
     """
+    if curriculum and task != "add":
+        raise ValueError("curriculum is only supported for task='add'")
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
@@ -915,7 +936,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     prng = random.Random(31337 + TASKS.index(task))
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
-        x, y = make_batch(task, rng, bs)
+        if curriculum:
+            # At the start of step 1, zero steps have been completed.
+            stage = 1 + 5 * (step - 1) // steps
+            x, y = make_batch(task, rng, bs, curriculum_stage=stage)
+        else:
+            x, y = make_batch(task, rng, bs)
         tr.begin()
         loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
