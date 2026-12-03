@@ -43,9 +43,10 @@ __device__ __forceinline__ void compute(unsigned ar, unsigned br, int (&acc)[8][
     }
 }
 
+template<bool Packed>
 __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
                      const uint32_t* __restrict__ b, const int* __restrict__ rows,
-                     const int* __restrict__ cols, int* __restrict__ c, int m, int n, int k) {
+                     const int* __restrict__ cols, void* __restrict__ output, int m, int n, int k, int thresh) {
     // Use relative offsets for XOR slice/buffer steps.
     // Shared offsets below are relative to this symbol, not absolute pointers.
     __shared__ __align__(16) unsigned char storage[2 * BufferBytes];
@@ -132,27 +133,73 @@ __global__ __launch_bounds__(128, 2) void gemm(const uint32_t* __restrict__ a,
     #pragma unroll
     for (int j=0;j<8;++j)
         cb[j]=*reinterpret_cast<const int2*>(cols+c0+8*j);
-    #pragma unroll
-    for (int i=0;i<8;++i) {
-        const int ra=rows[r0+8*i];
+    if constexpr (Packed) {
+        // The final K iteration has no barrier. All warps must finish
+        // reading operands before reusing the first 2 KiB of storage.
+        __syncthreads();
+        auto* packed = reinterpret_cast<uint32_t*>(storage);
+        const unsigned q=lane&3;
         #pragma unroll
-        for (int j=0;j<8;++j) {
-            const unsigned x=static_cast<unsigned>(ra+cb[j].x-acc[i][j][0])>>1;
-            const unsigned y=static_cast<unsigned>(ra+cb[j].y-acc[i][j][1])>>1;
-            int* out=c+static_cast<size_t>(r0+8*i)*n+c0+8*j;
-            asm volatile("st.global.cs.v2.s32 [%0], {%1,%2};"
-                         :: "l"(out), "r"(x), "r"(y) : "memory");
+        for (int i=0;i<8;++i) {
+            const int ra=rows[r0+8*i];
+            uint32_t bits[2]={};
+            #pragma unroll
+            for (int j=0;j<8;++j) {
+                const int x=(ra+cb[j].x-acc[i][j][0])>>1;
+                const int y=(ra+cb[j].y-acc[i][j][1])>>1;
+                const unsigned pair=unsigned(x>=thresh)|(unsigned(y>=thresh)<<1);
+                bits[j/4] |= pair << (8*(j%4)+2*q);
+            }
+            // Each quad owns one row of a 64-column warp tile.
+            // Two butterfly rounds combine four disjoint bit fields.
+            #pragma unroll
+            for (int h=0;h<2;++h) {
+                bits[h] |= __shfl_xor_sync(0xffffffffu,bits[h],1);
+                bits[h] |= __shfl_xor_sync(0xffffffffu,bits[h],2);
+            }
+            if (q==0) {
+                const unsigned slot=4*(wr+lane/4+8*i)+wc/32;
+                packed[slot]=bits[0];
+                packed[slot+1]=bits[1];
+            }
+        }
+        __syncthreads();
+        // One thread per output row, four contiguous words per thread.
+        const uint4 v=reinterpret_cast<const uint4*>(packed)[tid];
+        auto* out=static_cast<uint32_t*>(output)+static_cast<size_t>(mr+tid)*(n/32)+nc/32;
+        asm volatile("st.global.wb.v4.u32 [%0], {%1,%2,%3,%4};"
+                     :: "l"(out), "r"(v.x), "r"(v.y), "r"(v.z), "r"(v.w) : "memory");
+    } else {
+        #pragma unroll
+        for (int i=0;i<8;++i) {
+            const int ra=rows[r0+8*i];
+            #pragma unroll
+            for (int j=0;j<8;++j) {
+                const unsigned x=static_cast<unsigned>(ra+cb[j].x-acc[i][j][0])>>1;
+                const unsigned y=static_cast<unsigned>(ra+cb[j].y-acc[i][j][1])>>1;
+                int* out=static_cast<int*>(output)+static_cast<size_t>(r0+8*i)*n+c0+8*j;
+                asm volatile("st.global.cs.v2.s32 [%0], {%1,%2};"
+                             :: "l"(out), "r"(x), "r"(y) : "memory");
+            }
         }
     }
 }
 } // namespace
 
 cudaError_t configure_bmma() {
-    return cudaFuncSetAttribute(gemm, cudaFuncAttributePreferredSharedMemoryCarveout,
+    cudaError_t status = cudaFuncSetAttribute(gemm<false>, cudaFuncAttributePreferredSharedMemoryCarveout,
+                                cudaSharedmemCarveoutMaxShared);
+    if (status != cudaSuccess) return status;
+    return cudaFuncSetAttribute(gemm<true>, cudaFuncAttributePreferredSharedMemoryCarveout,
                                 cudaSharedmemCarveoutMaxShared);
 }
 
 void launch_bmma(const uint32_t* a, const uint32_t* b, const int* rows,
                  const int* cols, int* c, int m, int n, int k) {
-    gemm<<<(m/Tile)*(n/Tile), Threads>>>(a,b,rows,cols,c,m,n,k);
+    gemm<false><<<(m/Tile)*(n/Tile), Threads>>>(a,b,rows,cols,c,m,n,k,0);
+}
+
+void launch_bmma_packed(const uint32_t* a, const uint32_t* b, const int* rows,
+                        const int* cols, uint32_t* c, int m, int n, int k, int thresh) {
+    gemm<true><<<(m/Tile)*(n/Tile), Threads>>>(a,b,rows,cols,c,m,n,k,thresh);
 }

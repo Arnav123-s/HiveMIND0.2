@@ -94,20 +94,22 @@ struct Case {
     size_t elements;
     Device<uint32_t> a,b;
     Device<int> rows,cols,c;
+    Device<uint32_t> packed;
     Case(int m_, int n_, int k_, Pattern p)
         : m(m_), n(n_), k(k_), elements(static_cast<size_t>(m)*n),
           a(static_cast<size_t>(m)*(k/32)), b(static_cast<size_t>(n)*(k/32)),
-          rows(m), cols(n), c(elements) {
+          rows(m), cols(n), c(elements), packed(elements/32) {
         auto av = make_bits(m,k,p,false), bv = make_bits(n,k,p,true);
         a.upload(av); b.upload(bv);
         rows.upload(counts(av,m,k/32)); cols.upload(counts(bv,n,k/32));
     }
-    void run() {
-        launch_bmma(a.p,b.p,rows.p,cols.p,c.p,m,n,k);
+    void run(bool int32, int thresh) {
+        if (int32) launch_bmma(a.p,b.p,rows.p,cols.p,c.p,m,n,k);
+        else launch_bmma_packed(a.p,b.p,rows.p,cols.p,packed.p,m,n,k,thresh);
         CUDA(cudaGetLastError());
     }
-    bool verify(const char* label) {
-        run();
+    bool verify(const char* label, int thresh) {
+        run(true,thresh);
         Device<int> ref(elements);
         reference<<<static_cast<unsigned>((elements+255)/256),256>>>(a.p,b.p,ref.p,m,n,k/32);
         CUDA(cudaGetLastError());
@@ -120,21 +122,38 @@ struct Case {
             if (got[i]!=want[i]) ++mismatches;
             maxdiff=std::max(maxdiff,std::abs(got[i]-want[i]));
         }
+        size_t packed_mismatches=0;
+        std::vector<uint32_t> packed_host(elements/32);
+        // Cover equality, all-set, all-clear, and mixed outputs, including
+        // the exact threshold requested for the benchmark.
+        std::vector<int> thresholds={-1,0,1,k/4,k/2,k,k+1,thresh};
+        std::sort(thresholds.begin(),thresholds.end());
+        thresholds.erase(std::unique(thresholds.begin(),thresholds.end()),thresholds.end());
+        for (int t : thresholds) {
+            // Poison the destination so missing stores cannot reuse old data.
+            CUDA(cudaMemset(packed.p,0xa5,elements/8));
+            run(false,t);
+            packed.download(packed_host);
+            for (size_t i=0; i<elements; ++i)
+                packed_mismatches += ((packed_host[i/32]>>(i%32))&1u) != unsigned(got[i]>=t);
+        }
         std::cout << "Correctness " << m << "x" << n << "x" << k << " " << label
-                  << ": " << (mismatches ? "FAIL" : "PASS")
-                  << " mismatches=" << mismatches << " max_diff=" << maxdiff << std::endl;
-        return mismatches==0;
+                  << ": " << (mismatches || packed_mismatches ? "FAIL" : "PASS")
+                  << " mismatches=" << mismatches << " max_diff=" << maxdiff
+                  << " packed_mismatches=" << packed_mismatches
+                  << " thresholds=" << thresholds.size() << std::endl;
+        return mismatches==0 && packed_mismatches==0;
     }
 };
 
-static void benchmark(Case& test, int warmup, int iterations) {
-    for (int i=0; i<warmup; ++i) test.run();
+static void benchmark(Case& test, int warmup, int iterations, bool int32, int thresh) {
+    for (int i=0; i<warmup; ++i) test.run(int32,thresh);
     CUDA(cudaDeviceSynchronize());
     // Queue events in one stream; synchronize once after all measured launches.
     std::vector<Event> events(iterations+1);
     for (int i=0; i<iterations; ++i) {
         CUDA(cudaEventRecord(events[i].e));
-        test.run();
+        test.run(int32,thresh);
     }
     CUDA(cudaEventRecord(events.back().e));
     CUDA(cudaEventSynchronize(events.back().e));
@@ -147,6 +166,7 @@ static void benchmark(Case& test, int warmup, int iterations) {
     const double tmac=double(test.m)*test.n*test.k/(mean*1e9);
     std::cout << std::fixed << std::setprecision(4)
               << "Benchmark " << test.m << "x" << test.n << "x" << test.k
+              << " output=" << (int32 ? "int32" : "packed") << " thresh=" << thresh
               << " warmup=" << warmup << " iterations=" << iterations << "\n"
               << "ms/iteration mean=" << mean << " median=" << median
               << " min=" << ms.front() << " max=" << ms.back() << "\n"
@@ -167,16 +187,26 @@ static int number(const char* s) {
 int main(int argc, char** argv) {
     try {
         int m=4096,n=4096,k=4096,iterations=100,warmup=20;
-        bool check_only=false;
+        bool check_only=false, int32=false, custom_thresh=false;
+        int thresh=0;
         for (int i=1; i<argc; ++i) {
             std::string arg=argv[i];
             if (arg=="--help") {
                 std::cout << "bmma_bench [--check-only] [--m M --n N --k K] "
-                             "[--iterations I (>=20)] [--warmup W]\n";
+                             "[--iterations I (>=20)] [--warmup W] [--int32] [--thresh T]\n";
                 return 0;
             }
             if (arg=="--check-only") { check_only=true; continue; }
+            if (arg=="--int32") { int32=true; continue; }
             if (i+1==argc) throw std::runtime_error("missing value for "+arg);
+            if (arg=="--thresh") {
+                size_t pos=0;
+                const std::string value=argv[++i];
+                thresh=std::stoi(value,&pos);
+                if (pos!=value.size()) throw std::runtime_error("expected integer threshold");
+                custom_thresh=true;
+                continue;
+            }
             int v=number(argv[++i]);
             if (arg=="--m") m=v;
             else if (arg=="--n") n=v;
@@ -188,6 +218,7 @@ int main(int argc, char** argv) {
         if (m%128 || n%128 || k%128 || iterations<20 ||
             m>32768 || n>32768 || k>32768 || iterations>100000)
             throw std::runtime_error("M,N,K must be multiples of 128 <=32768; iterations 20..100000");
+        if (!custom_thresh) thresh=k/4;
         cudaDeviceProp prop{};
         CUDA(cudaGetDeviceProperties(&prop,0));
         std::cout << "GPU: " << prop.name << " sm_" << prop.major << prop.minor << std::endl;
@@ -198,23 +229,23 @@ int main(int argc, char** argv) {
         for (int s : {128,256,512}) {
             for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
                 Case test(s,s,s,p);
-                good = test.verify(name(p)) && good;
+                good = test.verify(name(p),thresh) && good;
             }
         }
-        { Case test(128,256,640,Pattern::Random); good=test.verify("random rectangular / K tail") && good; }
-        { Case test(1152,384,640,Pattern::Random); good=test.verify("random tall rectangular / K tail") && good; }
-        { Case test(384,1152,640,Pattern::Random); good=test.verify("raster partial N group / K tail") && good; }
+        { Case test(128,256,640,Pattern::Random); good=test.verify("random rectangular / K tail",thresh) && good; }
+        { Case test(1152,384,640,Pattern::Random); good=test.verify("random tall rectangular / K tail",thresh) && good; }
+        { Case test(384,1152,640,Pattern::Random); good=test.verify("raster partial N group / K tail",thresh) && good; }
         // Exercise all full K=4096 stages even in --check-only mode.
         for (Pattern p : {Pattern::Random,Pattern::Zero,Pattern::One,Pattern::Checker,Pattern::Single}) {
             Case test(128,256,4096,p);
-            good = test.verify(name(p)) && good;
+            good = test.verify(name(p),thresh) && good;
         }
         if (!good) { std::cout << "Correctness FAIL\n"; return 1; }
         if (check_only) { std::cout << "Correctness PASS\n"; return 0; }
         Case test(m,n,k,Pattern::Random);
-        if (!test.verify("benchmark inputs")) { std::cout << "Correctness FAIL\n"; return 1; }
+        if (!test.verify("benchmark inputs",thresh)) { std::cout << "Correctness FAIL\n"; return 1; }
         std::cout << "Correctness PASS\n";
-        benchmark(test,warmup,iterations);
+        benchmark(test,warmup,iterations,int32,thresh);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "ERROR: " << e.what() << "\n";

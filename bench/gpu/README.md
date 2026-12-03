@@ -141,3 +141,31 @@ launch bounds, max-shared carveout, exact chunk XOR swizzle, streaming
 register stores, column-strip raster, and compile/host correctness results.
 Run `python check_round7_layout.py` for the new host-only model.
 The Colab runner clones `codex/kernel-bench-gpu-round7`.
+
+## Round 8 (draft)
+
+The packed epilogue is the default benchmark mode. The round-7 mainloop,
+tile raster, launch bounds and operand staging are unchanged. Packed output
+is row-major `uint32_t[M][N/32]`, with bit `col%32` equal to
+`(AND_dot >= thresh)`. The threshold is a signed kernel parameter and
+defaults to K/4; the dense round-7 path remains selectable.
+
+```sh
+./build.sh NVCCFLAGS='-O3 -arch=sm_75 -std=c++17 -Xptxas=-v'
+./bmma_bench --check-only
+./bmma_bench --thresh 1024
+./bmma_bench --int32
+python check_round8_layout.py
+```
+
+Two XOR-shuffle butterfly rounds combine each quad's bit fields; the quad
+leader writes its two words per row into the first 2 KiB of the existing
+shared allocation. After synchronization, each thread writes its full
+128-bit packed row with one write-back vector store. This reduces the
+CTA's global store instructions from 8,192 to 128 (64x) and output bytes
+from 64 KiB to 2 KiB (32x), without increasing shared-memory allocation.
+
+All 23 existing GPU correctness cases and the actual benchmark inputs
+check both modes, with dense output compared to independent AND/popcount
+and every unpacked bit compared to the dense result at multiple thresholds.
+The Colab runner clones `codex/kernel-bench-gpu-round8`.

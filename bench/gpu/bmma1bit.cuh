@@ -8,3 +8,7 @@
 cudaError_t configure_bmma();
 void launch_bmma(const uint32_t* a, const uint32_t* b, const int* rows,
                  const int* cols, int* c, int m, int n, int k);
+
+// Packed C: M x (N/32), bit col%32 is (AND dot >= thresh).
+void launch_bmma_packed(const uint32_t* a, const uint32_t* b, const int* rows,
+                        const int* cols, uint32_t* c, int m, int n, int k, int thresh);
