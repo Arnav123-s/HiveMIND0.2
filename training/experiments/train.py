@@ -27,8 +27,9 @@ int8 (micro_lab: int16, always clamped to [-127, 127]) and the bits as uint8
 
 Model: micro_lab's Tiny (pre-LayerNorm, bias-free Q/K/V, proj and 4x GELU FFN
 projections, tied byte embedding/head), with rotary positions in place of the
-learned position table when ``rotary=True`` (the full-scale setting). There is no
-activation quantization: micro_lab has none.
+learned position table when ``rotary=True`` (the full-scale setting), and the
+embedding drawn at std dim^-0.5 instead of 1 so the first loss is near ln 256.
+There is no activation quantization: micro_lab has none.
 
 Data: ``fineweb_bytes`` streams FineWeb-Edu sample-10BT in its published order
 (no shuffle); ``SequentialBatches`` reads the train region front to back with no
@@ -108,13 +109,19 @@ class Block(nn.Module):
 class Tiny(nn.Module):
     """Byte-level decoder. Full scale: Tiny(layers=12, dim=768, rotary=True) with
     VOCAB 256, CTX 512 -> 84,934,656 binary linear weights. Heads default to
-    max(4, dim // 64): 4 at dim 64 (micro_lab), 12 at 768, 17 at 1088."""
+    max(4, dim // 64): 4 at dim 64 (micro_lab), 12 at 768, 17 at 1088.
 
-    def __init__(self, layers=12, dim=768, heads=None, rotary=True):
+    The tied byte embedding starts at std ``emb_std`` (default dim ** -0.5) so the
+    first logits are near uniform (loss ~ ln 256). micro_lab's Tiny keeps PyTorch's
+    N(0, 1) embedding, whose tied logits grow with sqrt(dim): first loss ~38 nats
+    at dim 64 but ~233 at dim 768. Pass emb_std=1.0 for micro_lab's init."""
+
+    def __init__(self, layers=12, dim=768, heads=None, rotary=True, emb_std=None):
         super().__init__()
         heads = heads or max(4, dim // 64)
         self.ctx, self.rotary, self.d, self.heads = CTX, rotary, dim, heads
         self.tok = nn.Embedding(VOCAB, dim)
+        nn.init.normal_(self.tok.weight, std=dim ** -0.5 if emb_std is None else emb_std)
         self.pos = None if rotary else nn.Embedding(CTX, dim)
         self.blocks = nn.ModuleList(Block(dim, heads, rotary) for _ in range(layers))
         self.lnf = nn.LayerNorm(dim)

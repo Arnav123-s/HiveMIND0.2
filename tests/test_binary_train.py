@@ -117,6 +117,11 @@ def test_full_scale_shapes_and_state_bytes():
         CH.CTX = old
     model = CH.Tiny(layers=2, dim=64)
     tr = CH.BiVote(model)
+    torch.manual_seed(0)
+    wide = CH.Tiny(layers=2, dim=512)  # tied head starts near uniform at width
+    x = torch.randint(0, 256, (2, 65))
+    with torch.no_grad():
+        assert float(CH.chunked_ce_loss(wide, x[:, :-1], x[:, 1:])) < 7.0  # ln 256 = 5.55
     n = sum(q.weight.numel() for q in tr.layers)
     assert tr.state_bytes() == n + 8 * sum(q.weight.shape[0] for q in tr.layers)
 
