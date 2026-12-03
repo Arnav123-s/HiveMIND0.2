@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 REPO = "https://github.com/Arnav123-s/HiveMIND0.2.git"
-BRANCH = "codex/kernel-bench-gpu-round7"
+BRANCH = "codex/kernel-bench-gpu-round8"
 
 
 def run(*args, cwd=None):
@@ -27,7 +27,7 @@ def main():
         run("git", "clone", "--depth", "1", "--branch", BRANCH, REPO, str(repo))
         run("git", "rev-parse", "HEAD", cwd=repo)
         bench = repo / "bench/gpu"
-        run("bash", "build.sh", cwd=bench)
+        run("bash", "build.sh", "NVCCFLAGS=-O3 -arch=sm_75 -std=c++17 -Xptxas=-v", cwd=bench)
         run("./bmma_bench", "--check-only", cwd=bench)
         run("./bmma_bench", "--m", "4096", "--n", "4096", "--k", "4096",
             "--warmup", "20", "--iterations", "100", cwd=bench)
