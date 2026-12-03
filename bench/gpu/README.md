@@ -5,7 +5,7 @@ C11/GCC harness under `training/experiments/kernel_round2`; it has no CUDA
 build scaffolding to reuse. This independent NVCC benchmark avoids importing
 those experimental trainer-tree files. No trainer code is changed or linked.
 
-## Design
+## Round-4 baseline design (see Round 5 below)
 
 - Logical A is M×K, B is K×N; each A row and B column is packed into
   contiguous uint32 words (bit k%32). C is dense row-major int32.
@@ -111,7 +111,7 @@ The fixed path moves next-buffer ingress earlier and removes loop overhead
 without changing the BMMA count, dense output, or benchmark interface.
 `--check-only` also exercises the fixed K path with all five input patterns.
 
-## Round 4 (current)
+## Round 4 (historical)
 
 See [ROUND4_DIAGNOSIS.md](ROUND4_DIAGNOSIS.md) for the direct rebuilt
 round-2/round-3 SASS comparison and the minimal rolled-loop change.
@@ -119,3 +119,10 @@ The next-tile shared stores are moved into the current stage so both
 global loads precede most of its tensor work. No fixed-K full unroll.
 The GPU correctness cases and Colab runner are unchanged. The host
 model passes; GPU correctness and performance await the T4 rerun.
+
+## Round 5 (draft)
+
+See [ROUND5_DIAGNOSIS.md](ROUND5_DIAGNOSIS.md) for the 64x64 warp
+tile, retained 128x128 CTA, rolled K loops, shared layout, compiler
+and SASS evidence, and remaining T4 correctness and timing gate.
+The Colab runner on this branch clones `codex/kernel-bench-gpu-round5`.
