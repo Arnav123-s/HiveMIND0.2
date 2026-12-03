@@ -51,7 +51,6 @@ __device__ __forceinline__ void mma(unsigned a, unsigned b, int& x, int& y) {
 // At 4096^3, dense C alone is 64 MiB: ~210 us at nominal 320 GB/s T4 DRAM
 // bandwidth if written to DRAM, versus ~229 us total for the 300 T-bMAC/s
 // gate. Output bandwidth is a major constraint, not a measured stall.
-template<bool Fixed>
 __global__ __launch_bounds__(Threads, 2) void gemm(const uint32_t* __restrict__ a, const uint32_t* __restrict__ b,
                      const int* __restrict__ rows, const int* __restrict__ cols,
                      int* __restrict__ c, int n, int k) {
@@ -60,7 +59,7 @@ __global__ __launch_bounds__(Threads, 2) void gemm(const uint32_t* __restrict__ 
     const int mr = blockIdx.y * Tile, nc = blockIdx.x * Tile;
     const int wr = (warp >> 2) * 32, wc = (warp & 3) * 32;
     int acc[4][4][2] = {};
-    const int words = Fixed ? 128 : k / 32;
+    const int words = k / 32;
     const int row = tid / Stage, slice = tid % Stage;
     const int dst = slot(row, slice);
     const uint32_t* ap = a + (mr + row) * words;
@@ -74,38 +73,29 @@ __global__ __launch_bounds__(Threads, 2) void gemm(const uint32_t* __restrict__ 
     reinterpret_cast<uint4*>(sb[0])[dst] = bv;
     __syncthreads();
     int buffer = 0;
-    // Specialize the eight full stages to eliminate loop/address overhead
-    // and expose independent future-stage loads to the instruction scheduler.
-    #pragma unroll (Fixed ? 8 : 1)
+    #pragma unroll 1
     for (int base = 0; base < words; base += Stage * 4) {
         // Fetch the next stage while the current shared tile is still live.
         // Tail lanes contribute zero; alternating buffers need only one CTA
         // barrier between consecutive stages.
         const int next = base + Stage * 4;
-        if constexpr (Fixed) {
-            // All stages are full. Express next-buffer stores before using
-            // the current stage. With full unrolling, the compiler can hoist
-            // global loads across the independent tensor work.
-            if (next < words) {
-                ap += Stage * 4;
-                bp += Stage * 4;
-                reinterpret_cast<uint4*>(sa[buffer ^ 1])[dst] =
-                    *reinterpret_cast<const uint4*>(ap + 4 * slice);
-                reinterpret_cast<uint4*>(sb[buffer ^ 1])[dst] =
-                    *reinterpret_cast<const uint4*>(bp + 4 * slice);
-            }
-        } else {
-            av = {}; bv = {};
-            if (next + 4 * slice < words) {
-                av = *reinterpret_cast<const uint4*>(ap + next + 4 * slice);
-                bv = *reinterpret_cast<const uint4*>(bp + next + 4 * slice);
-            }
+        av = {}; bv = {};
+        if (next + 4 * slice < words) {
+            av = *reinterpret_cast<const uint4*>(ap + next + 4 * slice);
+            bv = *reinterpret_cast<const uint4*>(bp + next + 4 * slice);
         }
         #pragma unroll
         for (int s = 0; s < Stage; ++s) {
             unsigned ar[4], br[4];
             load4(sa[buffer], wr, s, ar);
             load4(sb[buffer], wc, s, br);
+            // Publish the prefetched tile during the current stage, not
+            // after its final BMMA. The other buffer is safe to overwrite
+            // after the preceding CTA barrier. Keep the K loop rolled.
+            if (s == 1 && next < words) {
+                reinterpret_cast<uint4*>(sa[buffer ^ 1])[dst] = av;
+                reinterpret_cast<uint4*>(sb[buffer ^ 1])[dst] = bv;
+            }
             #pragma unroll
             for (int i = 0; i < 4; ++i) {
                 #pragma unroll
@@ -115,10 +105,6 @@ __global__ __launch_bounds__(Threads, 2) void gemm(const uint32_t* __restrict__ 
         }
         if (next < words) {
             buffer ^= 1;
-            if constexpr (!Fixed) {
-                reinterpret_cast<uint4*>(sa[buffer])[dst] = av;
-                reinterpret_cast<uint4*>(sb[buffer])[dst] = bv;
-            }
             __syncthreads();
         }
     }
@@ -146,8 +132,5 @@ __global__ __launch_bounds__(Threads, 2) void gemm(const uint32_t* __restrict__ 
 
 void launch_bmma(const uint32_t* a, const uint32_t* b, const int* rows,
                  const int* cols, int* c, int m, int n, int k) {
-    if (k == 4096)
-        gemm<true><<<dim3(n / Tile, m / Tile), Threads>>>(a, b, rows, cols, c, n, k);
-    else
-        gemm<false><<<dim3(n / Tile, m / Tile), Threads>>>(a, b, rows, cols, c, n, k);
+    gemm<<<dim3(n / Tile, m / Tile), Threads>>>(a, b, rows, cols, c, n, k);
 }
