@@ -152,10 +152,11 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs, *, curriculum_stage=None):
+def make_batch(task, rng, bs, *, curriculum_stage=None, curriculum_mix=0.0):
     seqs, masks = [], []
     for _ in range(bs):
         p, a = (gen_example(task, rng) if curriculum_stage is None
+                or (curriculum_mix and rng.random() < curriculum_mix)
                 else _curriculum_add(rng, curriculum_stage))
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
@@ -866,7 +867,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None, curriculum=False):
+             seed=None, held_seed=None, held_n=None, curriculum=False, curriculum_mix=0.0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -874,10 +875,15 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     None preserves each corresponding legacy default.
     curriculum=True stages addition training by completed-step fraction:
     single digits, two digits without carries, two digits, three digits,
-    then the standard distribution. The held exam and loss probe stay fixed.
+    then the standard distribution. curriculum_mix is the per-example
+    probability of drawing from the standard distribution instead of the
+    current stage. Zero preserves the original training RNG stream.
+    The held exam and loss probe stay fixed.
     """
     if curriculum and task != "add":
         raise ValueError("curriculum is only supported for task='add'")
+    if not 0.0 <= curriculum_mix < 1.0:
+        raise ValueError("curriculum_mix must satisfy 0.0 <= curriculum_mix < 1.0")
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
@@ -939,7 +945,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if curriculum:
             # At the start of step 1, zero steps have been completed.
             stage = 1 + 5 * (step - 1) // steps
-            x, y = make_batch(task, rng, bs, curriculum_stage=stage)
+            mix_kwargs = {"curriculum_mix": curriculum_mix} if curriculum_mix else {}
+            x, y = make_batch(task, rng, bs, curriculum_stage=stage, **mix_kwargs)
         else:
             x, y = make_batch(task, rng, bs)
         tr.begin()
