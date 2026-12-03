@@ -142,3 +142,75 @@ def test_v2_fixed_point_dot_cancellation_and_clipping():
     message = torch.tensor([[3, 3], [3, -3], [-3, 3]], dtype=torch.int32)
     assert lab._intmsg_signed_upstream(message, bits, alpha, beta).tolist() == [
         [0, 0], [-3, 3], [3, -3]]
+
+
+def test_v3_raw_votes_preserve_signed_magnitude_and_v2_default():
+    message = torch.tensor([[1, -1], [3, -3], [3, -3]], dtype=torch.int8)
+    activation = torch.tensor([[1, 1, 1, 0], [0, 1, 1, 0], [0, 0, 1, 0]], dtype=torch.int8)
+    raw = lab._intmsg_votes(message, activation, normalize=False)
+    assert raw.tolist() == [[1, 4, 7, 0], [-1, -4, -7, 0]]
+    # Frozen v2 values, including rounding and signs.
+    expected = [[1, 5, 8, 0], [-1, -5, -8, 0]]
+    assert lab._intmsg_votes(message, activation).tolist() == expected
+    assert lab._intmsg_votes(message, activation, normalize=True).tolist() == expected
+    # A louder neighbour changes v2's vote for the first weight, not v3's.
+    activation[0, 2] = 0
+    activation[1:, 2] = 0
+    assert lab._intmsg_votes(message, activation, normalize=False)[0, 0] == 1
+    assert lab._intmsg_votes(message, activation)[0, 0] == 2
+
+
+def test_v3_credit_accumulates_unit_votes_and_preserves_decay():
+    for gamma, steps, expected_counter, expected_bit in ((1, 64, 32, 1), (0.98, 256, 50, 0)):
+        tr = lab.IntMsg(lab.Tiny(d=16, layers=1), signed_upstream=True,
+                        normalize_votes=False, gamma=gamma, tau=64)
+        i = 0
+        layer = tr.layers[i]
+        with torch.no_grad():
+            tr.state[i].zero_()
+            tr.evid[i].zero_()
+            message = torch.zeros((1, layer.weight.shape[0]), dtype=torch.int32)
+            message[0, 0] = 1
+            activation = torch.zeros((1, layer.weight.shape[1]), dtype=torch.int8)
+            activation[0, 0] = 1
+            for step in range(1, steps + 1):
+                tr._inputs[i] = activation
+                tr._credit(layer, message)
+                if gamma == 1 and step < 64:
+                    assert tr.evid[i][0, 0] == step
+                    assert tr.flips == 0
+                elif gamma == 0.98:
+                    assert tr.evid[i][0, 0] <= 50
+                    assert tr.flips == 0
+            if gamma == 1:
+                assert tr.evid[i][0, 0] == expected_counter
+            assert tr.state[i][0, 0] == expected_bit
+            assert tr.flips == expected_bit
+
+
+def test_v3_off_matches_v2_credit_and_counter_updates():
+    tr = lab.IntMsg(lab.Tiny(d=16, layers=1), signed_upstream=True)
+    assert tr.normalize_votes is True
+    i = 0
+    layer = tr.layers[i]
+    generator = torch.Generator().manual_seed(42)
+    with torch.no_grad():
+        bits = tr.state[i].clone()
+        counter = tr.evid[i].clone()
+        rng = torch.Generator().set_state(tr.rng.get_state())
+        flips = 0
+        for _ in range(32):
+            message = torch.randint(-3, 4, (9, layer.weight.shape[0]), generator=generator, dtype=torch.int32)
+            activation = torch.randint(-1, 2, (9, layer.weight.shape[1]), generator=generator, dtype=torch.int32)
+            # Exact pre-v3 formula and pre-flip signed propagation.
+            credit = message.T @ activation
+            peak = credit.abs().amax(dim=1, keepdim=True).clamp(min=1)
+            vote = credit.sign() * ((8 * credit.abs() + peak // 2) // peak)
+            upstream = lab._intmsg_signed_upstream(message, bits, tr.alpha[i], tr.beta[i])
+            flips += lab._intmsg_counter(bits, counter, vote, tr.gamma_num, tr.tau, rng)
+            tr._inputs[i] = activation
+            assert torch.equal(tr._credit(layer, message), upstream)
+            assert torch.equal(tr.state[i], bits)
+            assert torch.equal(tr.evid[i], counter)
+            assert torch.equal(tr.rng.get_state(), rng.get_state())
+            assert tr.flips == flips
