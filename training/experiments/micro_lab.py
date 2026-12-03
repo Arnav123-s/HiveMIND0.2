@@ -302,6 +302,50 @@ def _lowbit_factor(v, bits, rng):
     return v.sign() * q * unit
 
 
+def ternarize_dw(g):
+    """Deadzone-ternarize the upstream factor G (example-token rows, output columns)."""
+    tau = 0.7 * g.abs().mean(dim=0, keepdim=True)
+    return (g > tau).to(g.dtype) - (g < -tau).to(g.dtype)
+
+
+def _filter_batch(g, fraction, rng):
+    """Select whole samples from exact G (B, ..., output features).
+
+    Energy e_b = sum(abs(G_b)); budget = round(fraction * B).
+    Keep top_k = budget // 2 by energy at weight 1 (ties by index).
+    Draw sampled_k = budget - top_k without replacement from the remainder,
+    weighted by e_b, and scale each sampled row by 1/p_b, where p_b =
+    e_b / sum(remaining energies) before any draws. If that sum is zero,
+    sample uniformly (p_b = 1 / remaining count). If positive support is
+    exhausted mid-draw, fill uniformly from zero-energy samples: their
+    gradient contribution is zero regardless of weight.
+    """
+    b = g.shape[0]
+    budget = round(fraction * b)
+    top_k = budget // 2
+    sampled_k = budget - top_k
+    energy = g.reshape(b, -1).abs().sum(dim=1)
+    order = energy.argsort(descending=True, stable=True)
+    top, remaining = order[:top_k], order[top_k:]
+    weights = energy[remaining]
+    if not sampled_k:
+        return top, g.new_ones(top_k)
+    if weights.sum() == 0:
+        probs = torch.full_like(weights, 1 / remaining.numel())
+    else:
+        probs = weights / weights.sum()
+    positive = int((probs > 0).sum())
+    n = min(positive, sampled_k)
+    draws = torch.multinomial(probs, n, replacement=False, generator=rng)
+    scales = probs[draws].reciprocal()
+    if n < sampled_k:
+        zeros = (probs == 0).nonzero().flatten()
+        extra = zeros[torch.randperm(zeros.numel(), generator=rng)[:sampled_k - n]]
+        draws = torch.cat((draws, extra))
+        scales = torch.cat((scales, g.new_ones(extra.numel())))
+    return torch.cat((top, remaining[draws])), torch.cat((g.new_ones(top_k), scales))
+
+
 def _active_rows(g, cursor):
     """Top ceil(rows/4) by L1 energy, ties in row-index order.
 
@@ -344,7 +388,11 @@ class BiVote:
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
                  ortho=False, pwm=False, trace=False, freeze_from=None,
                  stagger=False, servo=False, kawasaki=False,
-                 lowbit_dw=0, row_gate=False, counter_bits=8):
+                 lowbit_dw=0, row_gate=False, counter_bits=8,
+                 ternary_dw=False, b_filter=0.0):
+        if not 0.0 <= b_filter < 1.0:
+            raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
+        self.ternary_dw, self.b_filter = ternary_dw, b_filter
         if lowbit_dw not in (0, 1, 2) or counter_bits not in (4, 8):
             raise ValueError("lowbit_dw must be 0, 1 or 2; counter_bits must be 4 or 8")
         if counter_bits == 4 and (stagger or servo or kawasaki):
@@ -412,7 +460,7 @@ class BiVote:
              {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
-        if lowbit_dw:
+        if lowbit_dw or ternary_dw or b_filter:
             for i, m in enumerate(self.layers):
                 m.register_forward_hook(self._capture_factors(i))
 
@@ -428,9 +476,21 @@ class BiVote:
                 # Only the counter vote sees this estimate: exact autograd
                 # gradients still train shared parameters and alpha/beta.
                 with torch.no_grad():
+                    if self.b_filter:
+                        indices, scales = _filter_batch(dy, self.b_filter, self.rng)
                     dy = dy.reshape(-1, module.weight.shape[0])
-                    qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng)
-                    qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng)
+                    qx, qdy = x, dy
+                    if self.lowbit_dw:
+                        qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng)
+                        if not self.ternary_dw:
+                            qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng)
+                    if self.ternary_dw:
+                        qdy = ternarize_dw(dy)
+                    if self.b_filter:
+                        b = output.shape[0]
+                        qx = qx.reshape(b, -1, qx.shape[-1])[indices].flatten(0, 1)
+                        qdy = qdy.reshape(b, -1, qdy.shape[-1])[indices]
+                        qdy = (qdy * scales[:, None, None]).flatten(0, 1)
                     g = qdy.T @ qx
                     if i in self._lowbit_grads:
                         self._lowbit_grads[i].add_(g)
@@ -540,7 +600,7 @@ class BiVote:
                 inst = self._inst_bits[i]  # bits actually used this step
                 self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                raw_vote = self._lowbit_grads[i] if self.lowbit_dw else g
+                raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
                 gv = ns3(raw_vote) if self.ortho else raw_vote
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
@@ -617,13 +677,23 @@ class BiVote:
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
 # ---------------------------------------------------------------- one cell
-def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
+def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
-             lowbit_dw=0, row_gate=False, counter_bits=8):
+             lowbit_dw=0, row_gate=False, counter_bits=8,
+             ternary_dw=False, b_filter=0.0, *, trainer=None):
+    # Accept the Colab-facing trainer keyword while retaining trainer_name.
+    if trainer is not None:
+        if trainer_name is not None and trainer_name != trainer:
+            raise ValueError("trainer and trainer_name disagree")
+        trainer_name = trainer
+    if trainer_name is None or steps is None:
+        raise TypeError("trainer and steps are required")
+    if not 0.0 <= b_filter < 1.0:
+        raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8) and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter) and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234)  # same init for every trainer on this task/dim
@@ -636,16 +706,19 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
                     servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
-                    row_gate=row_gate, counter_bits=counter_bits)
+                    row_gate=row_gate, counter_bits=counter_bits,
+                    ternary_dw=ternary_dw, b_filter=b_filter)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
-                    row_gate=row_gate, counter_bits=counter_bits)
+                    row_gate=row_gate, counter_bits=counter_bits,
+                    ternary_dw=ternary_dw, b_filter=b_filter)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
                     kawasaki=kawasaki, lowbit_dw=lowbit_dw,
-                    row_gate=row_gate, counter_bits=counter_bits)
+                    row_gate=row_gate, counter_bits=counter_bits,
+                    ternary_dw=ternary_dw, b_filter=b_filter)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -697,6 +770,8 @@ def run_cell(task, trainer_name, steps, bs=256, dim=64, votes=16, gate=True,
                 "counter_bits": counter_bits, "tau_scale": tr.tau_scale,
                 "effective_tau": tr.effective_tau}
                if lowbit_dw or row_gate or counter_bits != 8 else {}),
+            **({"ternary_dw": ternary_dw, "b_filter": b_filter}
+               if ternary_dw or b_filter else {}),
             "buckets": getattr(tr, "buckets", None),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}

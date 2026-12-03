@@ -303,3 +303,140 @@ def test_simulation_cell_smoke(flags):
     result = lab.run_cell("logic", "bin-bivote", 2, bs=8, dim=16, **flags)
     for key, value in flags.items():
         assert result[key] == value
+
+
+def test_ternarize_dw_deadzone():
+    # Column means are 2, 10, 0; thresholds 1.4, 7, 0.
+    g = torch.tensor([[4., -20., 0.], [-2., 10., 0.],
+                      [1., 5., 0.], [-1., -5., 0.]])
+    expected = torch.tensor([[1., -1., 0.], [-1., 1., 0.],
+                             [0., 0., 0.], [0., 0., 0.]])
+    assert torch.equal(lab.ternarize_dw(g), expected)
+    # Strict inequality at the threshold.
+    assert lab.ternarize_dw(torch.tensor([[7.], [13.]])).tolist() == [[0.], [1.]]
+
+
+def test_batch_filter_budget_and_inverse_probability():
+    g = torch.tensor([[[6.], [4.]], [[1.], [2.]], [[-2.], [0.]],
+                      [[0.], [1.]], [[0.], [0.]]])
+    idx, scale = lab._filter_batch(g, .8, torch.Generator().manual_seed(7))
+    assert idx[:2].tolist() == [0, 1]
+    assert set(idx[2:].tolist()) == {2, 3}
+    assert idx.unique().numel() == 4
+    assert torch.equal(scale[:2], torch.ones(2))
+    energy = g.abs().sum((1, 2))
+    torch.testing.assert_close(scale[2:], 3 / energy[idx[2:]])
+    idx, scale = lab._filter_batch(torch.zeros_like(g), .8,
+                                   torch.Generator().manual_seed(7))
+    assert idx.unique().numel() == 4
+    assert scale.tolist() == [1., 1., 3., 3.]
+    idx, scale = lab._filter_batch(g, .01, torch.Generator().manual_seed(7))
+    assert idx.numel() == scale.numel() == 0
+
+
+def _small_pwm(flags, seed=7):
+    torch.set_num_threads(1)
+    torch.manual_seed(1234)
+    model = lab.Tiny(d=16, layers=1)
+    tr = lab.BiVote(model, tau=8, total_steps=5, ortho=True, pwm=True,
+                    seed=seed, **flags)
+    rng = random.Random(555)
+    for step in range(1, 6):
+        x, y = lab.make_batch("add", rng, 8)
+        tr.begin()
+        torch.nn.functional.cross_entropy(
+            model(x).reshape(-1, lab.VOCAB), y.reshape(-1)).backward()
+        tr.finish(model, done=step / 5)
+    return torch.cat([e.flatten() for e in tr.evid]), torch.cat([
+        p.detach().flatten() for p in model.parameters()])
+
+
+@pytest.mark.parametrize("flags", [{"ternary_dw": True}, {"b_filter": .3}])
+def test_vote_sim_engagement(flags):
+    evidence, weights = _small_pwm({})
+    changed_evidence, changed_weights = _small_pwm(flags)
+    assert not torch.equal(evidence, changed_evidence)
+    assert not torch.equal(weights, changed_weights)
+    result = lab.run_cell(task="add", trainer="bin-pwm", steps=2,
+                          bs=8, dim=16, tau=8, **flags)
+    for key, value in flags.items():
+        assert result[key] == value
+
+
+def test_batch_filter_seed_determinism():
+    a = _small_pwm({"b_filter": .3})
+    b = _small_pwm({"b_filter": .3})
+    c = _small_pwm({"b_filter": .3}, seed=8)
+    assert all(torch.equal(x, y) for x, y in zip(a, b))
+    assert any(not torch.equal(x, y) for x, y in zip(a, c))
+
+
+@pytest.mark.parametrize("flags", [{"ternary_dw": True}, {"b_filter": .5}])
+def test_vote_sim_keeps_exact_optimizer_gradients(flags):
+    x = torch.arange(24, dtype=torch.float32).reshape(4, 3, 2) / 10
+    dy = torch.tensor([[[1., 2.], [3., -1.], [0., 1.]],
+                       [[-1., 2.], [1., 1.], [4., -2.]],
+                       [[2., 0.], [1., 3.], [1., -1.]],
+                       [[-2., 1.], [1., -4.], [0., 3.]]])
+    trainers = []
+    for kw in ({}, flags):
+        torch.manual_seed(1234)
+        model = OneLayer(2, 2)
+        tr = lab.BiVote(model, **kw)
+        tr.begin()
+        inp = x.clone().requires_grad_()
+        (model.linear(inp) * dy).sum().backward()
+        if kw:
+            if "ternary_dw" in kw:
+                expected = lab.ternarize_dw(dy.flatten(0, 1)).T @ x.flatten(0, 1)
+            else:
+                idx, scales = lab._filter_batch(dy, .5, torch.Generator().manual_seed(8))
+                expected = (dy[idx] * scales[:, None, None]).flatten(0, 1).T @ x[idx].flatten(0, 1)
+            assert torch.equal(tr._lowbit_grads[0], expected)
+        tr.finish(model)
+        trainers.append((tr, inp.grad, model.linear.weight.grad))
+    a, b = trainers
+    for first, second in ((a[0].log_a[0], b[0].log_a[0]),
+                          (a[0].beta[0], b[0].beta[0]),
+                          (a[1], b[1]), (a[2], b[2])):
+        assert torch.equal(first, second)
+
+
+@pytest.mark.parametrize("flags", [{}, {"ternary_dw": False, "b_filter": 0.0}])
+def test_binary_speed_sims2_golden(monkeypatch, flags):
+    # Captured before editing on 62a08eac88dd2f5cec6dec2dbb076b7d6f532d7d.
+    # Hash each step's installed parameters, bits, evidence and RNG state.
+    torch.set_num_threads(1)
+    digest = hashlib.sha256()
+
+    class Capture(lab.BiVote):
+        def finish(self, model, done=0.):
+            super().finish(model, done)
+            for p in model.parameters():
+                digest.update(p.detach().numpy().astype("<f4").tobytes())
+            for bit, counter in zip(self.state, self.evid):
+                digest.update(bit.to(torch.uint8).numpy().tobytes())
+                digest.update(counter.numpy().astype("<i2").tobytes())
+            digest.update(self.rng.get_state().numpy().tobytes())
+
+    monkeypatch.setattr(lab, "BiVote", Capture)
+    result = lab.run_cell("add", "bin-pwm", steps=5, bs=8, dim=16,
+                          gamma=.98, tau=8, **flags)
+    result.pop("wall_s")
+    assert result == {
+        "bit_balance": .4914, "buckets": [], "curve": [[5, 0.0]],
+        "dim": 16, "exact_match": 0.0, "final_train_loss": 6.5877,
+        "flips": 4172, "gamma": .98, "gate": True, "kawasaki": False,
+        "loss150": None, "probe100": None, "probe450": None, "servo": False,
+        "stagger": False, "steps": 5, "steps_to_90": None, "swap_flips": 0,
+        "swaps": 0, "task": "add", "tau": 8, "trainer": "bin-pwm", "votes": 16,
+    }
+    assert digest.hexdigest() == "b8529b87f48b9a527e3882104658c63093ec1d4d2fba463cf4c1cc56ec644886"
+
+
+@pytest.mark.parametrize("value", [-.1, 1., 1.1, float("nan")])
+def test_invalid_batch_filter(value):
+    with pytest.raises(ValueError, match="b_filter"):
+        lab.run_cell("add", "bin-pwm", 2, b_filter=value)
+    with pytest.raises(ValueError, match="b_filter"):
+        lab.BiVote(OneLayer(), b_filter=value)
