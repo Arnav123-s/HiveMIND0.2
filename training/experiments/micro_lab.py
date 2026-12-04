@@ -197,11 +197,59 @@ class STE:
         nn.utils.clip_grad_norm_(model.parameters(), 1.0); self.opt.step()
     def balance(self): return None
 
-class Vote:
+def _validate_telemetry_window(window):
+    if window is not None and (
+            not isinstance(window, tuple) or len(window) != 2
+            or any(type(step) is not int for step in window)
+            or not 1 <= window[0] <= window[1]):
+        raise ValueError("flip_telemetry_window must be a pair of positive, ordered step indices")
+
+
+class _FlipTelemetry:
+    """Observe actual bit transitions in an inclusive, one-based window."""
+    def _init_flip_telemetry(self, window):
+        _validate_telemetry_window(window)
+        self.flip_telemetry_window = window
+        if window is not None:
+            self._window_flip_counts = [
+                torch.zeros_like(st, dtype=torch.int32) for st in self.state]
+
+    def _window_active(self, step):
+        window = self.flip_telemetry_window
+        return window is not None and window[0] <= step <= window[1]
+
+    def flip_telemetry_summary(self):
+        # Event shares partition flips; weight-class shares partition weights.
+        # Their denominators differ, so do not add locked_weight_share to
+        # the two event shares. With no events both event shares are zero.
+        counts = self._window_flip_counts
+        layer_totals = [int(c.sum()) for c in counts]
+        total = sum(layer_totals)
+        weights = sum(c.numel() for c in counts)
+        thrashers = sum(int((c >= 3).sum()) for c in counts)
+        movers = sum(int(((c >= 1) & (c <= 2)).sum()) for c in counts)
+        locked = weights - thrashers - movers
+        thrasher_flips = sum(int(c[c >= 3].sum()) for c in counts)
+        return {
+            "total_window_flips": total,
+            "thrasher_flip_share": thrasher_flips / total if total else 0.0,
+            "mover_flip_share": (total - thrasher_flips) / total if total else 0.0,
+            "locked_weight_share": locked / weights,
+            "weight_class_shares": {
+                "thrashers": thrashers / weights,
+                "movers": movers / weights,
+                "locked": locked / weights,
+            },
+            "per_layer_window_flips": layer_totals,
+        }
+
+
+class Vote(_FlipTelemetry):
     """Median-gated sign-vote counter (scratch Direct mechanism).
     kind 'ternary' (passive reference, votes=32) or 'binary' with offset
     'raw' | 'half' | 'center' | 'routeA' (learned per-row beta shift)."""
-    def __init__(self, model, kind, offset="center", votes=16, gate=True, lr=1e-3):
+    def __init__(self, model, kind, offset="center", votes=16, gate=True, lr=1e-3,
+                 flip_telemetry_window=None):
         self.kind, self.offset, self.V, self.gate = kind, offset, votes, gate
         self.layers = model.qlinears()
         own = {id(m.weight) for m in self.layers}
@@ -220,6 +268,11 @@ class Vote:
                     self.beta.append(nn.Parameter(torch.zeros(w0.shape[0]))
                                      if offset == "routeA" else None)
                 self.count.append(torch.zeros_like(w0, dtype=torch.int16))
+        if flip_telemetry_window is not None and kind != "binary":
+            raise ValueError("flip_telemetry_window requires a binary trainer")
+        self._init_flip_telemetry(flip_telemetry_window)
+        if flip_telemetry_window is not None:
+            self._telemetry_step = 0
         params = [p for p in model.parameters() if id(p) not in own] + self.log_s
         params += [b for b in self.beta if b is not None]
         self.opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.95))
@@ -239,6 +292,10 @@ class Vote:
                 m.weight.data.copy_(self._eff(i)[0])
     def begin(self): self.opt.zero_grad(set_to_none=True)
     def finish(self, model, done=0.0):
+        if self.flip_telemetry_window is not None:
+            self._telemetry_step += 1
+        record_window = (self.flip_telemetry_window is not None
+                         and self._window_active(self._telemetry_step))
         with torch.no_grad():
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
@@ -264,6 +321,8 @@ class Vote:
                     flip = up | dn
                     self.state[i] = torch.where(up, torch.ones_like(st), st)
                     self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
+                if record_window:
+                    self._window_flip_counts[i].add_(flip)
                 self.flips += int(flip.sum())
                 c.masked_fill_(over, 0)
         self.opt.step()
@@ -375,7 +434,7 @@ def _validate_flip_schedule(schedule):
         raise ValueError(f"unknown flip_schedule {schedule!r}; expected one of {FLIP_SCHEDULES}")
 
 
-class BiVote:
+class BiVote(_FlipTelemetry):
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
     rounding, Schmitt-trigger flips (tau, reset +-32), flip governor.
@@ -402,7 +461,7 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, flip_telemetry_window=None):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
@@ -486,6 +545,7 @@ class BiVote:
                 self.eta_mult.append(1.0)
                 self._seen.append(torch.zeros_like(w0, dtype=torch.bool))
                 self._bseen.append(torch.zeros_like(w0, dtype=torch.bool))
+        self._init_flip_telemetry(flip_telemetry_window)
         shared = [p for p in model.parameters() if id(p) not in own]
         if alpha_beta_adamw:
             # Every row of a layer starts at the same fan-in scale. One group
@@ -673,6 +733,8 @@ class BiVote:
                 e = self._reset(i, e, up, dn, threshold)
                 row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
                 nf = int(flip.sum())
+                if self._window_active(self.step_n):
+                    self._window_flip_counts[i].add_(flip)
                 pairs = 0
                 if self.kawasaki and not frozen:
                     su, sd = self._kawasaki_masks(self.state[i], e, threshold)
@@ -687,6 +749,8 @@ class BiVote:
                     pairs = int(su.sum())
                     self.swaps += pairs
                     self.swap_flips += 2 * pairs
+                    if self._window_active(self.step_n):
+                        self._window_flip_counts[i].add_(su | sd)
                     flip |= su | sd
                     if self.servo:
                         row_flips += (su | sd).sum(dim=1, keepdim=True)
@@ -838,6 +902,8 @@ class BiVote:
                 nf = int(flip.sum())
                 self.flips += nf
                 self._record_flips(i, flip)
+                if self._window_active(self.step_n):
+                    self._window_flip_counts[i].add_(flip)
                 if self.servo and not frozen:
                     self._servo_update(i, flip.float().mean(dim=1, keepdim=True))
                 if self.trace:
@@ -880,7 +946,7 @@ _TRAINER_STATE = (
     "flips", "swaps", "swap_flips", "step_n", "t", "eta_mult", "thresholds",
     "flip_ema", "_row_cursors", "_last_flip", "_inst_bits", "_seen", "_bseen",
     "_bflips", "buckets", "total_flip_count", "reversed_flips", "margin_scale",
-    "_lowbit_grads",
+    "_lowbit_grads", "_window_flip_counts", "_telemetry_step",
 )
 _TRAINER_RNG = ("rng", "_lowbit_rng", "_schedule_rng")
 
@@ -956,7 +1022,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False, flip_telemetry_window=None):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -965,6 +1031,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
+    flip_telemetry_window=(first, last) observes committed binary flips
+    over inclusive one-based steps, independently of margin telemetry.
 
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
@@ -1007,6 +1075,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    _validate_telemetry_window(flip_telemetry_window)
+    if flip_telemetry_window is not None:
+        if not trainer_name.startswith("bin-"):
+            raise ValueError("flip_telemetry_window requires a binary trainer")
+        config["flip_telemetry_window"] = flip_telemetry_window
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1022,14 +1095,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, flip_telemetry_window=flip_telemetry_window, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, flip_telemetry_window=flip_telemetry_window, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -1037,9 +1110,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, flip_telemetry_window=flip_telemetry_window, **bivote_seed)
     elif trainer_name.startswith("bin-"):
-        tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
+        tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate,
+                  flip_telemetry_window=flip_telemetry_window)
     else:
         raise ValueError(trainer_name)
     rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
@@ -1143,6 +1217,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             **({"margin_gate": True} if margin_gate else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
+            **({"flip_telemetry": tr.flip_telemetry_summary()}
+               if flip_telemetry_window is not None else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
