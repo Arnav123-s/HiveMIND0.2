@@ -19,6 +19,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
     bin-half   {0,1} counter, W = a*(b - 1/2)        (fixed shift beta=-a/2)
     bin-center {0,1} counter, W = a*(b - rho_row)    (row-mean offset)
     bin-routeA {0,1} counter, W = a*b + beta         (Route A: learned shift)
+    bin-expbd  E-XPBD Stage 1 on recalibrated Route A + BiVote-8 + NS-3.
     bin-bivote {0,1} BiVote-8 on Route A weights: row-RMS-normalized votes,
                leaky int8 counter (gamma=0.95) + stochastic rounding,
                Schmitt flips (tau=64, reset +-32), per-layer flip governor,
@@ -659,8 +660,9 @@ class BiVote:
                     e = torch.where(active, e, self.evid[i])
                 st = self.state[i]
                 threshold = self._threshold(i)
-                up = (st == 0) & (e >= threshold)
-                dn = (st == 1) & (e <= -threshold)
+                potential = self._flip_potentials(i, e)
+                up = (st == 0) & (potential >= threshold)
+                dn = (st == 1) & (potential <= -threshold)
                 if active is not None:
                     up, dn = up & active, dn & active
                 if frozen:
@@ -702,6 +704,9 @@ class BiVote:
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
                 self._record_flips(i, st != self.state[i])
         self._finish_step()
+
+    def _flip_potentials(self, i, e):
+        return e
 
     def _vote_evidence(self, i, g, eta):
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
@@ -925,13 +930,124 @@ class _FlipDiagnostics:
             "multi_flip_row_events": self.events,
         }
 
+# ---------------------------------------------------------------- E-XPBD Stage 1
+# All strain quantities are in vote units, not the diagnostic shock ratio.
+EXPBD_K = 2
+EXPBD_TAU_0 = 48
+EXPBD_RHO_ROW = 16
+EXPBD_ALPHA_REST = 0.25
+EXPBD_ALPHA_COV = 1.0
+EXPBD_LAMBDA_MAX = 10.0
+EXPBD_ETA_U = 0.0
+
+
+@torch.no_grad()
+def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U):
+    """Return new FP32 potentials; neither the rest shape V nor bits are mutated.
+
+    Unit inverse mass, unit step: compliant rest projection dx=(V-X)/(1+alpha).
+    In the staging band, use signed excursion d=sign(flip)*clamp(p-48,0,16).
+    Excess joint strain is alpha_cov*d.T@(C-I)@d/(tau-48), in vote units.
+    The diagonal is independent motion, not correlation shock. A full-width
+    perfectly correlated same-direction pair has strain 32, a swap -32.
+    Threshold crossings saturate the staging excursion at the upper endpoint.
+    Project infeasible crossings to the largest FP32 value below threshold;
+    the next iteration can retry them. The legal leader survives, and votes
+    remain available for future steps. Identity is represented by None.
+    """
+    direction = 1 - 2 * bits
+    x = x.clone()
+    if eta_u:
+        x = x + eta_u * (v.float() - previous_v.float())
+    v_before = v.clone()
+    below = torch.nextafter(x.new_tensor(float(tau)), x.new_tensor(0.0))
+    width = tau - EXPBD_TAU_0
+    for _ in range(EXPBD_K):
+        x = x + (v.float() - x) / (1 + EXPBD_ALPHA_REST)
+        p = direction * x
+        crossing = p >= tau
+        # Only simultaneous prospective crossings can cause a joint shock.
+        # Stable evidence order makes ties deterministic (column order).
+        minimum = EXPBD_RHO_ROW if corr is None else 1
+        for row in torch.where(crossing.sum(dim=1) > minimum)[0].tolist():
+            cols = torch.where(crossing[row])[0]
+            order = (direction[row, cols] * v[row, cols]).argsort(descending=True, stable=True)
+            cols = cols[order]
+            if corr is None:
+                rejected = cols[EXPBD_RHO_ROW:]
+            else:
+                # Local signed correlation Gram matrix: independent motion
+                # contributes zero; a cancelling opposite-direction pair
+                # contributes negative strain and is admitted together.
+                d = direction[row, cols].double() * (
+                    p[row, cols] - EXPBD_TAU_0).clamp(0, width).double()
+                cross = corr[cols[:, None], cols[None, :]] * d[:, None] * d[None, :]
+                cross = cross * (EXPBD_ALPHA_COV / width)
+                cross.fill_diagonal_(0)
+                accepted, deferred = [], []
+                strain = 0.0
+                for j in range(len(cols)):
+                    proposed = strain + 2 * float(cross[j, accepted].sum())
+                    if len(accepted) < EXPBD_RHO_ROW and proposed <= EXPBD_LAMBDA_MAX:
+                        accepted.append(j)
+                        strain = proposed
+                    else:
+                        deferred.append(j)
+                rejected = cols[deferred]
+            x[row, rejected] = direction[row, rejected] * below
+    assert torch.equal(v, v_before), "E-XPBD must not overwrite votes"
+    return x
+
+
+class EXPBD(BiVote):
+    """Opt-in Route A recalibrated + BiVote-8 + NS-3 with separate X and V."""
+    def __init__(self, model, *, total_steps=500, seed=7, trace=False,
+                 freeze_from=None, expbd_identity=False):
+        super().__init__(model, gamma=0.98, tau=64, total_steps=total_steps,
+                         seed=seed, trace=trace, freeze_from=freeze_from,
+                         ortho=True, alpha_beta_adamw=True)
+        self.x = [v.float() for v in self.evid]
+        self.expbd_identity = expbd_identity
+        # Reuse the diagnostics branch's exact activation EMA hook. It is
+        # independent of optional reporting; identity never installs it.
+        self._expbd_moments = None if expbd_identity else _FlipDiagnostics(self.layers)
+
+    def begin(self):
+        super().begin()
+        if self._expbd_moments is not None:
+            self._expbd_moments.active = True
+
+    def finish(self, model, done=0.0, *, refresh_votes=None):
+        if self._expbd_moments is not None:
+            self._expbd_moments.active = False
+        super().finish(model, done, refresh_votes=refresh_votes)
+
+    def _flip_potentials(self, i, e):
+        corr = None
+        if self._expbd_moments is not None:
+            a = self._expbd_moments.moments[self.layers[i]]
+            diag = a.diagonal()
+            scale = torch.where(diag > 0, diag.sqrt(), 1.0)
+            corr = a / scale[:, None] / scale[None, :]
+            corr.fill_diagonal_(1.0)
+        self.x[i] = _expbd_solve(self.x[i], e, self.evid[i], self.state[i], corr)
+        return self.x[i]
+
+    def _reset(self, i, e, up, dn, threshold):
+        # Ordinary committed-flip resets are still part of BiVote, outside
+        # the solve. Deferred bits retain their updated votes and projected X.
+        e = super()._reset(i, e, up, dn, threshold)
+        self.x[i] = torch.where(up | dn, e.float(), self.x[i])
+        return e
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
-             gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
+             gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None, diagnostics=False):
+             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -940,6 +1056,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     diagnostics=True adds run-wide committed binary flip telemetry (no PWM
     previews or transient changes). No multi-flip events means a null shock
     ratio; non-binary trainers have no binary row observations.
+    bin-expbd fixes the shipping stack at gamma=0.98, tau=64 and
+    recalibrated Route A; expbd_identity=True removes only correlations.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -949,11 +1067,18 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         trainer_name = trainer
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
+    if gamma is None:
+        gamma = 0.98 if trainer_name == "bin-expbd" else 0.95
+    if expbd_identity and trainer_name != "bin-expbd":
+        raise ValueError("expbd_identity requires bin-expbd")
+    if trainer_name == "bin-expbd" and (gamma != 0.98 or tau != 64):
+        raise ValueError("E-XPBD Stage 1 requires gamma=0.98 and tau=64")
+
     if not 0.0 <= b_filter < 1.0:
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name != "bin-expbd") or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
@@ -963,6 +1088,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = STE(model)
     elif trainer_name == "ternary":
         tr = Vote(model, "ternary", votes=32)
+    elif trainer_name == "bin-expbd":
+        tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
+                   expbd_identity=expbd_identity, **bivote_seed)
+        alpha_beta_adamw = True
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     trace=trace, freeze_from=freeze_from, stagger=stagger,
@@ -1061,6 +1190,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1),
+            **({"expbd_identity": expbd_identity} if trainer_name == "bin-expbd" else {}),
             **({"diagnostics": diag.result()} if diag is not None else {})}
 
 def main():
