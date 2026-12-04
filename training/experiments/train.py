@@ -161,6 +161,38 @@ def chunked_ce_loss(model, x, y, chunk=8192):
     return total / (y != -100).sum().clamp(min=1)
 
 
+def chunked_margin_gated_loss(model, x, y, chunk=8192):
+    """Detached next-byte margin gates, normalized by supervised token count.
+
+    Port of micro_lab._margin_gated_loss at a90dd07, retaining the chassis'
+    chunked head. Gate mass and compensation are computed across all chunks.
+    """
+    h = model.hidden(x).reshape(-1, model.d)
+    y = y.reshape(-1)
+    total = h.new_zeros(())
+    mass = h.new_zeros(())
+    count = (y != -100).sum().clamp(min=1)
+    M_lo, M_hi, eps, rho_0, s_min = 2.0, 5.0, 0.05, 0.25, 0.35
+    for s in range(0, h.shape[0], chunk):
+        logits = F.linear(h[s:s + chunk], model.tok.weight)
+        targets = y[s:s + chunk]
+        with torch.no_grad():
+            supervised = targets != -100
+            safe = targets.masked_fill(~supervised, 0)
+            true_logits = logits.gather(1, safe[:, None]).squeeze(1)
+            other_logits = logits.detach().clone()
+            other_logits.scatter_(1, safe[:, None], -torch.inf)
+            margin = true_logits - other_logits.amax(dim=1)
+            gates = eps + (1 - eps) * ((M_hi - margin) / (M_hi - M_lo)).clamp(0, 1)
+            gates = gates.masked_fill(~supervised, 0)
+            mass = mass + gates.sum()
+        total = total + (gates * F.cross_entropy(
+            logits, targets, ignore_index=-100, reduction="none")).sum()
+    rho_t = max(eps, min(1.0, (mass / count).item()))
+    s_t = max(s_min, min(1.0, rho_t / rho_0))
+    return total / count, rho_t, s_t
+
+
 # ---------------------------------------------------------------- trainer
 def ns3(g, steps=3):
     """Newton-Schulz orthogonalization (Muon NS-3, Keller Jordan coefficients),
@@ -175,6 +207,20 @@ def ns3(g, steps=3):
         B = b * A + c * (A @ A)
         x = a * x + B @ x
     return x.T if transposed else x
+
+
+def ns3_batched(g, steps=3):
+    """Independent FP32 NS-3 for a stack of same-shape matrices."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (g.flatten(1).norm(dim=1)[:, None, None] + 1e-8)
+    transposed = x.shape[-2] > x.shape[-1]
+    if transposed:
+        x = x.transpose(-2, -1)
+    for _ in range(steps):
+        A = x @ x.transpose(-2, -1)
+        B = b * A + c * (A @ A)
+        x = a * x + B @ x
+    return x.transpose(-2, -1) if transposed else x
 
 
 class BiVote:
@@ -197,10 +243,13 @@ class BiVote:
 
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
-                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"]):
+                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
+                 fast_sync=False, fast_ns3=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
+        self.fast_sync = fast or fast_sync
+        self.fast_ns3 = fast or fast_ns3
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
@@ -208,6 +257,7 @@ class BiVote:
         self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
         self.eta_mult = []
         self.flips = 0
+        self.margin_scale = None  # opt-in per-step compensation
         gen = torch.Generator().manual_seed(seed)  # CPU draws: device-independent init
         with torch.no_grad():
             for m in self.layers:
@@ -256,7 +306,20 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
         lo, hi = LOCKED["alpha_clamp"]
         R = LOCKED["reset"]
+        # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
+            if self.fast_ns3:
+                groups = {}
+                for i, m in enumerate(self.layers):
+                    if m.weight.grad is not None:
+                        groups.setdefault(m.weight.shape, []).append(i)
+                votes = {}
+                for indices in groups.values():
+                    stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
+                    votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
+                    del stacked
+            if self.fast_sync:
+                counts, active = [], []
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None:
@@ -265,10 +328,16 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = ns3(g, LOCKED["ns_steps"])
+                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
-                val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                if self.margin_scale is None:
+                    val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                else:
+                    # After NS-3 and clipping, slow the leak and scale the vote together.
+                    scale = self.margin_scale
+                    gamma_t = 1 - scale * (1 - self.gamma)
+                    val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
                 fl = torch.floor(val)
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()
@@ -279,6 +348,10 @@ class BiVote:
                                            torch.where(dn, torch.zeros_like(st), st))
                 e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
                 self.evid[i] = e
+                if self.fast_sync:
+                    counts.append((up | dn).sum())
+                    active.append(i)
+                    continue
                 nf = int((up | dn).sum())
                 self.flips += nf
                 rho = nf / st.numel()
@@ -286,6 +359,16 @@ class BiVote:
                     self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2:
                     self.eta_mult[i] *= 1.05
+            if self.fast_sync and counts:
+                # One transfer rather than a host sync for each layer. Keep the
+                # original Python governor arithmetic and layer/RNG order.
+                for i, nf in zip(active, torch.stack(counts).tolist()):
+                    self.flips += nf
+                    rho = nf / self.bits[i].numel()
+                    if rho > 0.015:
+                        self.eta_mult[i] *= 0.85
+                    elif rho < 1e-5 and done > 0.2:
+                        self.eta_mult[i] *= 1.05
         self.opt.step()
         with torch.no_grad():
             for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):

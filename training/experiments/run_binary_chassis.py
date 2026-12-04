@@ -44,9 +44,21 @@ ap.add_argument("--route-d", action="store_true")  # [BIN] BiVote + column scale
 ap.add_argument("--gamma", type=float, default=0.98)  # [BIN] BiVote leak (locked)
 ap.add_argument("--tau", type=int, default=64)  # [BIN] BiVote Schmitt threshold
 ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [BIN]
+ap.add_argument("--fast", action="store_true", help="enable all three BiVote speed fixes")
+ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
+ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
+ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
+ap.add_argument("--margin-gate", action="store_true", help="opt-in BiVote margin gate")
 a = ap.parse_args()
+if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
+    ap.error("fast flags require --arm bivote")
+a.fast_sync = a.fast or a.fast_sync
+a.fast_fp16 = a.fast or a.fast_fp16
+a.fast_ns3 = a.fast or a.fast_ns3
+if a.margin_gate and a.arm != "bivote":
+    ap.error("--margin-gate requires --arm bivote")
 
 OUT = Path(a.out); OUT.mkdir(parents=True, exist_ok=True)
 DATA = Path(a.data_file) if a.data_file else OUT / "bytes.u8"  # [BIN]
@@ -89,7 +101,7 @@ elif a.arm == "binary":  # [BIN]
     trainer = CH.BinaryDirect(model, lr=1e-3, votes=a.votes, offset=a.offset)
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
-                        route_d=a.route_d)
+                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -109,6 +121,9 @@ rnd = random.Random(a.seed)
 batches = CH.SequentialBatches(stream, train_end, a.batch, CTX) if a.order == "stream" else None  # [BIN]
 curve = OUT / f"curve_{a.arm}.jsonl"
 curve.write_text("")
+if a.margin_gate:
+    margin_log = OUT / f"margin_{a.arm}.jsonl"
+    margin_log.write_text("")
 budget = a.minutes * 60.0
 steps, text_bytes, eval_spent, last_eval = 0, 0, 0.0, 0.0
 bpb0 = eval_bpb()
@@ -128,9 +143,25 @@ try:
             at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
             x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
         text_bytes += int(x.numel())
-        loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+        if a.fast_fp16:
+            # Autocast only the forward; backward uses the forward's chosen
+            # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
+            with torch.autocast(device_type=dev, dtype=torch.float16):
+                if a.margin_gate:
+                    loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
+                    trainer.margin_scale = s_t
+                else:
+                    loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+        elif a.margin_gate:
+            loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
+            trainer.margin_scale = s_t
+        else:
+            loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
         trainer.step(loss, done)
         steps += 1
+        if a.margin_gate:
+            with margin_log.open("a") as f:
+                f.write(json.dumps({"step": steps, "rho_t": rho_t, "s_t": s_t}) + "\n")
         train_elapsed = (time.time() - t0) - eval_spent
         if train_elapsed - last_eval >= 300 or train_elapsed >= budget:
             te = time.time(); bpb = eval_bpb(); eval_spent += time.time() - te
@@ -162,6 +193,8 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if a.margin_gate:
+        final["margin_gate"] = True
 except Exception:
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
