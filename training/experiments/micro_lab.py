@@ -19,6 +19,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
     bin-half   {0,1} counter, W = a*(b - 1/2)        (fixed shift beta=-a/2)
     bin-center {0,1} counter, W = a*(b - rho_row)    (row-mean offset)
     bin-routeA {0,1} counter, W = a*b + beta         (Route A: learned shift)
+    bin-covgate Direct vote covariance admission (opt-in).
     bin-expbd  E-XPBD Stage 1 on recalibrated Route A + BiVote-8 + NS-3.
     bin-bivote {0,1} BiVote-8 on Route A weights: row-RMS-normalized votes,
                leaky int8 counter (gamma=0.95) + stochastic rounding,
@@ -1041,13 +1042,111 @@ class EXPBD(BiVote):
         return e
 
 
+# ---------------------------------------------------------------- covariance gate
+@torch.no_grad()
+def _covgate_admit(v, bits, corr, tau_defer=63.99):
+    """Cap rejected votes in-place; return the number of deferred crossings."""
+    direction = 1 - 2 * bits
+    p = direction * v
+    crossing = p >= 64
+    count = 0
+    # Same correlated admission predicate as _expbd_solve, without X.
+    for row in torch.where(crossing.sum(dim=1) > 1)[0].tolist():
+        cols = torch.where(crossing[row])[0]
+        order = p[row, cols].argsort(descending=True, stable=True)
+        cols = cols[order]
+        width = 64 - EXPBD_TAU_0
+        d = direction[row, cols].double() * (
+            p[row, cols] - EXPBD_TAU_0).clamp(0, width).double()
+        cross = corr[cols[:, None], cols[None, :]] * d[:, None] * d[None, :]
+        cross = cross * (EXPBD_ALPHA_COV / width)
+        cross.fill_diagonal_(0)
+        accepted, deferred = [], []
+        strain = 0.0
+        for j in range(len(cols)):
+            proposed = strain + 2 * float(cross[j, accepted].sum())
+            if len(accepted) < EXPBD_RHO_ROW and proposed <= EXPBD_LAMBDA_MAX:
+                accepted.append(j)
+                strain = proposed
+            else:
+                deferred.append(j)
+        rejected = cols[deferred]
+        v[row, rejected] = direction[row, rejected] * tau_defer
+        count += len(deferred)
+    return count
+
+
+class CovGate(BiVote):
+    """Shipping BiVote with direct vote admission and cached FP32 correlation."""
+    def __init__(self, model, *, total_steps=500, seed=7, trace=False,
+                 freeze_from=None, tau_defer=63.99, covgate_identity=False,
+                 flip_telemetry=False):
+        if not 0 <= tau_defer < 64 or torch.tensor(tau_defer, dtype=torch.float32) >= 64:
+            raise ValueError("tau_defer must satisfy 0 <= tau_defer < 64")
+        super().__init__(model, gamma=0.98, tau=64, total_steps=total_steps,
+                         seed=seed, trace=trace, freeze_from=freeze_from,
+                         ortho=True, alpha_beta_adamw=True)
+        self.tau_defer = tau_defer
+        self.covgate_identity = covgate_identity
+        self.flip_telemetry = flip_telemetry
+        self.deferred_crossings = 0
+        self.moments = {}
+        self.corr = {m: torch.eye(m.weight.shape[1], dtype=torch.float32,
+                                  device=m.weight.device) for m in self.layers}
+        self._capture_active = False
+        if not covgate_identity:
+            for m in self.layers:
+                m.register_forward_pre_hook(self._capture_moment)
+
+    def begin(self):
+        super().begin()
+        self._capture_active = not self.covgate_identity and self.step_n % 10 == 0
+
+    @torch.no_grad()
+    def _capture_moment(self, layer, args):
+        if not self._capture_active:
+            return
+        h = args[0][:64].detach().reshape(-1, args[0].shape[-1]).float()
+        a = h.T @ h / h.shape[0]
+        if layer in self.moments:
+            self.moments[layer].mul_(0.98).add_(a, alpha=0.02)
+        else:
+            self.moments[layer] = a
+        a = self.moments[layer]
+        diag = a.diagonal()
+        scale = torch.where(diag > 0, diag.sqrt(), 1.0)
+        corr = a / scale[:, None] / scale[None, :]
+        corr.fill_diagonal_(1.0)
+        self.corr[layer] = corr
+
+    def finish(self, model, done=0.0, *, refresh_votes=None):
+        self._capture_active = False
+        super().finish(model, done, refresh_votes=refresh_votes)
+
+    def _vote_evidence(self, i, g, eta):
+        e = super()._vote_evidence(i, g, eta)
+        # Keep ordinary stochastic rounding, but retain fractional deferred
+        # caps in storage. Identity preserves the original integer dtype too.
+        return e if self.covgate_identity else e.float()
+
+    def _flip_potentials(self, i, e):
+        if not self.covgate_identity and not (
+                self.freeze_from is not None and self.step_n >= self.freeze_from):
+            deferred = _covgate_admit(e, self.state[i], self.corr[self.layers[i]],
+                                      self.tau_defer)
+            if self.flip_telemetry:
+                self.deferred_crossings += deferred
+        return e
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False):
+             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False,
+             tau_defer=63.99, covgate_identity=False, flip_telemetry=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1058,6 +1157,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     ratio; non-binary trainers have no binary row observations.
     bin-expbd fixes the shipping stack at gamma=0.98, tau=64 and
     recalibrated Route A; expbd_identity=True removes only correlations.
+    bin-covgate uses the same stack with direct vote admission;
+    covgate_identity=True bypasses admission (including the row cap).
+    tau_defer sets the fractional vote cap; flip_telemetry enables its diagnostics.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -1067,8 +1169,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         trainer_name = trainer
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
+    if trainer_name == "bin-covgate":
+        diagnostics = diagnostics or flip_telemetry
     if gamma is None:
-        gamma = 0.98 if trainer_name == "bin-expbd" else 0.95
+        gamma = 0.98 if trainer_name in ("bin-expbd", "bin-covgate") else 0.95
+    if trainer_name == "bin-covgate" and (gamma != 0.98 or tau != 64):
+        raise ValueError("bin-covgate requires gamma=0.98 and tau=64")
+    if covgate_identity and trainer_name != "bin-covgate":
+        raise ValueError("covgate_identity requires bin-covgate")
     if expbd_identity and trainer_name != "bin-expbd":
         raise ValueError("expbd_identity requires bin-expbd")
     if trainer_name == "bin-expbd" and (gamma != 0.98 or tau != 64):
@@ -1078,7 +1186,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name != "bin-expbd") or flip_schedule != "sync") and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name not in ("bin-expbd", "bin-covgate")) or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
@@ -1088,6 +1196,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = STE(model)
     elif trainer_name == "ternary":
         tr = Vote(model, "ternary", votes=32)
+    elif trainer_name == "bin-covgate":
+        tr = CovGate(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
+                     tau_defer=tau_defer, covgate_identity=covgate_identity,
+                     flip_telemetry=diagnostics, **bivote_seed)
+        alpha_beta_adamw = True
     elif trainer_name == "bin-expbd":
         tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
                    expbd_identity=expbd_identity, **bivote_seed)
@@ -1191,7 +1304,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1),
             **({"expbd_identity": expbd_identity} if trainer_name == "bin-expbd" else {}),
-            **({"diagnostics": diag.result()} if diag is not None else {})}
+            **({"tau_defer": tau_defer, "covgate_identity": covgate_identity}
+               if trainer_name == "bin-covgate" else {}),
+            **({"diagnostics": {**diag.result(),
+                               **({"deferred_crossings": tr.deferred_crossings}
+                                  if trainer_name == "bin-covgate" else {})}}
+               if diag is not None else {})}
 
 def main():
     torch.set_num_threads(1)  # measured: threads=1 is ~6x faster here
@@ -1210,17 +1328,25 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--tau-defer", type=float, default=63.99)
+    ap.add_argument("--covgate-identity", action="store_true")
+    ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
                     "bin-routeA", "bin-bivote", "bin-muonbivote", "bin-pwm"]
+        if "bin-covgate" in args.only:
+            trainers.append("bin-covgate")
         for task in TASKS:
             for tn in trainers:
                 cells.append((task, tn, {}))
     else:  # stage B: improve the winning binary config
         b = args.best
         for task in TASKS:
+            if b == "bin-covgate":
+                cells.append((task, b, {}))
+                continue
             if b == "bin-bivote":
                 cells.append((task, b, {"gamma": 0.92}))
                 cells.append((task, b, {"gamma": 0.98}))
@@ -1247,6 +1373,9 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if tn == "bin-covgate":
+            kw.update(tau_defer=args.tau_defer, covgate_identity=args.covgate_identity,
+                      flip_telemetry=args.flip_telemetry)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
