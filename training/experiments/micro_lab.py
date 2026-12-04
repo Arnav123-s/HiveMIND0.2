@@ -69,6 +69,76 @@ def gen_example(task, rng):
 
 TASKS = ["add", "sub", "mul", "logic", "copyrev"]
 
+# Keep TASKS frozen: its indices are legacy RNG seeds and CLI sweep order.
+MIX_COUNTS = {"mul": 77, "add": 56, "sub": 56, "copyrev": 41, "logic": 26}
+MIX_MARKERS = {task: chr(i + 1) for i, task in enumerate(TASKS)}
+MIX_OPERATORS = {"add": "+", "sub": "-", "mul": "*"}
+MIX_HELD_SEED = 777000
+MIX_HELD_N = 2048
+MIX_PROBE_N = 1000
+
+
+def mix_prompt(task, prompt):
+    """Reserve ASCII bytes 1–5 (unused by the generators, padding or NL)."""
+    if task in MIX_OPERATORS:
+        prompt = prompt.replace(MIX_OPERATORS[task], "|")
+    return MIX_MARKERS[task] + prompt
+
+
+def mix_examples(rng, bs):
+    if bs != sum(MIX_COUNTS.values()):
+        raise ValueError("mix5 requires batch size 256")
+    tasks = [task for task, count in MIX_COUNTS.items() for _ in range(count)]
+    rng.shuffle(tasks)
+    for task in tasks:
+        prompt, answer = gen_example(task, rng)
+        yield mix_prompt(task, prompt), answer
+
+
+def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED):
+    return {task: [(mix_prompt(task, p), a) for p, a in held_set(task, n, seed=seed)]
+            for task in TASKS}
+
+
+def marker_probe_pairs(n=MIX_PROBE_N, seed=MIX_HELD_SEED + 1):
+    """Draw distinct pairs in the common arithmetic support (0 <= b <= a <= 99).
+
+    Sample from the existing MUL generator, rejecting negative SUB results.
+    Use an independent RNG, never the training or held-set RNG object.
+    """
+    rng = random.Random(seed)
+    seen, pairs = set(), []
+    while len(pairs) < n:
+        prompt, _ = gen_example("mul", rng)
+        a, b = map(int, prompt.split("*"))
+        if b <= a and (a, b) not in seen:
+            seen.add((a, b))
+            pairs.append((a, b))
+    return pairs
+
+
+def marker_probe_examples(pairs):
+    """Three prompts for each pair, differing only at byte zero."""
+    return {task: [(MIX_MARKERS[task] + f"{a}|{b}", str(op(a, b)))
+                   for a, b in pairs]
+            for task, op in (("add", lambda a, b: a + b),
+                             ("sub", lambda a, b: a - b),
+                             ("mul", lambda a, b: a * b))}
+
+
+def marker_obedience(correct):
+    """Fraction of marked presentations correct, conditional on a solvable pair.
+
+    correct is a sequence of [ADD, SUB, MUL] boolean rows. A pair is eligible
+    if any of its three presentations is correct. No eligible pairs => None.
+    """
+    eligible = [row for row in correct if any(row)]
+    hits = sum(sum(row) for row in eligible)
+    return {"accuracy": hits / (3 * len(eligible)) if eligible else None,
+            "eligible_pairs": len(eligible), "total_pairs": len(correct),
+            "correct_presentations": hits}
+
+
 def held_set(task, n=256, *, seed=None):
     rng = random.Random(9000 + TASKS.index(task) if seed is None else seed)
     seen, out = set(), []
@@ -139,8 +209,9 @@ class Tiny(nn.Module):
 # ---------------------------------------------------------------- batching
 def make_batch(task, rng, bs):
     seqs, masks = [], []
-    for _ in range(bs):
-        p, a = gen_example(task, rng)
+    examples = mix_examples(rng, bs) if task == "mix5" else (
+        gen_example(task, rng) for _ in range(bs))
+    for p, a in examples:
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
         eq = len(enc(p))  # index of '=' in full; loss on targets from eq+1 on
@@ -156,7 +227,7 @@ def make_batch(task, rng, bs):
     return x, y
 
 @torch.no_grad()
-def exact_match(model, held):
+def _exact_match_flags(model, held):
     """Free-running greedy exact match. Prompts are grouped by length and
     generated with NO padding: left-padding (v1) produced NaN hidden states
     at fully-masked pad positions, which poisoned real tokens through the
@@ -182,10 +253,36 @@ def exact_match(model, held):
             cur = torch.cat([cur, nxt[:, None]], 1)
         for r, i in enumerate(idxs):
             gen[i] = out[r]
-    ok = sum(1 for i, (_, a) in enumerate(held)
-             if bytes(gen[i]).decode("ascii", "replace") == a)
+    correct = [bytes(gen[i]).decode("ascii", "replace") == a
+               for i, (_, a) in enumerate(held)]
     model.train()
-    return ok / len(held)
+    return correct
+
+
+def exact_match(model, held):
+    return sum(_exact_match_flags(model, held)) / len(held)
+
+
+def _mix_exact_match_flags(model, held):
+    # Bound eval memory for the larger exam, without padding or teacher forcing.
+    return [ok for start in range(0, len(held), 256)
+            for ok in _exact_match_flags(model, held[start:start + 256])]
+
+
+def mix_evaluate(model, held, probe):
+    per_task = {}
+    for task, examples in held.items():
+        per_task[task] = sum(_mix_exact_match_flags(model, examples)) / len(examples)
+    correct = [_mix_exact_match_flags(model, probe[task]) for task in ("add", "sub", "mul")]
+    return sum(per_task.values()) / len(per_task), per_task, marker_obedience(list(zip(*correct)))
+
+
+def _answer_loss(logits, targets):
+    """Give every example equal weight; NL is the answer terminator as before."""
+    ce = F.cross_entropy(logits.reshape(-1, VOCAB), targets.reshape(-1),
+                         reduction="none").reshape_as(targets)
+    return (ce.sum(dim=1) / (targets != -100).sum(dim=1)).mean()
+
 
 # ---------------------------------------------------------------- trainers
 class STE:
@@ -988,7 +1085,7 @@ def _state_digest(state):
 
 
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
-             gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
+             gamma=None, tau=64, eval_every=None, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
@@ -1039,8 +1136,18 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    mix = task == "mix5"
+    if eval_every is None:
+        eval_every = 500 if mix else 100
+    if mix:
+        if trainer_name != "bin-muonbivote" or bs != 256:
+            raise ValueError("mix5 requires bin-muonbivote and batch size 256")
+        if margin_gate:
+            raise ValueError("mix5 requires ordinary per-example answer loss, not margin_gate")
+        held_seed = MIX_HELD_SEED if held_seed is None else held_seed
+        held_n = MIX_HELD_N if held_n is None else held_n
     if gamma is None:
-        gamma = 0.98 if margin_gate else 0.95
+        gamma = 0.98 if margin_gate or mix else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
@@ -1099,13 +1206,18 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
-    rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
-    held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
+    task_index = len(TASKS) if mix else TASKS.index(task)
+    rng = random.Random(555 + task_index if seed is None else seed)
+    held = mix_held_set(held_n, held_seed) if mix else held_set(
+        task, n=256 if held_n is None else held_n, seed=held_seed)
+    if mix:
+        marker_probe = marker_probe_examples(marker_probe_pairs())
+        task_curve = []
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
-    prng = random.Random(31337 + TASKS.index(task))
+    prng = random.Random(31337 + task_index)
     xp, yp = make_batch(task, prng, 256)
     start = 0
     if resume_from is not None:
@@ -1116,6 +1228,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             raise ValueError("checkpoint step must precede the next save and not exceed steps")
         history = state["history"]
         curve, t90 = history["curve"], history["t90"]
+        if mix:
+            task_curve = history["task_curve"]
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
         eta_mult_history, margin_history = history["eta_mult_history"], history["margin_history"]
@@ -1128,10 +1242,27 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
                        probe450=probe450, threshold_snapshots=threshold_snapshots,
                        eta_mult_history=eta_mult_history, margin_history=margin_history)
+        if mix:
+            history["task_curve"] = task_curve
         if raw_grad_gate:
             history["raw_grad_gate"] = tr.raw_grad_stats
         # Global Python RNG is not used by training; the data RNG is private.
         return _cell_state(model, tr, rng, config, step, history)
+
+    def cell_loss(logits, targets):
+        if mix:
+            return _answer_loss(logits, targets)
+        return F.cross_entropy(logits.reshape(-1, VOCAB), targets.reshape(-1))
+
+    def evaluate(step):
+        if mix:
+            em, per_task, obedience = mix_evaluate(model, held, marker_probe)
+            record = {"step": step, "per_task_em": per_task, "macro_em": em,
+                      "marker_obedience": obedience}
+            task_curve.append(record)
+            print("MIX5 EVAL " + json.dumps(record), flush=True)
+            return em
+        return exact_match(model, held)
 
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
@@ -1142,13 +1273,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 model(x), y, M_lo=M_lo, M_hi=M_hi, eps=eps, rho_0=rho_0, s_min=s_min)
             tr.margin_scale = s_t
         else:
-            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss = cell_loss(model(x), y)
         loss.backward()
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
         else:
             def refresh_votes():
-                F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
+                cell_loss(model(x), y).backward()
             tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
         if margin_gate:
             margin_history.append({"step": step, "rho_t": rho_t, "s_t": s_t})
@@ -1159,29 +1290,32 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if step == 150: loss150 = round(float(loss), 4)
         if step == 100:
             with torch.no_grad():
-                probe100 = round(float(F.cross_entropy(
-                    model(xp).reshape(-1, VOCAB), yp.reshape(-1))), 4)
+                probe100 = round(float(cell_loss(model(xp), yp)), 4)
         if step == 450:
             with torch.no_grad():
-                probe450 = round(float(F.cross_entropy(
-                    model(xp).reshape(-1, VOCAB), yp.reshape(-1))), 4)
+                probe450 = round(float(cell_loss(model(xp), yp)), 4)
         if step % eval_every == 0 or step == steps:
-            em = exact_match(model, held)
+            em = evaluate(step)
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
         if step == checkpoint_step:
             torch.save(snapshot(step), checkpoint_path)
     digest = _state_digest(snapshot(end)) if state_digest else None
     if not curve or curve[-1][0] != end:
-        em = exact_match(model, held)
+        em = evaluate(end)
         curve.append([end, round(em, 4)])
         if t90 is None and em >= 0.90: t90 = end
     with torch.no_grad():
-        probe = float(F.cross_entropy(model(xp).reshape(-1, VOCAB), yp.reshape(-1)))
+        probe = float(cell_loss(model(xp), yp))
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
+            **({"per_task_em": task_curve[-1]["per_task_em"],
+                "macro_em": task_curve[-1]["macro_em"],
+                "marker_obedience": task_curve[-1]["marker_obedience"],
+                "task_curve": task_curve, "held_seed": held_seed, "held_n": held_n}
+               if mix else {}),
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
@@ -1254,6 +1388,9 @@ def main():
                 cells.append((task, b, {"votes": 32}))
                 cells.append((task, b, {"gate": False}))
             cells.append((task, b, {"dim": 88}))  # ~equal bytes vs ternary d64
+    # Explicit opt-in only: legacy stage sweeps and trainer filters are unchanged.
+    if args.only.startswith("mix5"):
+        cells = [("mix5", "bin-muonbivote", {"gamma": 0.98})]
     path = os.path.join(HERE, "results.json")
     results = json.load(open(path)) if os.path.exists(path) else []
     for task, tn, kw in cells:
