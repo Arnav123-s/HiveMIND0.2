@@ -652,3 +652,96 @@ def test_hybrid_endpoints_bit_identical(monkeypatch, sync_steps, pure):
 def test_negative_sync_steps():
     with pytest.raises(ValueError, match="sync_steps"):
         lab.BiVote(OneLayer(), flip_schedule="hybrid", sync_steps=-1)
+
+
+def test_layered_excess_decay_single_weight():
+    model = OneLayer(1, 1)
+    tr = lab.BiVote(model, layered_excess_decay=True)
+    tr.state[0].zero_()
+    tr.install()
+    assert tr.slow[0].shape == tr.evid[0].shape
+    assert tr.slow[0].item() == 0
+
+    assert tr.slow[0].dtype == torch.float32
+
+    def commit(e, up):
+        counter = torch.full_like(tr.evid[0], e)
+        mask = torch.full_like(tr.state[0], up, dtype=torch.bool)
+        return tr._reset(0, counter, mask, ~mask, tr._threshold(0))
+
+    assert commit(77, True).item() == 32
+    assert tr.slow[0].item() == 13
+    assert tr._threshold(0).item() == 77
+    assert commit(-92, False).item() == -32
+    assert tr.slow[0].item() == 28
+    assert tr._threshold(0).item() == 92
+    tr.slow[0].fill_(127)
+    assert tr._threshold(0).item() == 191
+
+
+@pytest.mark.parametrize("schedule", ["sync", "redblack"])
+def test_layered_excess_decay_no_flips(schedule):
+    model = OneLayer(1, 1)
+    tr = lab.BiVote(model, layered_excess_decay=True, flip_schedule=schedule)
+    tr.slow[0].fill_(100)
+    for _ in range(100):
+        tr.begin()
+        tr.finish(model, refresh_votes=lambda: None)
+    assert tr.total_flip_count == 0
+    assert tr.slow[0].item() == pytest.approx(100 * 0.99 ** 100, rel=2e-6)
+
+
+@pytest.mark.parametrize("trainer", ["bin-bivote", "bin-muonbivote"])
+@pytest.mark.parametrize("schedule", ["sync", "redblack"])
+def test_layered_excess_decay_short_cell(trainer, schedule):
+    torch.set_num_threads(1)
+    result = lab.run_cell("add", trainer=trainer, steps=5, dim=16, bs=8,
+                          alpha_beta_adamw=True, layered_excess_decay=True,
+                          flip_schedule=schedule, eval_every=2)
+    assert result["layered_excess_decay"] is True
+    assert set(result["slow_snapshots"]) == {"2", "4", "5"}
+    for snapshot in result["slow_snapshots"].values():
+        assert 0 <= snapshot["mean"] <= snapshot["max"] <= 127
+        assert 0 <= snapshot["p95"] <= snapshot["max"]
+        assert 0 <= snapshot["fraction_ge_64"] <= 1
+
+
+@pytest.mark.parametrize("flags", [{"counter_bits": 4}, {"stagger": True},
+                                  {"servo": True}, {"kawasaki": True},
+                                  {"pwm": True}, {"tau": 128}, {"tau": 16}])
+def test_layered_excess_decay_incompatible_modes(flags):
+    with pytest.raises(ValueError, match="layered_excess_decay"):
+        lab.BiVote(OneLayer(), layered_excess_decay=True, **flags)
+
+
+@pytest.mark.parametrize("trainer", ["ste", "bin-pwm"])
+def test_layered_excess_decay_requires_supported_trainer(trainer):
+    with pytest.raises(ValueError, match="layered_excess_decay"):
+        lab.run_cell("add", trainer=trainer, steps=1, layered_excess_decay=True)
+
+
+@pytest.mark.parametrize("trainer", ["bin-bivote", "bin-muonbivote"])
+def test_layered_excess_decay_default_off_identical(monkeypatch, trainer):
+    torch.set_num_threads(1)
+    snapshots = []
+
+    class Capture(lab.BiVote):
+        def finish(self, model, done=0., **kwargs):
+            super().finish(model, done, **kwargs)
+            assert not self.slow
+            tensors = [*model.parameters(), *self.state, *self.evid,
+                       *self.alpha, *self.beta, self.rng.get_state(), *self._last_flip]
+            snapshots.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+    monkeypatch.setattr(lab, "BiVote", Capture)
+    kwargs = dict(task="add", trainer=trainer, steps=5, bs=8, dim=16,
+                  tau=8, alpha_beta_adamw=True)
+    baseline = lab.run_cell(**kwargs)
+    expected = snapshots.copy()
+    snapshots.clear()
+    explicit = lab.run_cell(**kwargs, layered_excess_decay=False)
+    assert snapshots == expected
+    for result in (baseline, explicit):
+        result.pop("wall_s")
+        assert "layered_excess_decay" not in result
+    assert baseline == explicit

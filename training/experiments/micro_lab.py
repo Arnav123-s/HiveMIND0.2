@@ -391,6 +391,8 @@ class BiVote:
     stagger=True -> stateless hash-phased initialization and reset.
     servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
+    layered_excess_decay=True -> decaying overshoot above the personal threshold raises each
+    weight's threshold (8-bit ordinary resets only).
     alpha_beta_adamw=True -> direct Route A alpha/beta AdamW with scale-relative LR.
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
@@ -402,7 +404,7 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, layered_excess_decay=False):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
@@ -420,6 +422,13 @@ class BiVote:
             raise ValueError("4-bit counters require fixed thresholds and ordinary resets")
         if counter_bits == 4 and tau <= 0:
             raise ValueError("4-bit counters require positive tau")
+        if layered_excess_decay:
+            if counter_bits != 8 or stagger or servo or kawasaki or pwm:
+                raise ValueError("layered_excess_decay requires 8-bit counters and ordinary resets (no stagger, servo, kawasaki or PWM)")
+            if tau != 64:
+                raise ValueError("layered_excess_decay requires tau=64")
+        self.layered_excess_decay = layered_excess_decay
+        self.slow = []
         self.lowbit_dw, self.row_gate, self.counter_bits = lowbit_dw, row_gate, counter_bits
         # Scale both incoming evidence and threshold by the same ratio,
         # preserving expected normalized drift (not the exact first-passage
@@ -473,6 +482,8 @@ class BiVote:
                 self._last_flip.append(torch.full_like(w0, -4, dtype=torch.int32))
                 self.evid.append(torch.randint(
                     -32, 33, w0.shape, dtype=torch.int16, generator=gen))
+                if layered_excess_decay:
+                    self.slow.append(torch.zeros_like(self.evid[-1], dtype=torch.float32))
                 if counter_bits == 4:
                     self.evid[-1] = (self.evid[-1].float() * self.tau_scale).round().clamp(-8, 7).to(torch.int16)
                 if servo:
@@ -554,6 +565,8 @@ class BiVote:
         h = h ^ (h >> 16)
         return (h & 0xFFFFFF).float() / float(0x1000000)
     def _threshold(self, i):
+        if self.layered_excess_decay:
+            return 64 + self.slow[i]
         return self.thresholds[i] if self.servo else self.effective_tau
 
     def _phase_coords(self, i, shape, threshold):
@@ -574,6 +587,10 @@ class BiVote:
                 .clamp(math.log(8), math.log(127)).exp().clamp(8.0, 127.0))
 
     def _reset(self, i, e, up, dn, threshold):
+        if self.layered_excess_decay:
+            # Only committed flips credit excess above the current personal threshold.
+            excess = (e.abs().float() - threshold).clamp_min(0)
+            self.slow[i].add_(torch.where(up | dn, excess, 0)).clamp_(0, 127)
         if self.stagger:
             phase = self._phase_coords(i, e.shape, threshold)
             # Read "inside the hysteresis zone" as the full band in the
@@ -641,6 +658,9 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
         with torch.no_grad():
+            if self.layered_excess_decay:
+                for slow in self.slow:
+                    slow.mul_(0.99)
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None: continue
@@ -771,6 +791,9 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
         with torch.no_grad():
+            if self.layered_excess_decay:
+                for slow in self.slow:
+                    slow.mul_(0.99)
             before = list(self.state)
             masks = [self._first_phase(st) for st in before]
             active_rows = []
@@ -850,7 +873,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, layered_excess_decay=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -863,6 +886,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if trainer_name is not None and trainer_name != trainer:
             raise ValueError("trainer and trainer_name disagree")
         trainer_name = trainer
+    if layered_excess_decay and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("layered_excess_decay requires bin-bivote or bin-muonbivote")
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
     if not 0.0 <= b_filter < 1.0:
@@ -886,14 +911,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, layered_excess_decay=layered_excess_decay, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, layered_excess_decay=layered_excess_decay, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -912,6 +937,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
+    slow_snapshots = {}
     prng = random.Random(31337 + TASKS.index(task))
     xp, yp = make_batch(task, prng, 256)
     for step in range(1, steps + 1):
@@ -939,6 +965,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 probe450 = round(float(F.cross_entropy(
                     model(xp).reshape(-1, VOCAB), yp.reshape(-1))), 4)
         if step % eval_every == 0 or step == steps:
+            if layered_excess_decay:
+                slow = torch.cat([s.flatten() for s in tr.slow])
+                slow_snapshots[str(step)] = {
+                    "mean": slow.mean().item(),
+                    "p95": torch.quantile(slow, 0.95).item(),
+                    "max": slow.max().item(),
+                    "fraction_ge_64": (slow >= 64).float().mean().item(),
+                }
             em = exact_match(model, held)
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
@@ -950,6 +984,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
+            **({"layered_excess_decay": True, "slow_snapshots": slow_snapshots} if layered_excess_decay else {}),
             **({"alpha_beta_adamw": True} if alpha_beta_adamw else {}),
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),
@@ -982,6 +1017,7 @@ def main():
     ap.add_argument("--lowbit-dw", type=int, choices=(0, 1, 2), default=0)
     ap.add_argument("--row-gate", action="store_true")
     ap.add_argument("--counter-bits", type=int, choices=(4, 8), default=8)
+    ap.add_argument("--layered-excess-decay", action="store_true")
     ap.add_argument("--alpha-beta-adamw", action="store_true")
     ap.add_argument("--ternary-dw", action="store_true")
     ap.add_argument("--b-filter", type=float, default=0.0)
@@ -1013,6 +1049,10 @@ def main():
     for task, tn, kw in cells:
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
+        if args.layered_excess_decay:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw["layered_excess_decay"] = True
         if any((args.stagger, args.servo, args.kawasaki,
                 args.lowbit_dw, args.row_gate, args.counter_bits != 8,
                 args.ternary_dw, args.b_filter, args.alpha_beta_adamw,
