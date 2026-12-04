@@ -20,6 +20,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
     bin-center {0,1} counter, W = a*(b - rho_row)    (row-mean offset)
     bin-routeA {0,1} counter, W = a*b + beta         (Route A: learned shift)
     bin-covgate Direct vote covariance admission (opt-in).
+    bin-covgate-x CovGate with Stage 1 staged potentials (opt-in).
     bin-expbd  E-XPBD Stage 1 on recalibrated Route A + BiVote-8 + NS-3.
     bin-bivote {0,1} BiVote-8 on Route A weights: row-RMS-normalized votes,
                leaky int8 counter (gamma=0.95) + stochastic rounding,
@@ -943,7 +944,8 @@ EXPBD_ETA_U = 0.0
 
 
 @torch.no_grad()
-def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U):
+def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U, *,
+                 return_deferred=False):
     """Return new FP32 potentials; neither the rest shape V nor bits are mutated.
 
     Unit inverse mass, unit step: compliant rest projection dx=(V-X)/(1+alpha).
@@ -964,6 +966,7 @@ def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U):
     below = torch.nextafter(x.new_tensor(float(tau)), x.new_tensor(0.0))
     width = tau - EXPBD_TAU_0
     for _ in range(EXPBD_K):
+        deferred_count = 0
         x = x + (v.float() - x) / (1 + EXPBD_ALPHA_REST)
         p = direction * x
         crossing = p >= tau
@@ -996,8 +999,12 @@ def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U):
                         deferred.append(j)
                 rejected = cols[deferred]
             x[row, rejected] = direction[row, rejected] * below
+            if return_deferred:
+                deferred_count += rejected.numel()
     assert torch.equal(v, v_before), "E-XPBD must not overwrite votes"
-    return x
+    # Count final-iteration rejections, not repeated projections of the same
+    # crossing within a step (CovGate counts deferred crossings per step).
+    return (x, deferred_count) if return_deferred else x
 
 
 class EXPBD(BiVote):
@@ -1139,6 +1146,32 @@ class CovGate(BiVote):
         return e
 
 
+class CovGateX(CovGate):
+    """Arm A + X: reuse CovGate's tracker and Stage 1's staged solver."""
+    def __init__(self, model, *, total_steps=500, seed=7, trace=False,
+                 freeze_from=None, flip_telemetry=False):
+        super().__init__(model, total_steps=total_steps, seed=seed, trace=trace,
+                         freeze_from=freeze_from, flip_telemetry=flip_telemetry)
+        self.x = [v.float() for v in self.evid]
+
+    def _flip_potentials(self, i, e):
+        # Stage 1 stages on X; never call direct admission, which caps V.
+        if self.freeze_from is not None and self.step_n >= self.freeze_from:
+            return self.x[i]
+        self.x[i], deferred = _expbd_solve(
+            self.x[i], e, self.evid[i], self.state[i], self.corr[self.layers[i]],
+            return_deferred=True)
+        if self.flip_telemetry:
+            self.deferred_crossings += deferred
+        return self.x[i]
+
+    def _reset(self, i, e, up, dn, threshold):
+        # Copied from EXPBD: reset X only on committed flips.
+        e = super()._reset(i, e, up, dn, threshold)
+        self.x[i] = torch.where(up | dn, e.float(), self.x[i])
+        return e
+
+
 # ---------------------------------------------------------------- one cell
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
@@ -1160,6 +1193,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     bin-covgate uses the same stack with direct vote admission;
     covgate_identity=True bypasses admission (including the row cap).
     tau_defer sets the fractional vote cap; flip_telemetry enables its diagnostics.
+    bin-covgate-x stages crossings on X instead and never caps deferred votes.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -1169,12 +1203,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         trainer_name = trainer
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
-    if trainer_name == "bin-covgate":
+    if trainer_name in ("bin-covgate", "bin-covgate-x"):
         diagnostics = diagnostics or flip_telemetry
     if gamma is None:
-        gamma = 0.98 if trainer_name in ("bin-expbd", "bin-covgate") else 0.95
-    if trainer_name == "bin-covgate" and (gamma != 0.98 or tau != 64):
-        raise ValueError("bin-covgate requires gamma=0.98 and tau=64")
+        gamma = 0.98 if trainer_name in ("bin-expbd", "bin-covgate", "bin-covgate-x") else 0.95
+    if trainer_name in ("bin-covgate", "bin-covgate-x") and (gamma != 0.98 or tau != 64):
+        raise ValueError(f"{trainer_name} requires gamma=0.98 and tau=64")
     if covgate_identity and trainer_name != "bin-covgate":
         raise ValueError("covgate_identity requires bin-covgate")
     if expbd_identity and trainer_name != "bin-expbd":
@@ -1186,7 +1220,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
         raise ValueError("stagger and kawasaki cannot be combined: phased resets cause swap oscillation")
-    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name not in ("bin-expbd", "bin-covgate")) or flip_schedule != "sync") and trainer_name not in (
+    if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or (alpha_beta_adamw and trainer_name not in ("bin-expbd", "bin-covgate", "bin-covgate-x")) or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
@@ -1200,6 +1234,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = CovGate(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
                      tau_defer=tau_defer, covgate_identity=covgate_identity,
                      flip_telemetry=diagnostics, **bivote_seed)
+        alpha_beta_adamw = True
+    elif trainer_name == "bin-covgate-x":
+        tr = CovGateX(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
+                      flip_telemetry=diagnostics, **bivote_seed)
         alpha_beta_adamw = True
     elif trainer_name == "bin-expbd":
         tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
@@ -1308,7 +1346,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if trainer_name == "bin-covgate" else {}),
             **({"diagnostics": {**diag.result(),
                                **({"deferred_crossings": tr.deferred_crossings}
-                                  if trainer_name == "bin-covgate" else {})}}
+                                  if trainer_name in ("bin-covgate", "bin-covgate-x") else {})}}
                if diag is not None else {})}
 
 def main():
@@ -1336,7 +1374,9 @@ def main():
     if args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
                     "bin-routeA", "bin-bivote", "bin-muonbivote", "bin-pwm"]
-        if "bin-covgate" in args.only:
+        if "bin-covgate-x" in args.only:
+            trainers.append("bin-covgate-x")
+        elif "bin-covgate" in args.only:
             trainers.append("bin-covgate")
         for task in TASKS:
             for tn in trainers:
@@ -1344,7 +1384,7 @@ def main():
     else:  # stage B: improve the winning binary config
         b = args.best
         for task in TASKS:
-            if b == "bin-covgate":
+            if b in ("bin-covgate", "bin-covgate-x"):
                 cells.append((task, b, {}))
                 continue
             if b == "bin-bivote":
@@ -1376,6 +1416,8 @@ def main():
         if tn == "bin-covgate":
             kw.update(tau_defer=args.tau_defer, covgate_identity=args.covgate_identity,
                       flip_telemetry=args.flip_telemetry)
+        if tn == "bin-covgate-x":
+            kw.update(flip_telemetry=args.flip_telemetry)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
