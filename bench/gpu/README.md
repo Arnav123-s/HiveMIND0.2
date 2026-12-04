@@ -169,3 +169,9 @@ All 23 existing GPU correctness cases and the actual benchmark inputs
 check both modes, with dense output compared to independent AND/popcount
 and every unpacked bit compared to the dense result at multiple thresholds.
 The Colab runner clones `codex/kernel-bench-gpu-round8`.
+
+## Rectangular K=768 packed path (draft)
+
+See [RECT768_DIAGNOSIS.md](RECT768_DIAGNOSIS.md) for the BK=256 schedule,
+mandatory compile/SASS gate, correctness status, rectangular shape commands,
+and opt-in round-8 clock probe at K=4096 and K=16384.

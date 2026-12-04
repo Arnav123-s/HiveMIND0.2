@@ -12,3 +12,7 @@ void launch_bmma(const uint32_t* a, const uint32_t* b, const int* rows,
 // Packed C: M x (N/32), bit col%32 is (AND dot >= thresh).
 void launch_bmma_packed(const uint32_t* a, const uint32_t* b, const int* rows,
                         const int* cols, uint32_t* c, int m, int n, int k, int thresh);
+
+// Instrumented round-8 packed path; clocks contains two uint64 values per CTA.
+void launch_bmma_clock_probe(const uint32_t* a, const uint32_t* b, const int* rows,
+    const int* cols, uint32_t* c, int m, int n, int k, int thresh, unsigned long long* clocks);
