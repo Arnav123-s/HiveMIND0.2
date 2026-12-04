@@ -402,12 +402,18 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, raw_grad_gate=False):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
             raise ValueError("sync_steps must be nonnegative")
+        if raw_grad_gate and (not ortho or pwm or kawasaki):
+            raise ValueError("raw_grad_gate requires MuonBiVote without PWM or Kawasaki swaps")
+        self.raw_grad_gate = raw_grad_gate
+        if raw_grad_gate:
+            self.raw_grad_stats = {"candidates": 0, "vetoes": 0,
+                                   "per_layer_vetoes": [0] * len(model.qlinears())}
         self.flip_schedule = flip_schedule
         self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
@@ -652,6 +658,8 @@ class BiVote:
                 else:
                     self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
+                # Capture the fresh effective-weight gradient before vote transforms.
+                raw_grad = g.detach().clone() if self.raw_grad_gate else None
                 e = self._vote_evidence(i, g, eta)
                 active = None
                 if self.row_gate:
@@ -666,6 +674,8 @@ class BiVote:
                     up, dn = up & active, dn & active
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
+                if self.raw_grad_gate:
+                    up, dn = self._raw_grad_masks(i, raw_grad, a, up, dn)
                 flip = up | dn
                 # Ordinary flips happen first, then density-preserving swaps.
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
@@ -703,6 +713,22 @@ class BiVote:
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
                 self._record_flips(i, st != self.state[i])
         self._finish_step()
+
+    def _raw_grad_masks(self, i, raw_grad, alpha, up, dn):
+        # W = alpha * bit + beta. The bit-only delta is +alpha for up
+        # and -alpha for down, at the scale used in this step's forward.
+        # Compare signs rather than multiply tiny floats (which can underflow).
+        # Zero or NaN gradients/scales do not agree with either direction.
+        descent_up = ((raw_grad < 0) & (alpha[:, None] > 0)
+                      | (raw_grad > 0) & (alpha[:, None] < 0))
+        descent_dn = ((raw_grad > 0) & (alpha[:, None] > 0)
+                      | (raw_grad < 0) & (alpha[:, None] < 0))
+        vetoes = int(((up & ~descent_up) | (dn & ~descent_dn)).sum())
+        self.raw_grad_stats["candidates"] += int((up | dn).sum())
+        self.raw_grad_stats["vetoes"] += vetoes
+        self.raw_grad_stats["per_layer_vetoes"][i] += vetoes
+        # Filter only flip masks. The ordinary evidence update survives a veto.
+        return up & descent_up, dn & descent_dn
 
     def _vote_evidence(self, i, g, eta):
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
@@ -821,12 +847,15 @@ class BiVote:
                     if active_rows[i] is not None:
                         select = select & active_rows[i]
                     st = self.state[i]
+                    raw_grad = g.detach().clone() if self.raw_grad_gate else None
                     e = torch.where(select, self._vote_evidence(i, g, eta), self.evid[i])
                     threshold = self._threshold(i)
                     up = select & (st == 0) & (e >= threshold)
                     dn = select & (st == 1) & (e <= -threshold)
                     if frozen:
                         up.zero_(); dn.zero_()
+                    if self.raw_grad_gate:
+                        up, dn = self._raw_grad_masks(i, raw_grad, self._alpha(i), up, dn)
                     self.state[i] = torch.where(up, torch.ones_like(st),
                                                 torch.where(dn, torch.zeros_like(st), st))
                     self.evid[i] = self._reset(i, e, up, dn, threshold)
@@ -956,7 +985,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -966,11 +995,19 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
 
+    raw_grad_gate is an opt-in MuonBiVote flip veto using the fresh gradient
+    of the effective weight and the signed row scale. Counters are unchanged
+    except that vetoed flips do not reset them. Telemetry counts candidates
+    and vetoes (per-layer vetoes follow model.qlinears() order).
+
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
     and stop_at_checkpoint=True; then resume_from=... with steps=2000.
-    Only margin settings (including gamma) may differ on resume. Load only
-    checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
+    Only margin settings (including gamma) and raw_grad_gate may differ on
+    resume. Raw gate telemetry is preserved in checkpoint history (not used
+    for training); when enabled from a gate-off checkpoint it starts at zero.
+    Load only checkpoints from trusted sources. state_digest adds a SHA-256
+    state hash.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -993,6 +1030,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
         raise ValueError("margin_gate requires sync bin-muonbivote with gamma=0.98, tau=64 and ordinary 8-bit resets")
+    if raw_grad_gate and (trainer_name != "bin-muonbivote" or kawasaki):
+        raise ValueError("raw_grad_gate requires bin-muonbivote without Kawasaki swaps")
     if (checkpoint_path is None) != (checkpoint_step is None):
         raise ValueError("checkpoint_path and checkpoint_step must be supplied together")
     if checkpoint_step is not None and not 1 <= checkpoint_step <= steps:
@@ -1029,7 +1068,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, raw_grad_gate=raw_grad_gate, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -1062,6 +1101,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
         eta_mult_history, margin_history = history["eta_mult_history"], history["margin_history"]
+        if raw_grad_gate and "raw_grad_gate" in history:
+            tr.raw_grad_stats = history["raw_grad_gate"]
         if isinstance(tr, BiVote) and not margin_gate:
             tr.margin_scale = None
 
@@ -1069,6 +1110,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
                        probe450=probe450, threshold_snapshots=threshold_snapshots,
                        eta_mult_history=eta_mult_history, margin_history=margin_history)
+        if raw_grad_gate:
+            history["raw_grad_gate"] = tr.raw_grad_stats
         # Global Python RNG is not used by training; the data RNG is private.
         return _cell_state(model, tr, rng, config, step, history)
 
@@ -1142,6 +1185,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             **({"margin_gate": True} if margin_gate else {}),
+            **({"raw_grad_gate": tr.raw_grad_stats} if raw_grad_gate else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
@@ -1163,6 +1207,8 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--raw-grad-gate", action="store_true",
+                    help="veto MuonBiVote flips that disagree with the fresh raw gradient")
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1206,6 +1252,10 @@ def main():
             if tn != "bin-muonbivote":
                 continue
             kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
+        if args.raw_grad_gate:
+            if tn != "bin-muonbivote":
+                continue
+            kw.update(raw_grad_gate=True)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
