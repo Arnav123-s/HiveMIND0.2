@@ -1077,10 +1077,10 @@ def _covgate_admit(v, bits, corr, tau_defer=63.99):
 
 
 class CovGate(BiVote):
-    """Shipping BiVote with direct vote admission and cached FP32 correlation."""
+    """Shipping BiVote with direct vote admission and cached correlation."""
     def __init__(self, model, *, total_steps=500, seed=7, trace=False,
                  freeze_from=None, tau_defer=63.99, covgate_identity=False,
-                 flip_telemetry=False):
+                 flip_telemetry=False, covgate_clean=False):
         if not 0 <= tau_defer < 64 or torch.tensor(tau_defer, dtype=torch.float32) >= 64:
             raise ValueError("tau_defer must satisfy 0 <= tau_defer < 64")
         super().__init__(model, gamma=0.98, tau=64, total_steps=total_steps,
@@ -1088,6 +1088,7 @@ class CovGate(BiVote):
                          ortho=True, alpha_beta_adamw=True)
         self.tau_defer = tau_defer
         self.covgate_identity = covgate_identity
+        self.covgate_clean = covgate_clean
         self.flip_telemetry = flip_telemetry
         self.deferred_crossings = 0
         self.moments = {}
@@ -1106,10 +1107,17 @@ class CovGate(BiVote):
     def _capture_moment(self, layer, args):
         if not self._capture_active:
             return
-        h = args[0][:64].detach().reshape(-1, args[0].shape[-1]).float()
+        if self.covgate_clean:
+            h = args[0].detach().reshape(-1, args[0].shape[-1]).double()
+        else:
+            h = args[0][:64].detach().reshape(-1, args[0].shape[-1]).float()
         a = h.T @ h / h.shape[0]
         if layer in self.moments:
-            self.moments[layer].mul_(0.98).add_(a, alpha=0.02)
+            if self.covgate_clean:
+                retention = 0.98 ** 10
+                self.moments[layer].mul_(retention).add_(a, alpha=1 - retention)
+            else:
+                self.moments[layer].mul_(0.98).add_(a, alpha=0.02)
         else:
             self.moments[layer] = a
         a = self.moments[layer]
@@ -1146,7 +1154,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
              seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False,
-             tau_defer=63.99, covgate_identity=False, flip_telemetry=False):
+             tau_defer=63.99, covgate_identity=False, flip_telemetry=False, covgate_clean=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1159,6 +1167,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     recalibrated Route A; expbd_identity=True removes only correlations.
     bin-covgate uses the same stack with direct vote admission;
     covgate_identity=True bypasses admission (including the row cap).
+    covgate_clean=True uses a full-batch FP64 Gram and cadence-adjusted moments EMA.
     tau_defer sets the fractional vote cap; flip_telemetry enables its diagnostics.
     """
     _validate_flip_schedule(flip_schedule)
@@ -1177,6 +1186,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("bin-covgate requires gamma=0.98 and tau=64")
     if covgate_identity and trainer_name != "bin-covgate":
         raise ValueError("covgate_identity requires bin-covgate")
+    if covgate_clean and trainer_name != "bin-covgate":
+        raise ValueError("covgate_clean requires bin-covgate")
     if expbd_identity and trainer_name != "bin-expbd":
         raise ValueError("expbd_identity requires bin-expbd")
     if trainer_name == "bin-expbd" and (gamma != 0.98 or tau != 64):
@@ -1199,7 +1210,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     elif trainer_name == "bin-covgate":
         tr = CovGate(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
                      tau_defer=tau_defer, covgate_identity=covgate_identity,
-                     flip_telemetry=diagnostics, **bivote_seed)
+                     flip_telemetry=diagnostics, covgate_clean=covgate_clean, **bivote_seed)
         alpha_beta_adamw = True
     elif trainer_name == "bin-expbd":
         tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
@@ -1306,6 +1317,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"expbd_identity": expbd_identity} if trainer_name == "bin-expbd" else {}),
             **({"tau_defer": tau_defer, "covgate_identity": covgate_identity}
                if trainer_name == "bin-covgate" else {}),
+            **({"covgate_clean": True} if covgate_clean else {}),
             **({"diagnostics": {**diag.result(),
                                **({"deferred_crossings": tr.deferred_crossings}
                                   if trainer_name == "bin-covgate" else {})}}
@@ -1330,6 +1342,7 @@ def main():
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--tau-defer", type=float, default=63.99)
     ap.add_argument("--covgate-identity", action="store_true")
+    ap.add_argument("--covgate-clean", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
     cells = []
@@ -1375,7 +1388,7 @@ def main():
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
         if tn == "bin-covgate":
             kw.update(tau_defer=args.tau_defer, covgate_identity=args.covgate_identity,
-                      flip_telemetry=args.flip_telemetry)
+                      flip_telemetry=args.flip_telemetry, covgate_clean=args.covgate_clean)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)

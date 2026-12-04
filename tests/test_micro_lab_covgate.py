@@ -141,3 +141,29 @@ def test_telemetry_smoke(monkeypatch):
     assert result["flips"] > 0
     assert result["diagnostics"]["deferred_crossings"] > 0
     assert result["diagnostics"]["flips_per_row_per_step"]["max"] <= 16
+
+
+def test_clean_moment_sampling_and_refresh():
+    tr = lab.CovGate(lab.Tiny(d=8), covgate_clean=True)
+    layer = tr.layers[0]
+    n = layer.weight.shape[1]
+    x = torch.arange(65 * 2 * n, dtype=torch.float32).reshape(65, 2, n)
+    x[-1].fill_(1e9)
+    h = x.reshape(-1, n).double()
+    expected = h.T @ h / len(h)
+    tr.begin()
+    tr._capture_moment(layer, (x,))
+    assert torch.equal(tr.moments[layer], expected)
+    assert tr.corr[layer].dtype == torch.float64
+    cached = tr.corr[layer]
+    for s in range(1, 10):
+        tr.step_n = s
+        tr.begin()
+        tr._capture_moment(layer, (x * 2,))
+        assert tr.corr[layer] is cached
+    tr.step_n = 10
+    tr.begin()
+    tr._capture_moment(layer, (x * 2,))
+    retention = .98 ** 10
+    assert torch.equal(tr.moments[layer],
+                       expected.clone().mul_(retention).add_(expected * 4, alpha=1 - retention))
