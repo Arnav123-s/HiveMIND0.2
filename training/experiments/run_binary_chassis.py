@@ -44,9 +44,18 @@ ap.add_argument("--route-d", action="store_true")  # [BIN] BiVote + column scale
 ap.add_argument("--gamma", type=float, default=0.98)  # [BIN] BiVote leak (locked)
 ap.add_argument("--tau", type=int, default=64)  # [BIN] BiVote Schmitt threshold
 ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [BIN]
+ap.add_argument("--fast", action="store_true", help="enable all three BiVote speed fixes")
+ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
+ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
+ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 a = ap.parse_args()
+if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
+    ap.error("fast flags require --arm bivote")
+a.fast_sync = a.fast or a.fast_sync
+a.fast_fp16 = a.fast or a.fast_fp16
+a.fast_ns3 = a.fast or a.fast_ns3
 
 OUT = Path(a.out); OUT.mkdir(parents=True, exist_ok=True)
 DATA = Path(a.data_file) if a.data_file else OUT / "bytes.u8"  # [BIN]
@@ -89,7 +98,7 @@ elif a.arm == "binary":  # [BIN]
     trainer = CH.BinaryDirect(model, lr=1e-3, votes=a.votes, offset=a.offset)
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
-                        route_d=a.route_d)
+                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -128,7 +137,13 @@ try:
             at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
             x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
         text_bytes += int(x.numel())
-        loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+        if a.fast_fp16:
+            # Autocast only the forward; backward uses the forward's chosen
+            # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
+            with torch.autocast(device_type=dev, dtype=torch.float16):
+                loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+        else:
+            loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
         trainer.step(loss, done)
         steps += 1
         train_elapsed = (time.time() - t0) - eval_spent
