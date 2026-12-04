@@ -135,7 +135,7 @@ struct Case {
             run(false,t);
             packed.download(packed_host);
             for (size_t i=0; i<elements; ++i)
-                packed_mismatches += ((packed_host[i/32]>>(i%32))&1u) != unsigned(got[i]>=t);
+                packed_mismatches += ((packed_host[i/32]>>(i%32))&1u) != unsigned(want[i]>=t);
         }
         std::cout << "Correctness " << m << "x" << n << "x" << k << " " << label
                   << ": " << (mismatches || packed_mismatches ? "FAIL" : "PASS")
@@ -177,6 +177,57 @@ static void benchmark(Case& test, int warmup, int iterations, bool int32, int th
         std::cout << "300 T-bMAC/s gate: NOT EVALUATED (requires 4096 cubed)\n";
 }
 
+// Single instrumented launch, outside the normal benchmark timing path.
+static bool clock_probe(Case& test, int thresh, int sm_count) {
+    const size_t ctas=static_cast<size_t>(test.m/128)*(test.n/128);
+    Device<unsigned long long> clocks(2*ctas);
+    Event begin,end;
+    CUDA(cudaMemset(test.packed.p,0xa5,test.elements/8));
+    CUDA(cudaEventRecord(begin.e));
+    launch_bmma_clock_probe(test.a.p,test.b.p,test.rows.p,test.cols.p,
+                           test.packed.p,test.m,test.n,test.k,thresh,clocks.p);
+    CUDA(cudaGetLastError());
+    CUDA(cudaEventRecord(end.e));
+    CUDA(cudaEventSynchronize(end.e));
+    float ms=0;
+    CUDA(cudaEventElapsedTime(&ms,begin.e,end.e));
+    std::vector<unsigned long long> host(2*ctas);
+    clocks.download(host);
+    unsigned long long lo=host[0], hi=host[1], longest=0;
+    for (size_t i=0;i<ctas;++i) {
+        lo=std::min(lo,host[2*i]);
+        hi=std::max(hi,host[2*i+1]);
+        if (host[2*i+1]<host[2*i]) throw std::runtime_error("invalid CTA clock interval");
+        longest=std::max(longest,host[2*i+1]-host[2*i]);
+    }
+    const auto span=hi-lo;
+    if (ms<=0 || sm_count<=0 || span==0) throw std::runtime_error("invalid clock probe timing");
+    const double bmma_per_warp=64.0*(test.k/128);
+    const size_t critical_ctas=(ctas+sm_count-1)/sm_count;
+    // Balanced CTA assignment estimate, counting issued warp instructions.
+    const double critical_bmmas=critical_ctas*4*bmma_per_warp;
+    std::cout << "Clock probe " << test.m << "x" << test.n << "x" << test.k
+              << " C_span=" << span << " cycles"
+              << " implied_SM_MHz=" << span/(1000.0*ms)
+              << " longest_CTA_cycles=" << longest
+              << " critical_path_cycles_per_BMMA=" << span/critical_bmmas
+              << " (balanced SM assignment estimate)"
+              << " longest_CTA_cycles_per_warp_BMMA=" << longest/bmma_per_warp
+              << " event_ms=" << ms << "\n";
+    Device<int> ref(test.elements);
+    reference<<<static_cast<unsigned>((test.elements+255)/256),256>>>(
+        test.a.p,test.b.p,ref.p,test.m,test.n,test.k/32);
+    CUDA(cudaGetLastError());
+    std::vector<int> want(test.elements);
+    std::vector<uint32_t> got(test.elements/32);
+    ref.download(want); test.packed.download(got);
+    size_t mismatches=0;
+    for (size_t i=0;i<test.elements;++i)
+        mismatches += ((got[i/32]>>(i%32))&1u) != unsigned(want[i]>=thresh);
+    std::cout << "Clock probe packed mismatches=" << mismatches << "\n";
+    return mismatches==0;
+}
+
 static int number(const char* s) {
     size_t pos=0;
     int v=std::stoi(s,&pos);
@@ -187,15 +238,16 @@ static int number(const char* s) {
 int main(int argc, char** argv) {
     try {
         int m=4096,n=4096,k=4096,iterations=100,warmup=20;
-        bool check_only=false, int32=false, custom_thresh=false;
+        bool check_only=false, int32=false, custom_thresh=false, probe=false;
         int thresh=0;
         for (int i=1; i<argc; ++i) {
             std::string arg=argv[i];
             if (arg=="--help") {
                 std::cout << "bmma_bench [--check-only] [--m M --n N --k K] "
-                             "[--iterations I (>=20)] [--warmup W] [--int32] [--thresh T]\n";
+                             "[--iterations I (>=20)] [--warmup W] [--int32] [--thresh T] [--clock-probe]\n";
                 return 0;
             }
+            if (arg=="--clock-probe") { probe=true; continue; }
             if (arg=="--check-only") { check_only=true; continue; }
             if (arg=="--int32") { int32=true; continue; }
             if (i+1==argc) throw std::runtime_error("missing value for "+arg);
@@ -218,6 +270,8 @@ int main(int argc, char** argv) {
         if (m%128 || n%128 || k%128 || iterations<20 ||
             m>32768 || n>32768 || k>32768 || iterations>100000)
             throw std::runtime_error("M,N,K must be multiples of 128 <=32768; iterations 20..100000");
+        if (probe && (int32 || check_only || m!=4096 || n!=4096 || (k!=4096 && k!=16384)))
+            throw std::runtime_error("--clock-probe requires packed 4096x4096 with K=4096 or 16384");
         if (!custom_thresh) thresh=k/4;
         cudaDeviceProp prop{};
         CUDA(cudaGetDeviceProperties(&prop,0));
@@ -240,11 +294,16 @@ int main(int argc, char** argv) {
             Case test(128,256,4096,p);
             good = test.verify(name(p),thresh) && good;
         }
+        for (int width : {768,3072}) {
+            Case test(6144,width,768,Pattern::Random);
+            good=test.verify("rect BK=256",thresh) && good;
+        }
         if (!good) { std::cout << "Correctness FAIL\n"; return 1; }
         if (check_only) { std::cout << "Correctness PASS\n"; return 0; }
         Case test(m,n,k,Pattern::Random);
         if (!test.verify("benchmark inputs",thresh)) { std::cout << "Correctness FAIL\n"; return 1; }
         std::cout << "Correctness PASS\n";
+        if (probe) return clock_probe(test,thresh,prop.multiProcessorCount) ? 0 : 1;
         benchmark(test,warmup,iterations,int32,thresh);
         return 0;
     } catch (const std::exception& e) {
