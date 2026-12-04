@@ -395,6 +395,9 @@ class BiVote:
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
     flip_schedule="hybrid" -> sync for sync_steps steps, then redblack.
+    combine_window=2/4 -> freeze all installed parameters and sum raw
+    gradients, then perform a single synchronous update with gamma**K
+    and clip 3*sum(gamma**j for j in range(K)); no post-NS multiplier.
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
@@ -402,12 +405,22 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, combine_window=1):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
             raise ValueError("sync_steps must be nonnegative")
+        if combine_window not in (1, 2, 4):
+            raise ValueError("combine_window must be 1, 2 or 4")
+        if combine_window > 1:
+            if not ortho or pwm or flip_schedule != "sync" or any((
+                    stagger, servo, kawasaki, lowbit_dw, row_gate,
+                    counter_bits != 8, ternary_dw, b_filter)):
+                raise ValueError("combine_window > 1 requires plain sync bin-muonbivote")
+            if total_steps % combine_window:
+                raise ValueError("total_steps must be divisible by combine_window")
+        self.combine_window = combine_window
         self.flip_schedule = flip_schedule
         self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
@@ -439,6 +452,11 @@ class BiVote:
         self.ortho, self.pwm = ortho, pwm
         self.trace, self.freeze_from = trace, freeze_from
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
+        if combine_window > 1:
+            self.gamma = gamma ** combine_window
+            self.vote_clip = 3 * sum(gamma ** j for j in range(combine_window))
+        else:
+            self.vote_clip = 3
         self.total, self.step_n = total_steps, 0
         self.t = 0  # PWM comparator step index
         self.model = model
@@ -628,6 +646,10 @@ class BiVote:
             for i, m in enumerate(self.layers):
                 m.weight.data.copy_(self._eff(i)[0])
     def begin(self):
+        # Autograd's .grad buffers sum raw gradients across a frozen window.
+        # Clear them only before its first microbatch, including shared grads.
+        if self.step_n % self.combine_window:
+            return
         self.opt.zero_grad(set_to_none=True)
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
@@ -637,6 +659,8 @@ class BiVote:
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
         self.step_n += 1
+        if self.step_n % self.combine_window:
+            return
         self.t = self.step_n  # next forward uses comparator index = step_n
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
@@ -707,7 +731,7 @@ class BiVote:
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
         gv = ns3(raw_vote) if self.ortho else raw_vote
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-        gt = (-gv / rms).clamp(-3, 3)
+        gt = (-gv / rms).clamp(-self.vote_clip, self.vote_clip)
         val = self.gamma * self.evid[i].float() \
             + eta * self.eta_mult[i] * gt
         if self.counter_bits == 4:
@@ -850,12 +874,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, combine_window=1):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy default.
+    combine_window counts microbatches per frozen, summed-gradient update.
+    For K>1 steps must be a multiple of K; the schedule remains in microbatches.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -863,6 +889,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if trainer_name is not None and trainer_name != trainer:
             raise ValueError("trainer and trainer_name disagree")
         trainer_name = trainer
+    if combine_window not in (1, 2, 4):
+        raise ValueError("combine_window must be 1, 2 or 4")
+    if combine_window > 1 and trainer_name != "bin-muonbivote":
+        raise ValueError("combine_window > 1 requires bin-muonbivote")
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
     if not 0.0 <= b_filter < 1.0:
@@ -893,7 +923,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, combine_window=combine_window, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -946,6 +976,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         probe = float(F.cross_entropy(model(xp).reshape(-1, VOCAB), yp.reshape(-1)))
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": steps,
+            **({"combine_window": combine_window, "gamma_K": tr.gamma,
+                "vote_clip_K": tr.vote_clip, "window_updates": steps // combine_window}
+               if combine_window > 1 else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
@@ -987,6 +1020,8 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--combine-window", type=int, choices=(1, 2, 4), default=1)
+    ap.add_argument("--gamma", type=float, default=None, help="override base per-microbatch gamma")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1024,6 +1059,12 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.combine_window > 1:
+            if tn != "bin-muonbivote":
+                continue
+            kw.update(combine_window=args.combine_window)
+        if args.gamma is not None:
+            kw["gamma"] = args.gamma
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
