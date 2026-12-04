@@ -395,6 +395,8 @@ class BiVote:
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
     flip_schedule="hybrid" -> sync for sync_steps steps, then redblack.
+    margin_write_gate=True -> use an example-masked dW for binary votes only.
+    Set write_excluded from the training logits before loss.backward().
     """
     def __init__(self, model, gamma=0.95, tau=64, eta0=12.0, eta_min=1.5,
                  total_steps=500, lr_ab=3e-4, lr_shared=1e-3, seed=7,
@@ -402,8 +404,10 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, margin_write_gate=False):
         _validate_flip_schedule(flip_schedule)
+        if margin_write_gate and (flip_schedule != "sync" or b_filter or row_gate):
+            raise ValueError("margin_write_gate requires synchronous BiVote without b_filter or row_gate")
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
@@ -428,6 +432,8 @@ class BiVote:
         self.effective_tau = max(1, min(7, round(tau / 16))) if counter_bits == 4 else tau
         self.tau_scale = self.effective_tau / tau if counter_bits == 4 else 1.0
         self._lowbit_grads = {}
+        self.margin_write_gate = margin_write_gate
+        self.write_excluded = None
         self._lowbit_rng = torch.Generator().manual_seed(seed + 2) if lowbit_dw else None
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
         self.alpha_beta_adamw = alpha_beta_adamw
@@ -503,7 +509,7 @@ class BiVote:
                  {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
         self.rng = torch.Generator().manual_seed(seed + 1)
         self.install()
-        if lowbit_dw or ternary_dw or b_filter:
+        if lowbit_dw or ternary_dw or b_filter or margin_write_gate:
             for i, m in enumerate(self.layers):
                 m.register_forward_hook(self._capture_factors(i))
 
@@ -519,12 +525,24 @@ class BiVote:
                 # Only the counter vote sees this estimate: exact autograd
                 # gradients still train shared parameters and alpha/beta.
                 with torch.no_grad():
+                    if self.margin_write_gate:
+                        # Mask the example's entire linear-output gradient, not
+                        # just its supervised positions. Causal attention
+                        # propagates answer evidence back into prompt positions.
+                        # The loss already includes the original denominator.
+                        if self.write_excluded is None:
+                            raise RuntimeError("write_excluded must be set before backward")
+                        dy = dy.masked_fill(self.write_excluded[:, None, None], 0)
                     if self.b_filter:
                         indices, scales = _filter_batch(dy, self.b_filter, self.rng)
                     dy = dy.reshape(-1, module.weight.shape[0])
                     qx, qdy = x, dy
+                    if self.margin_write_gate and self.lowbit_dw:
+                        # Excluded activations must not set quantization scales.
+                        qx = x.reshape(output.shape[0], -1, x.shape[-1]).masked_fill(
+                            self.write_excluded[:, None, None], 0).flatten(0, 1)
                     if self.lowbit_dw:
-                        qx = _lowbit_factor(x, self.lowbit_dw, self._lowbit_rng)
+                        qx = _lowbit_factor(qx, self.lowbit_dw, self._lowbit_rng)
                         if not self.ternary_dw:
                             qdy = _lowbit_factor(dy, self.lowbit_dw, self._lowbit_rng)
                     if self.ternary_dw:
@@ -633,6 +651,7 @@ class BiVote:
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
+        self.write_excluded = None
     def finish(self, model, done=0.0, *, refresh_votes=None):
         if self.flip_schedule != "sync" and not (
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
@@ -705,7 +724,8 @@ class BiVote:
         self._finish_step()
 
     def _vote_evidence(self, i, g, eta):
-        raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
+        raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw
+                                            or self.b_filter or self.margin_write_gate) else g
         gv = ns3(raw_vote) if self.ortho else raw_vote
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
         gt = (-gv / rms).clamp(-3, 3)
@@ -853,6 +873,23 @@ class BiVote:
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
 # ---------------------------------------------------------------- one cell
+@torch.no_grad()
+def _margin_write_excluded(logits, targets, M):
+    """Whole-example correctness AND minimum scored-token margin >= M.
+
+    Scoring follows the training CE mask, including the answer terminator.
+    Explicit argmax checks are necessary even when M is zero or negative.
+    """
+    scores = targets != -100
+    safe_targets = targets.masked_fill(~scores, 0)
+    correct = logits.argmax(dim=-1) == safe_targets
+    true_logits = logits.gather(-1, safe_targets.unsqueeze(-1)).squeeze(-1)
+    competitors = logits.clone()
+    competitors.scatter_(-1, safe_targets.unsqueeze(-1), -torch.inf)
+    margin = true_logits - competitors.amax(dim=-1)
+    return scores.any(dim=1) & ((correct & (margin >= M)) | ~scores).all(dim=1)
+
+
 def _margin_gated_loss(logits, targets, *, M_lo, M_hi, eps, rho_0, s_min):
     """Detached margin weights on exactly the CE-supervised positions."""
     targets = targets.reshape(-1)
@@ -956,7 +993,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False,
+             margin_write_gate=False, margin_write_gate_M=2.0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -965,6 +1003,15 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
+
+    margin_write_gate masks whole, confidently correct examples only in
+    binary votes, before their linear dW reduction and NS. Ordinary loss
+    gradients (including alpha/beta) and counter leak remain unchanged.
+    It can be combined with margin_gate, which still controls the loss/leak.
+    Supported by sync BiVote trainers; incompatible with batch/row sampling
+    (b_filter/row_gate) or phased updates, which change the reduction/leak
+    or require fresh gradients. Telemetry covers the absolute cell history,
+    treating ungated steps in checkpoint forks as zero exclusions.
 
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
@@ -993,6 +1040,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
         raise ValueError("margin_gate requires sync bin-muonbivote with gamma=0.98, tau=64 and ordinary 8-bit resets")
+    if margin_write_gate and (trainer_name not in ("bin-bivote", "bin-muonbivote", "bin-pwm")
+                              or flip_schedule != "sync" or b_filter or row_gate):
+        raise ValueError("margin_write_gate requires synchronous BiVote without b_filter or row_gate")
+    if margin_write_gate and not math.isfinite(margin_write_gate_M):
+        raise ValueError("margin_write_gate_M must be finite")
     if (checkpoint_path is None) != (checkpoint_step is None):
         raise ValueError("checkpoint_path and checkpoint_step must be supplied together")
     if checkpoint_step is not None and not 1 <= checkpoint_step <= steps:
@@ -1008,8 +1060,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
     margin_history = []
+    write_gate_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
-    bivote_seed = {} if seed is None else {"seed": seed}
+    bivote_options = {} if seed is None else {"seed": seed}
+    if margin_write_gate:
+        bivote_options["margin_write_gate"] = True
     model = Tiny(d=dim)
     if trainer_name == "ste":
         tr = STE(model)
@@ -1022,14 +1077,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_options)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_options)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -1037,7 +1092,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **bivote_options)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -1062,6 +1117,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
         eta_mult_history, margin_history = history["eta_mult_history"], history["margin_history"]
+        write_gate_history = history.get("write_gate_history", [])
         if isinstance(tr, BiVote) and not margin_gate:
             tr.margin_scale = None
 
@@ -1069,6 +1125,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
                        probe450=probe450, threshold_snapshots=threshold_snapshots,
                        eta_mult_history=eta_mult_history, margin_history=margin_history)
+        if write_gate_history:
+            history["write_gate_history"] = write_gate_history
         # Global Python RNG is not used by training; the data RNG is private.
         return _cell_state(model, tr, rng, config, step, history)
 
@@ -1076,12 +1134,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     for step in range(start + 1, end + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
+        if margin_write_gate:
+            logits = model(x)
+            tr.write_excluded = _margin_write_excluded(logits, y, margin_write_gate_M)
+            write_gate_history.append((step, int(tr.write_excluded.sum()) / bs))
         if margin_gate:
             loss, _, rho_t, s_t = _margin_gated_loss(
-                model(x), y, M_lo=M_lo, M_hi=M_hi, eps=eps, rho_0=rho_0, s_min=s_min)
+                logits if margin_write_gate else model(x), y, M_lo=M_lo, M_hi=M_hi,
+                eps=eps, rho_0=rho_0, s_min=s_min)
             tr.margin_scale = s_t
         else:
-            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss = F.cross_entropy((logits if margin_write_gate else model(x)).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
@@ -1142,6 +1205,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             **({"margin_gate": True} if margin_gate else {}),
+            **({"margin_write_gate": {
+                "M": margin_write_gate_M,
+                "mean_excluded_fraction": sum(f for _, f in write_gate_history) / max(1, end),
+                "final_500_excluded_fraction": sum(f for step, f in write_gate_history
+                                                   if step > end - 500) / max(1, min(500, end)),
+            }} if margin_write_gate else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
@@ -1164,6 +1233,8 @@ def main():
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--margin-gate", action="store_true")
+    ap.add_argument("--margin-write-gate", action="store_true")
+    ap.add_argument("--margin-write-gate-M", "--margin-write-gate-m", type=float, default=2.0)
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
     cells = []
@@ -1206,6 +1277,10 @@ def main():
             if tn != "bin-muonbivote":
                 continue
             kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
+        if args.margin_write_gate:
+            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+                continue
+            kw.update(margin_write_gate=True, margin_write_gate_M=args.margin_write_gate_M)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
