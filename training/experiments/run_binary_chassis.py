@@ -31,6 +31,8 @@ import train as CH
 ap = argparse.ArgumentParser()
 ap.add_argument("--arm", choices=["layered", "direct", "binary", "bivote"], required=True)  # [BIN]
 ap.add_argument("--minutes", type=float, default=80.0)
+ap.add_argument("--steps", type=int, default=None,
+                help="exact update budget instead of --minutes (required for gamma annealing)")
 ap.add_argument("--layers", type=int, default=12)
 ap.add_argument("--dim", type=int, default=768)
 ap.add_argument("--ctx", type=int, default=512)
@@ -43,10 +45,24 @@ ap.add_argument("--offset", choices=["learned", "fixed", "none", "row"],
 ap.add_argument("--route-d", action="store_true")  # [BIN] BiVote + column scale h_j
 ap.add_argument("--gamma", type=float, default=0.98)  # [BIN] BiVote leak (locked)
 ap.add_argument("--tau", type=int, default=64)  # [BIN] BiVote Schmitt threshold
+ap.add_argument("--gamma-start", type=float, default=None)
+ap.add_argument("--gamma-end", type=float, default=None)
 ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [BIN]
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 a = ap.parse_args()
+anneal_gamma = a.gamma_start is not None or a.gamma_end is not None
+if a.steps is not None and a.steps < 1:
+    ap.error("--steps must be positive")
+if anneal_gamma:
+    if a.arm != "bivote" or a.gamma_start is None or a.gamma_end is None:
+        ap.error("gamma annealing requires --arm bivote and both gamma endpoints")
+    if a.steps is None or a.steps < 2:
+        ap.error("gamma annealing requires --steps >= 2")
+    if not 0 <= a.gamma_start <= a.gamma_end <= 0.99:
+        ap.error("require 0 <= gamma-start <= gamma-end <= 0.99")
+    if a.gamma != 0.98 or a.tau != 64:
+        ap.error("gamma annealing uses the locked gamma/tau reference (0.98, 64)")
 
 OUT = Path(a.out); OUT.mkdir(parents=True, exist_ok=True)
 DATA = Path(a.data_file) if a.data_file else OUT / "bytes.u8"  # [BIN]
@@ -110,6 +126,9 @@ batches = CH.SequentialBatches(stream, train_end, a.batch, CTX) if a.order == "s
 curve = OUT / f"curve_{a.arm}.jsonl"
 curve.write_text("")
 budget = a.minutes * 60.0
+if anneal_gamma:
+    schedule_log = OUT / "gamma_tau_bivote.jsonl"
+    schedule_log.write_text("")
 steps, text_bytes, eval_spent, last_eval = 0, 0, 0.0, 0.0
 bpb0 = eval_bpb()
 rec0 = {"arm": a.arm, "seed": a.seed, "t_train_s": 0.0, "steps": 0, "text_bytes": 0, "held_bpb": bpb0}
@@ -118,9 +137,9 @@ t0 = time.time()
 try:
     while True:
         train_elapsed = (time.time() - t0) - eval_spent
-        if train_elapsed >= budget:
+        if (steps >= a.steps if a.steps is not None else train_elapsed >= budget):
             break
-        done = train_elapsed / budget
+        done = steps / a.steps if a.steps is not None else train_elapsed / budget
         CH.EASE[0] = min(1.0, done / 0.5)
         if batches is not None:  # [BIN] no-shuffle stream
             x = batches.next().to(dev)
@@ -129,10 +148,20 @@ try:
             x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
         text_bytes += int(x.numel())
         loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+        if anneal_gamma:
+            gamma_t = (a.gamma_end if steps == a.steps - 1 else
+                       a.gamma_start + (a.gamma_end - a.gamma_start) * steps / (a.steps - 1))
+            tau_t = round(64 * (1 - 0.98) / (1 - gamma_t))
+            trainer.set_gamma_tau(gamma_t, tau_t)
         trainer.step(loss, done)
+        if anneal_gamma:
+            with schedule_log.open("a") as f:
+                f.write(json.dumps({"step": steps, "gamma_t": trainer.gamma,
+                                    "tau_t": trainer.tau}) + "\n")
         steps += 1
         train_elapsed = (time.time() - t0) - eval_spent
-        if train_elapsed - last_eval >= 300 or train_elapsed >= budget:
+        if train_elapsed - last_eval >= 300 or (
+                steps == a.steps if a.steps is not None else train_elapsed >= budget):
             te = time.time(); bpb = eval_bpb(); eval_spent += time.time() - te
             last_eval = train_elapsed
             rec = {"arm": a.arm, "seed": a.seed, "t_train_s": round(train_elapsed, 1),
@@ -151,7 +180,7 @@ try:
         mech, packed = None, n_lin // 2  # layered: 2 ternary comps = 4 bits/wt
     final = {"arm": a.arm, "seed": a.seed, "status": "DONE", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
-             "train_s": round(budget, 1), "params": n_params, "held_bpb": bpb,
+             "train_s": round(train_elapsed if a.steps is not None else budget, 1), "params": n_params, "held_bpb": bpb,
              "bytes_per_s": round(text_bytes / max(train_elapsed, 1), 1),
              "dim": a.dim, "layers_n": a.layers, "batch": a.batch,  # [BIN]
              "votes": a.votes, "offset": a.offset,  # [BIN]
@@ -162,6 +191,9 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if anneal_gamma:
+        final.update(gamma_start=a.gamma_start, gamma_end=a.gamma_end,
+                     gamma_t=trainer.gamma, tau_t=trainer.tau)
 except Exception:
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
