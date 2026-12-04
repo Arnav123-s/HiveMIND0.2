@@ -32,6 +32,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+if __package__:
+    from .micro_lab_data import DATA_MIXES, exposure, mixed_example, recovery_probe
+else:
+    from micro_lab_data import DATA_MIXES, exposure, mixed_example, recovery_probe
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 VOCAB, CTX = 256, 48
 NL = 10
@@ -137,10 +142,21 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, data_mix="plain", counts=None, mix_rng=None):
+    if data_mix not in DATA_MIXES or (task != "add" and data_mix != "plain"):
+        raise ValueError("data_mix must be plain, or active/passive for addition")
+    if counts is None:
+        counts = exposure()
+    if mix_rng is None:
+        mix_rng = rng
     seqs, masks = [], []
     for _ in range(bs):
         p, a = gen_example(task, rng)
+        if data_mix != "plain":
+            p, a = mixed_example(p, a, mix_rng, data_mix, counts)
+        else:
+            counts["ordinary_examples"] += 1
+            counts["ordinary_target_tokens"] += len(a) + 1
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
         eq = len(enc(p))  # index of '=' in full; loss on targets from eq+1 on
@@ -956,7 +972,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False, data_mix="plain", recovery_probe_n=0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -969,9 +985,19 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
     and stop_at_checkpoint=True; then resume_from=... with steps=2000.
+    data_mix="active"/"passive" replaces examples independently with 15%
+    retry/clean worked targets. recovery_probe_n enables paired evaluation
+    (n pairs per split). Data exposure counts include supervised newline bytes.
     Only margin settings (including gamma) may differ on resume. Load only
     checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
     """
+    if data_mix not in DATA_MIXES or (task != "add" and data_mix != "plain"):
+        raise ValueError("data_mix must be plain, or active/passive for addition")
+    if recovery_probe_n < 0 or (recovery_probe_n and task != "add"):
+        raise ValueError("recovery_probe_n must be nonnegative and addition-only")
+    counts = exposure()
+    # Keep the operand stream identical across arms, independent of mix draws.
+    mix_rng = random.Random((555 if seed is None else seed) ^ 0x4D4958)
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
     if trainer is not None:
@@ -1007,6 +1033,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if data_mix != "plain":
+        config["data_mix"] = data_mix
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1055,9 +1083,19 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
         _restore_cell(state, model, tr, rng, config)
         start = state["step"]
+        if data_mix == "plain" and task == "add":
+            # Reconstruct telemetry without altering legacy checkpoint/digest.
+            replay = random.Random(555 + TASKS.index(task) if seed is None else seed)
+            for _ in range(start * bs):
+                _, answer = gen_example(task, replay)
+                counts["ordinary_examples"] += 1
+                counts["ordinary_target_tokens"] += len(answer) + 1
         if not 0 <= start <= steps or (checkpoint_step is not None and checkpoint_step <= start):
             raise ValueError("checkpoint step must precede the next save and not exceed steps")
         history = state["history"]
+        if data_mix != "plain":
+            counts.update(history["data_exposure"])
+            mix_rng.setstate(history["mix_rng"])
         curve, t90 = history["curve"], history["t90"]
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
@@ -1069,12 +1107,22 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
                        probe450=probe450, threshold_snapshots=threshold_snapshots,
                        eta_mult_history=eta_mult_history, margin_history=margin_history)
+        if data_mix != "plain":
+            history["data_exposure"] = counts.copy()
+            history["mix_rng"] = mix_rng.getstate()
         # Global Python RNG is not used by training; the data RNG is private.
         return _cell_state(model, tr, rng, config, step, history)
 
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
-        x, y = make_batch(task, rng, bs)
+        if data_mix == "plain":
+            # Keep the legacy call path (including existing batch instrumentation).
+            x, y = make_batch(task, rng, bs)
+            if task == "add":
+                counts["ordinary_examples"] += bs
+                counts["ordinary_target_tokens"] += int((y != -100).sum())
+        else:
+            x, y = make_batch(task, rng, bs, data_mix=data_mix, counts=counts, mix_rng=mix_rng)
         tr.begin()
         if margin_gate:
             loss, _, rho_t, s_t = _margin_gated_loss(
@@ -1120,6 +1168,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
+            **({"data_mix": data_mix, "data_exposure": counts} if task == "add" else {}),
+            **({"recovery_probe": recovery_probe(model, n=recovery_probe_n)} if recovery_probe_n else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
@@ -1165,6 +1215,8 @@ def main():
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
+    ap.add_argument("--data-mix", choices=DATA_MIXES, default="plain")
+    ap.add_argument("--recovery-probe-n", type=int, default=0)
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1206,7 +1258,10 @@ def main():
             if tn != "bin-muonbivote":
                 continue
             kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
-        r = run_cell(task, tn, args.steps, **kw)
+        if (args.data_mix != "plain" or args.recovery_probe_n) and task != "add":
+            continue
+        r = run_cell(task, tn, args.steps, data_mix=args.data_mix,
+                     recovery_probe_n=args.recovery_probe_n, **kw)
         r["stage"] = args.stage
         results.append(r)
         json.dump(results, open(path, "w"), indent=1)
