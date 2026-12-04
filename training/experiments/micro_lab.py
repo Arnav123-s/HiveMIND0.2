@@ -858,8 +858,9 @@ class _FlipDiagnostics:
     The same pre-update correlation is used for the whole step, including
     phased trainers; refresh forwards and evaluation never enter the EMA.
     """
-    def __init__(self, layers):
+    def __init__(self, layers, *, expbd_fp32_gram=False):
         self.layers = layers
+        self.expbd_fp32_gram = expbd_fp32_gram
         self.moments = {}
         self.hist = torch.zeros(1 + max((m.weight.shape[1] for m in layers),
                                         default=0), dtype=torch.int64)
@@ -872,8 +873,19 @@ class _FlipDiagnostics:
     def _input(self, layer, args):
         if not self.active:
             return
-        h = args[0].detach().reshape(-1, args[0].shape[-1]).double()
-        a = h.T @ h / h.shape[0]
+        if self.expbd_fp32_gram:
+            h = args[0].detach().reshape(-1, args[0].shape[-1]).float()
+            h = h * (1.0 / math.sqrt(h.shape[0]))
+            previous_tf32 = torch.backends.cuda.matmul.allow_tf32
+            try:
+                torch.backends.cuda.matmul.allow_tf32 = False
+                with torch.autocast(device_type=h.device.type, enabled=False):
+                    a = h.T @ h
+            finally:
+                torch.backends.cuda.matmul.allow_tf32 = previous_tf32
+        else:
+            h = args[0].detach().reshape(-1, args[0].shape[-1]).double()
+            a = h.T @ h / h.shape[0]
         if layer in self.moments:
             self.moments[layer].mul_(0.98).add_(a, alpha=0.02)
         else:
@@ -1002,7 +1014,7 @@ def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U):
 class EXPBD(BiVote):
     """Opt-in Route A recalibrated + BiVote-8 + NS-3 with separate X and V."""
     def __init__(self, model, *, total_steps=500, seed=7, trace=False,
-                 freeze_from=None, expbd_identity=False):
+                 freeze_from=None, expbd_identity=False, expbd_fp32_gram=False):
         super().__init__(model, gamma=0.98, tau=64, total_steps=total_steps,
                          seed=seed, trace=trace, freeze_from=freeze_from,
                          ortho=True, alpha_beta_adamw=True)
@@ -1010,7 +1022,8 @@ class EXPBD(BiVote):
         self.expbd_identity = expbd_identity
         # Reuse the diagnostics branch's exact activation EMA hook. It is
         # independent of optional reporting; identity never installs it.
-        self._expbd_moments = None if expbd_identity else _FlipDiagnostics(self.layers)
+        self._expbd_moments = None if expbd_identity else _FlipDiagnostics(
+            self.layers, expbd_fp32_gram=expbd_fp32_gram)
 
     def begin(self):
         super().begin()
@@ -1047,7 +1060,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False):
+             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False,
+             expbd_fp32_gram=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1058,6 +1072,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     ratio; non-binary trainers have no binary row observations.
     bin-expbd fixes the shipping stack at gamma=0.98, tau=64 and
     recalibrated Route A; expbd_identity=True removes only correlations.
+    expbd_fp32_gram=True uses a pre-scaled strict FP32 covariance Gram.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -1071,6 +1086,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         gamma = 0.98 if trainer_name == "bin-expbd" else 0.95
     if expbd_identity and trainer_name != "bin-expbd":
         raise ValueError("expbd_identity requires bin-expbd")
+    if expbd_fp32_gram and trainer_name != "bin-expbd":
+        raise ValueError("expbd_fp32_gram requires bin-expbd")
     if trainer_name == "bin-expbd" and (gamma != 0.98 or tau != 64):
         raise ValueError("E-XPBD Stage 1 requires gamma=0.98 and tau=64")
 
@@ -1090,7 +1107,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "ternary", votes=32)
     elif trainer_name == "bin-expbd":
         tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
-                   expbd_identity=expbd_identity, **bivote_seed)
+                   expbd_identity=expbd_identity, expbd_fp32_gram=expbd_fp32_gram,
+                   **bivote_seed)
         alpha_beta_adamw = True
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
@@ -1191,6 +1209,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1),
             **({"expbd_identity": expbd_identity} if trainer_name == "bin-expbd" else {}),
+            **({"expbd_fp32_gram": True} if expbd_fp32_gram else {}),
             **({"diagnostics": diag.result()} if diag is not None else {})}
 
 def main():
