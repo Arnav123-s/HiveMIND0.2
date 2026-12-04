@@ -402,7 +402,8 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500,
+                 xgate=False, xgate_d0=0.05, xgate_mult=1.25, static_tau_mult=None):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
@@ -444,6 +445,23 @@ class BiVote:
         self.t = 0  # PWM comparator step index
         self.model = model
         self.layers = model.qlinears()
+        self.xgate, self.xgate_d0, self.xgate_mult = xgate, xgate_d0, xgate_mult
+        self.static_tau_mult = ([1.0] * len(self.layers) if static_tau_mult is None
+                                else list(static_tau_mult))
+        if len(self.static_tau_mult) != len(self.layers) or any(
+                not math.isfinite(v) or v <= 0 for v in self.static_tau_mult):
+            raise ValueError("static_tau_mult requires one positive finite multiplier per QLinear")
+        self._static_tau = any(v != 1.0 for v in self.static_tau_mult)
+        if (xgate or self._static_tau) and (flip_schedule != "sync" or stagger
+                or servo or kawasaki or counter_bits != 8):
+            raise ValueError("threshold multipliers require synchronous ordinary 8-bit flips")
+        if xgate and (not ortho or gamma != 0.98 or tau != 64 or pwm
+                      or not math.isfinite(xgate_d0) or not math.isfinite(xgate_mult)
+                      or xgate_mult < 1):
+            raise ValueError("xgate requires NS-3, gamma=0.98, tau=64 and finite gate settings")
+        if xgate:
+            self.xgate_fired = 0
+            self.xgate_deferred = [0] * len(self.layers)
         self._row_cursors = [0] * len(self.layers)
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
@@ -642,6 +660,39 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
         with torch.no_grad():
+            preview, raised = {}, set()
+            if self.xgate:
+                # Preview all layers before any counter, bit or row cursor changes.
+                # A private RNG reproduces the ordinary rounding stream exactly.
+                preview_rng = torch.Generator()
+                preview_rng.set_state(self.rng.get_state())
+                coherences = {}
+                for i, m in enumerate(self.layers):
+                    g = m.weight.grad
+                    if g is None:
+                        continue
+                    gv = self._post_ns(i, g)
+                    coherences[i] = F.cosine_similarity(
+                        -gv.flatten(), self.evid[i].float().flatten(), dim=0).item()
+                    e = self._vote_evidence(i, g, eta, gv=gv, rng=preview_rng)
+                    active, cursor = (None, None)
+                    if self.row_gate:
+                        active, cursor = _active_rows(g, self._row_cursors[i])
+                    st = self.state[i]
+                    plain = ((st == 0) & (e >= 64)) | ((st == 1) & (e <= -64))
+                    if active is not None:
+                        plain = plain & active
+                    if frozen:
+                        plain = torch.zeros_like(plain)
+                    fraction = plain.sum().item() / st.numel()
+                    preview[i] = (e, active, cursor, plain, fraction)
+                if coherences:
+                    values = torch.tensor(list(coherences.values()), dtype=torch.float64)
+                    if values.std(unbiased=False).item() > self.xgate_d0:
+                        self.xgate_fired += 1
+                        mean = values.mean().item()
+                        raised = {i for i, c in coherences.items() if c < mean}
+                self.rng.set_state(preview_rng.get_state())
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None: continue
@@ -652,14 +703,28 @@ class BiVote:
                 else:
                     self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                e = self._vote_evidence(i, g, eta)
-                active = None
-                if self.row_gate:
-                    active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
+                if self.xgate:
+                    e, active, cursor, plain, _fraction = preview[i]
+                    if self.row_gate:
+                        self._row_cursors[i] = cursor
+                else:
+                    e = self._vote_evidence(i, g, eta)
+                    active = None
+                    if self.row_gate:
+                        active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
                 if active is not None:
                     e = torch.where(active, e, self.evid[i])
                 st = self.state[i]
                 threshold = self._threshold(i)
+                if self._static_tau:
+                    if not self.xgate:
+                        baseline = ((st == 0) & (e >= threshold)) | ((st == 1) & (e <= -threshold))
+                        if active is not None:
+                            baseline = baseline & active
+                        _fraction = 0.0 if frozen else baseline.sum().item() / st.numel()
+                    threshold *= self.static_tau_mult[i]
+                if i in raised:
+                    threshold *= self.xgate_mult
                 up = (st == 0) & (e >= threshold)
                 dn = (st == 1) & (e <= -threshold)
                 if active is not None:
@@ -667,6 +732,10 @@ class BiVote:
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
                 flip = up | dn
+                if i in raised:
+                    # Count only candidates suppressed by the dynamic increase.
+                    normal = self._threshold(i) * self.static_tau_mult[i]
+                    self.xgate_deferred[i] += int((plain & ~flip & (e.abs() >= normal)).sum())
                 # Ordinary flips happen first, then density-preserving swaps.
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
                 self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
@@ -697,16 +766,23 @@ class BiVote:
                     self._bflips += nf + 2 * pairs
                     self._bseen[i] |= flip
                     self._seen[i] |= flip
-                rho = nf / st.numel()
+                # Keep the existing vote governor driven by the ungated
+                # candidate rate, not by how many candidates the threshold
+                # intervention deferred.
+                rho = _fraction if self.xgate or self._static_tau else nf / st.numel()
                 if rho > 0.015: self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
                 self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
                 self._record_flips(i, st != self.state[i])
         self._finish_step()
 
-    def _vote_evidence(self, i, g, eta):
+    def _post_ns(self, i, g):
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
-        gv = ns3(raw_vote) if self.ortho else raw_vote
+        return ns3(raw_vote) if self.ortho else raw_vote
+
+    def _vote_evidence(self, i, g, eta, *, gv=None, rng=None):
+        if gv is None:
+            gv = self._post_ns(i, g)
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
         gt = (-gv / rms).clamp(-3, 3)
         if self.margin_scale is None:
@@ -725,7 +801,7 @@ class BiVote:
                 + eta * self.eta_mult[i] * gt * self.tau_scale
         fl = torch.floor(val)
         frac = val - fl
-        sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
+        sr = fl + (torch.rand(val.shape, generator=self.rng if rng is None else rng) < frac).float()
         e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
         return e
 
@@ -880,7 +956,7 @@ _TRAINER_STATE = (
     "flips", "swaps", "swap_flips", "step_n", "t", "eta_mult", "thresholds",
     "flip_ema", "_row_cursors", "_last_flip", "_inst_bits", "_seen", "_bseen",
     "_bflips", "buckets", "total_flip_count", "reversed_flips", "margin_scale",
-    "_lowbit_grads",
+    "_lowbit_grads", "xgate_fired", "xgate_deferred",
 )
 _TRAINER_RNG = ("rng", "_lowbit_rng", "_schedule_rng")
 
@@ -956,12 +1032,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False,
+             xgate=False, xgate_d0=0.05, xgate_mult=1.25, static_tau_mult=None):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy seed default.
+    xgate previews synchronous NS-3 votes against pre-step evidence, then
+    raises the commit threshold for below-mean coherence layers when the
+    population standard deviation exceeds xgate_d0. static_tau_mult follows
+    model.qlinears() order and compounds with any dynamic threshold increase.
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
@@ -987,8 +1068,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    static_tau_mult = None if static_tau_mult is None else list(static_tau_mult)
+    static_active = static_tau_mult is not None and any(v != 1.0 for v in static_tau_mult)
+    if (xgate or static_tau_mult is not None) and trainer_name not in (
+            "bin-bivote", "bin-muonbivote", "bin-pwm"):
+        raise ValueError("threshold options require a BiVote trainer")
     if gamma is None:
-        gamma = 0.98 if margin_gate else 0.95
+        gamma = 0.98 if margin_gate or xgate else 0.95
+    if xgate and (trainer_name != "bin-muonbivote" or margin_gate):
+        raise ValueError("xgate requires bin-muonbivote without margin_gate")
+    threshold_options = dict(xgate=xgate, xgate_d0=xgate_d0, xgate_mult=xgate_mult,
+                             static_tau_mult=static_tau_mult)
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
@@ -1007,6 +1097,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if xgate:
+        config.update(xgate=True, xgate_d0=xgate_d0, xgate_mult=xgate_mult)
+    if static_active:
+        config["static_tau_mult"] = static_tau_mult
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1022,14 +1116,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **threshold_options, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **threshold_options, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -1037,7 +1131,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, **threshold_options, **bivote_seed)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -1143,6 +1237,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             **({"margin_gate": True} if margin_gate else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
+            **({"xgate": {"fraction_fired": tr.xgate_fired / end,
+                          "deferred_candidates": tr.xgate_deferred}} if xgate else {}),
+            **({"static_tau_mult": static_tau_mult} if static_active else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
@@ -1165,6 +1262,10 @@ def main():
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
+    ap.add_argument("--xgate", action="store_true")
+    ap.add_argument("--xgate-d0", type=float, default=0.05)
+    ap.add_argument("--xgate-mult", type=float, default=1.25)
+    ap.add_argument("--static-tau-mult", type=float, nargs="+")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1206,6 +1307,12 @@ def main():
             if tn != "bin-muonbivote":
                 continue
             kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
+        if args.xgate or args.static_tau_mult is not None:
+            if tn not in (("bin-muonbivote",) if args.xgate else
+                          ("bin-bivote", "bin-muonbivote", "bin-pwm")):
+                continue
+            kw.update(xgate=args.xgate, xgate_d0=args.xgate_d0,
+                      xgate_mult=args.xgate_mult, static_tau_mult=args.static_tau_mult)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
