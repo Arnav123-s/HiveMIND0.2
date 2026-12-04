@@ -196,3 +196,50 @@ def test_runner_end_to_end_stream(tmp_path):
     assert rec["mech_state_bytes"] == rec["linear_weights"] + 8 * (3 * 32 + 32 + 4 * 32 + 32)
     curve = [json.loads(line) for line in (out / "curve_bivote.jsonl").read_text().splitlines()]
     assert curve[0]["held_bpb"] > curve[-1]["held_bpb"]
+
+
+def test_scheduled_tau_128_crosses_before_int8_clamp(monkeypatch):
+    torch.manual_seed(0)
+    model = CH.Tiny(layers=1, dim=16)
+    tr = CH.BiVote(model)
+    tr.set_gamma_tau(0.99, 128)
+    # Force positive and negative evidence across the threshold in one update.
+    monkeypatch.setattr(CH, "ns3", lambda g, _: g)
+    for i, m in enumerate(tr.layers):
+        tr.bits[i][:, ::2] = 0
+        tr.bits[i][:, 1::2] = 1
+        tr.evid[i][:, ::2] = 127
+        tr.evid[i][:, 1::2] = -127
+        m.weight.grad = torch.ones_like(m.weight)
+        m.weight.grad[:, ::2] = -1
+    tr.finish()
+    for bits, evid in zip(tr.bits, tr.evid):
+        assert torch.all(bits[:, ::2] == 1)
+        assert torch.all(bits[:, 1::2] == 0)
+        assert evid.dtype == torch.int8
+        assert torch.all(evid[:, ::2] == 32)
+        assert torch.all(evid[:, 1::2] == -32)
+
+
+def test_runner_gamma_schedule(tmp_path):
+    raw = np.arange(2_100_000, dtype=np.int64).astype(np.uint8)
+    data = tmp_path / "bytes.u8"
+    raw.tofile(data)
+    out = tmp_path / "out"
+    cmd = [sys.executable, str(EXP / "run_binary_chassis.py"), "--arm", "bivote",
+           "--steps", "30", "--gamma-start", "0.95", "--gamma-end", "0.99",
+           "--layers", "1", "--dim", "32", "--ctx", "32", "--batch", "2",
+           "--data-file", str(data), "--out", str(out)]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    assert p.returncode == 0, p.stderr
+    rec = json.loads(p.stdout.split("RESULT ", 1)[1])
+    assert rec["status"] == "DONE" and rec["steps"] == 30, rec
+    records = [json.loads(line) for line in (out / "gamma_tau_bivote.jsonl").read_text().splitlines()]
+    assert len(records) == 30
+    for i, row in enumerate(records):
+        gamma = 0.95 + (0.99 - 0.95) * i / 29
+        assert row["step"] == i
+        assert row["gamma_t"] == pytest.approx(gamma)
+        assert row["tau_t"] == round(64 * (1 - 0.98) / (1 - gamma))
+    assert rec["tau_t"] == 128 and rec["gamma_t"] == 0.99
+    assert rec["mech_state_bytes"] == rec["linear_weights"] + 8 * (3 * 32 + 32 + 4 * 32 + 32)

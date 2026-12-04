@@ -203,6 +203,7 @@ class BiVote:
         self.model = model
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
+        self._scheduled_threshold = False
         self.layers = model.qlinears()
         own = {id(m.weight) for m in self.layers}
         self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
@@ -244,6 +245,11 @@ class BiVote:
         # Binary weights are not owned by AdamW: clear their gradients too (PR #29).
         self.model.zero_grad(set_to_none=True)
 
+    def set_gamma_tau(self, gamma, tau):
+        """Set the opt-in schedule values for the next counter update."""
+        self.gamma, self.tau = gamma, int(tau)
+        self._scheduled_threshold = True
+
     def step(self, loss, done=0.0):
         """Runner entry point: one update from this step's loss alone."""
         self.begin()
@@ -273,8 +279,12 @@ class BiVote:
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()
                 e = sr.clamp(-127, 127).to(torch.int8)
-                up = (st == 0) & (e >= self.tau)
-                dn = (st == 1) & (e <= -self.tau)
+                # Scheduled tau reaches 128 at gamma=.99. Detect that crossing
+                # in the rounded candidate before clipping to int8; flipped
+                # evidence is immediately reset, so no extra state byte is needed.
+                threshold_e = sr if self._scheduled_threshold and self.tau > 127 else e
+                up = (st == 0) & (threshold_e >= self.tau)
+                dn = (st == 1) & (threshold_e <= -self.tau)
                 self.bits[i] = torch.where(up, torch.ones_like(st),
                                            torch.where(dn, torch.zeros_like(st), st))
                 e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
