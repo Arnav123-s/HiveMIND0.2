@@ -88,7 +88,7 @@ def run_capture(module, name, monkeypatch, **kw):
                     def finish(self, model, *args, **kwargs):
                         super().finish(model, *args, **kwargs)
                         tensors = [*model.parameters(), torch.get_rng_state()]
-                        for attr in ("state", "evid", "x", "alpha", "beta"):
+                        for attr in ("state", "evid", "count", "x", "alpha", "beta", "log_a", "log_s"):
                             tensors.extend(getattr(self, attr, []))
                         if hasattr(self, "rng"):
                             tensors.append(self.rng.get_state())
