@@ -16,16 +16,20 @@ def single_thread():
     torch.set_num_threads(previous)
 
 
-def test_raw_gate_signed_scale_and_ordinary_veto_update(monkeypatch):
+@pytest.mark.parametrize("clamp", ["none", "tau"])
+def test_raw_gate_signed_scale_and_ordinary_veto_update(monkeypatch, clamp):
     model = lab.Tiny(d=8, layers=1)
     tr = lab.BiVote(model, gamma=0.98, ortho=True, alpha_beta_adamw=True,
-                    raw_grad_gate=True)
+                    raw_grad_gate=True, raw_grad_gate_veto_clamp=clamp)
     # Both flip directions, disagreement, zeros, negative alpha, and zero alpha.
     with torch.no_grad():
         tr.alpha[0][:3] = torch.tensor([0.25, -0.25, 0.0])
         tr.state[0][:] = torch.tensor([0, 0, 0, 1, 1, 1, 0, 1])
         tr.evid[0].zero_()
         tr.evid[0][:3] = torch.tensor([63, 63, 63, -63, -63, -63, 0, 0])
+        # Large ordinary counters that are NOT candidates must never be capped.
+        tr.state[0][0, 6:] = torch.tensor([1, 0])
+        tr.evid[0][0, 6:] = torch.tensor([100, -100])
         tr.install()
     m = tr.layers[0]
     before = tr.state[0].clone()
@@ -48,7 +52,9 @@ def test_raw_gate_signed_scale_and_ordinary_veto_update(monkeypatch):
 
     tr.finish(model)
     assert torch.equal(tr.state[0], torch.where(expected, 1 - before, before))
-    assert torch.equal(tr.evid[0][~expected], ordinary[~expected])
+    veto = candidates & ~expected
+    expected_evidence = torch.where(veto, ordinary.clamp(-tr.tau, tr.tau), ordinary) if clamp == "tau" else ordinary
+    assert torch.equal(tr.evid[0][~expected], expected_evidence[~expected])
     assert torch.equal(tr.evid[0][expected], (32 * (1 - 2 * before[expected])).short())
     assert torch.equal(m.weight.grad, raw)
     assert tr.raw_grad_stats == {"candidates": 18, "vetoes": 14,
@@ -57,8 +63,14 @@ def test_raw_gate_signed_scale_and_ordinary_veto_update(monkeypatch):
 
     # A veto remains beyond threshold, not pinned/reset. A fresh agreeing
     # gradient can commit it on the next step, even without a new crossing.
-    assert tr.evid[0][0, 1] > tr.tau
-    assert tr.evid[0][0, 4] < -tr.tau
+    if clamp == "none":
+        assert tr.evid[0][0, 1] > tr.tau
+        assert tr.evid[0][0, 4] < -tr.tau
+    else:
+        assert tr.evid[0][0, 1] == tr.tau
+        assert tr.evid[0][0, 4] == -tr.tau
+    assert tr.evid[0][0, 6] > tr.tau
+    assert tr.evid[0][0, 7] < -tr.tau
     tr.begin()
     assert m.weight.grad is None
     m.weight.grad = transformed.clone()
@@ -88,7 +100,8 @@ def test_raw_gate_no_extra_training_passes_and_fork(monkeypatch, tmp_path, sched
     off_forwards = training_forwards
     training_forwards = 0
     assert "raw_grad_gate" not in off
-    assert lab.run_cell(**kwargs, raw_grad_gate=False)["state_digest"] == off["state_digest"]
+    assert lab.run_cell(**kwargs, raw_grad_gate=False,
+                        raw_grad_gate_veto_clamp="tau")["state_digest"] == off["state_digest"]
     training_forwards = 0
     on = lab.run_cell(**kwargs, raw_grad_gate=True)
     assert training_forwards == off_forwards
@@ -107,8 +120,10 @@ def test_raw_gate_no_extra_training_passes_and_fork(monkeypatch, tmp_path, sched
     lab.run_cell(**kwargs, checkpoint_path=path, checkpoint_step=4,
                  stop_at_checkpoint=True)
     assert lab.run_cell(**kwargs, resume_from=path)["state_digest"] == off["state_digest"]
-    fork = lab.run_cell(**kwargs, raw_grad_gate=True, resume_from=path)
+    fork = lab.run_cell(**kwargs, raw_grad_gate=True,
+                        raw_grad_gate_veto_clamp="tau", resume_from=path)
     assert fork["raw_grad_gate"]["candidates"] > 0
+    assert fork["raw_grad_gate_veto_clamp"] == "tau"
 
 
 @pytest.mark.parametrize("trainer,flags", [
@@ -119,10 +134,17 @@ def test_raw_gate_incompatible_modes(trainer, flags):
         lab.run_cell("add", trainer, steps=1, raw_grad_gate=True, **flags)
 
 
-def test_raw_gate_cli(monkeypatch, tmp_path):
+def test_invalid_clamp():
+    with pytest.raises(ValueError, match="raw_grad_gate_veto_clamp"):
+        lab.run_cell("add", "bin-muonbivote", 1, raw_grad_gate_veto_clamp="reset")
+
+
+@pytest.mark.parametrize("clamp", ["none", "tau"])
+def test_raw_gate_cli(monkeypatch, tmp_path, clamp):
     monkeypatch.setattr(lab, "HERE", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["micro_lab", "--steps", "1",
-                                    "--only", "add/bin-muonbivote", "--raw-grad-gate"])
+                                    "--only", "add/bin-muonbivote", "--raw-grad-gate",
+                                    "--raw-grad-gate-veto-clamp", clamp])
     original = lab.run_cell
 
     def small_cell(*args, **kwargs):
@@ -133,3 +155,4 @@ def test_raw_gate_cli(monkeypatch, tmp_path):
     results = json.loads((tmp_path / "results.json").read_text())
     assert len(results) == 1
     assert "raw_grad_gate" in results[0]
+    assert results[0].get("raw_grad_gate_veto_clamp", "none") == clamp
