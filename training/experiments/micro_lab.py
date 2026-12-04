@@ -934,7 +934,8 @@ class _LazyCovariance:
     """Step-aged FP16 activation ring with on-demand correlation slices."""
     R, K = 3200, 64
 
-    def __init__(self, layers, seed):
+    def __init__(self, layers, seed, *, fp64=False):
+        self.fp64 = fp64
         self.active = False
         self.step = 0
         self.rng = torch.Generator().manual_seed(seed)
@@ -975,7 +976,8 @@ class _LazyCovariance:
         return w / w.sum()
 
     def corr(self, layer, cols):
-        z = self.F[layer][:self.size[layer], cols].float()
+        z = self.F[layer][:self.size[layer], cols].to(
+            dtype=torch.float64 if self.fp64 else torch.float32)
         w = self.weights(layer)
         second = (z.square() * w[:, None]).sum(dim=0)
         second = torch.where(second > 0, second, self.d2[layer][cols])
@@ -1077,7 +1079,8 @@ def _expbd_solve(x, v, previous_v, bits, corr, tau=64, eta_u=EXPBD_ETA_U, *, laz
 class EXPBD(BiVote):
     """Opt-in Route A recalibrated + BiVote-8 + NS-3 with separate X and V."""
     def __init__(self, model, *, total_steps=500, seed=7, trace=False,
-                 freeze_from=None, expbd_identity=False, expbd_lazy=False):
+                 freeze_from=None, expbd_identity=False, expbd_lazy=False,
+                 expbd_lazy_fp64=False):
         super().__init__(model, gamma=0.98, tau=64, total_steps=total_steps,
                          seed=seed, trace=trace, freeze_from=freeze_from,
                          ortho=True, alpha_beta_adamw=True)
@@ -1087,7 +1090,7 @@ class EXPBD(BiVote):
         # independent of optional reporting; identity never installs it.
         if expbd_identity and expbd_lazy:
             raise ValueError("expbd_lazy and expbd_identity are mutually exclusive")
-        self._expbd_lazy = _LazyCovariance(self.layers, seed) if expbd_lazy else None
+        self._expbd_lazy = _LazyCovariance(self.layers, seed, fp64=expbd_lazy_fp64) if expbd_lazy else None
         self._expbd_moments = None if expbd_identity or expbd_lazy else _FlipDiagnostics(self.layers)
 
     def begin(self):
@@ -1135,7 +1138,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False, expbd_lazy=False):
+             seed=None, held_seed=None, held_n=None, diagnostics=False, expbd_identity=False, expbd_lazy=False,
+             expbd_lazy_fp64=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1148,6 +1152,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     recalibrated Route A; expbd_identity=True removes only correlations.
     expbd_lazy=True estimates correlations on demand from sampled activations;
     its optional diagnostics sample committed flips every 100 steps.
+    expbd_lazy_fp64=True widens only the lazy correlation slice and Gram;
+    the existing admission strain calculation already uses FP64.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -1182,7 +1188,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "ternary", votes=32)
     elif trainer_name == "bin-expbd":
         tr = EXPBD(model, total_steps=steps, trace=trace, freeze_from=freeze_from,
-                   expbd_identity=expbd_identity, expbd_lazy=expbd_lazy, **bivote_seed)
+                   expbd_identity=expbd_identity, expbd_lazy=expbd_lazy,
+                   expbd_lazy_fp64=expbd_lazy_fp64, **bivote_seed)
         alpha_beta_adamw = True
     elif trainer_name == "bin-bivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
