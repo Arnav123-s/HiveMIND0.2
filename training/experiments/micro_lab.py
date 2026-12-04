@@ -27,7 +27,7 @@ Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
 Machine note: this VM is thread-sync-bound; torch threads=1 is ~6x faster
 than 2 for this workload (measured). Steps sized so a cell is ~5 min.
 """
-import argparse, json, math, os, random, time
+import argparse, hashlib, json, math, os, random, time
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -873,6 +873,80 @@ def _margin_gated_loss(logits, targets, *, M_lo, M_hi, eps, rho_0, s_min):
     return loss, gates, rho_t, s_t
 
 
+# Checkpoints are taken between updates, never during a phased update.
+# Keep optimizer-owned Parameter identities intact when restoring.
+_TRAINER_STATE = (
+    "state", "count", "evid", "log_s", "log_a", "alpha", "alpha_0", "beta",
+    "flips", "swaps", "swap_flips", "step_n", "t", "eta_mult", "thresholds",
+    "flip_ema", "_row_cursors", "_last_flip", "_inst_bits", "_seen", "_bseen",
+    "_bflips", "buckets", "total_flip_count", "reversed_flips", "margin_scale",
+    "_lowbit_grads",
+)
+_TRAINER_RNG = ("rng", "_lowbit_rng", "_schedule_rng")
+
+
+def _cell_state(model, tr, rng, config, step, history):
+    return {
+        "version": 1, "config": config, "step": step,
+        "model": model.state_dict(),
+        # Vote's QLinear gradients accumulate in the legacy implementation.
+        "grads": [p.grad for p in model.parameters()],
+        "trainer": {k: getattr(tr, k) for k in _TRAINER_STATE if hasattr(tr, k)},
+        "optimizer": tr.opt.state_dict(),
+        "trainer_rng": {k: getattr(tr, k).get_state() for k in _TRAINER_RNG
+                        if getattr(tr, k, None) is not None},
+        "torch_rng": torch.get_rng_state(), "python_rng": random.getstate(),
+        "data_rng": rng.getstate(), "history": history,
+    }
+
+
+def _restore_cell(state, model, tr, rng, config):
+    if state["version"] != 1 or state["config"] != config:
+        raise ValueError("checkpoint version or cell configuration mismatch")
+    model.load_state_dict(state["model"])
+    for p, grad in zip(model.parameters(), state["grads"]):
+        p.grad = grad
+    with torch.no_grad():
+        for k, value in state["trainer"].items():
+            if k in ("log_s", "log_a", "alpha", "beta"):
+                for p, saved in zip(getattr(tr, k), value):
+                    if p is not None:
+                        p.copy_(saved)
+            else:
+                setattr(tr, k, value)
+    tr.opt.load_state_dict(state["optimizer"])
+    for k, value in state["trainer_rng"].items():
+        getattr(tr, k).set_state(value)
+    torch.set_rng_state(state["torch_rng"])
+    random.setstate(state["python_rng"])
+    rng.setstate(state["data_rng"])
+
+
+def _state_digest(state):
+    """Hash values, not serialization metadata or tensor storage identities."""
+    h = hashlib.sha256()
+    def visit(value):
+        if isinstance(value, torch.Tensor):
+            t = value.detach().cpu().contiguous()
+            h.update(repr((str(t.dtype), tuple(t.shape))).encode())
+            h.update(t.reshape(-1).view(torch.uint8).numpy().tobytes())
+        elif isinstance(value, dict):
+            h.update(b"{")
+            for key in sorted(value, key=repr):
+                visit(key)
+                visit(value[key])
+            h.update(b"}")
+        elif isinstance(value, (list, tuple)):
+            h.update(b"[")
+            for item in value:
+                visit(item)
+            h.update(b"]")
+        else:
+            h.update(repr(value).encode() + b";")
+    visit({k: v for k, v in state.items() if k != "python_rng"})
+    return h.hexdigest()
+
+
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
              gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
@@ -880,7 +954,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
              seed=None, held_seed=None, held_n=None,
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
-             rho_0=0.25, s_min=0.35, flip_telemetry=False):
+             rho_0=0.25, s_min=0.35, flip_telemetry=False,
+             checkpoint_path=None, checkpoint_step=None, resume_from=None,
+             stop_at_checkpoint=False, state_digest=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -889,6 +965,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
+
+    steps is the absolute schedule horizon (including resumed steps). To split
+    a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
+    and stop_at_checkpoint=True; then resume_from=... with steps=2000.
+    Only margin settings (including gamma) may differ on resume. Load only
+    checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -911,6 +993,20 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
         raise ValueError("margin_gate requires sync bin-muonbivote with gamma=0.98, tau=64 and ordinary 8-bit resets")
+    if (checkpoint_path is None) != (checkpoint_step is None):
+        raise ValueError("checkpoint_path and checkpoint_step must be supplied together")
+    if checkpoint_step is not None and not 1 <= checkpoint_step <= steps:
+        raise ValueError("checkpoint_step must be within the schedule")
+    if stop_at_checkpoint and checkpoint_path is None:
+        raise ValueError("stop_at_checkpoint requires a checkpoint")
+    config = dict(task=task, trainer=trainer_name, steps=steps, bs=bs, dim=dim,
+                  votes=votes, gate=gate, tau=tau, eval_every=eval_every,
+                  trace=trace, freeze_from=freeze_from, stagger=stagger,
+                  servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
+                  row_gate=row_gate, counter_bits=counter_bits,
+                  ternary_dw=ternary_dw, b_filter=b_filter,
+                  alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
+                  sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -954,7 +1050,30 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     threshold_snapshots, eta_mult_history = {}, []
     prng = random.Random(31337 + TASKS.index(task))
     xp, yp = make_batch(task, prng, 256)
-    for step in range(1, steps + 1):
+    start = 0
+    if resume_from is not None:
+        state = torch.load(resume_from, map_location="cpu", weights_only=True)
+        _restore_cell(state, model, tr, rng, config)
+        start = state["step"]
+        if not 0 <= start <= steps or (checkpoint_step is not None and checkpoint_step <= start):
+            raise ValueError("checkpoint step must precede the next save and not exceed steps")
+        history = state["history"]
+        curve, t90 = history["curve"], history["t90"]
+        loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
+        threshold_snapshots = history["threshold_snapshots"]
+        eta_mult_history, margin_history = history["eta_mult_history"], history["margin_history"]
+        if isinstance(tr, BiVote) and not margin_gate:
+            tr.margin_scale = None
+
+    def snapshot(step):
+        history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
+                       probe450=probe450, threshold_snapshots=threshold_snapshots,
+                       eta_mult_history=eta_mult_history, margin_history=margin_history)
+        # Global Python RNG is not used by training; the data RNG is private.
+        return _cell_state(model, tr, rng, config, step, history)
+
+    end = checkpoint_step if stop_at_checkpoint else steps
+    for step in range(start + 1, end + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
         if margin_gate:
@@ -970,7 +1089,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             def refresh_votes():
                 F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
             tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
-        if margin_gate and (flip_telemetry or trace):
+        if margin_gate:
             margin_history.append({"step": step, "rho_t": rho_t, "s_t": s_t})
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
@@ -989,10 +1108,18 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             em = exact_match(model, held)
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
+        if step == checkpoint_step:
+            torch.save(snapshot(step), checkpoint_path)
+    digest = _state_digest(snapshot(end)) if state_digest else None
+    if not curve or curve[-1][0] != end:
+        em = exact_match(model, held)
+        curve.append([end, round(em, 4)])
+        if t90 is None and em >= 0.90: t90 = end
     with torch.no_grad():
         probe = float(F.cross_entropy(model(xp).reshape(-1, VOCAB), yp.reshape(-1)))
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
-            "gate": gate, "gamma": gamma, "tau": tau, "steps": steps,
+            "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
+            **({"state_digest": digest} if state_digest else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
@@ -1015,7 +1142,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
             **({"margin_gate": True} if margin_gate else {}),
-            **({"margin_history": margin_history} if margin_gate and (flip_telemetry or trace) else {}),
+            **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
