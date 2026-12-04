@@ -392,6 +392,7 @@ class BiVote:
     servo=True -> per-row FP32 threshold, cosine target flip-rate schedule.
     kawasaki=True -> greedy counter-ranked, density-preserving bit exchanges.
     alpha_beta_adamw=True -> direct Route A alpha/beta AdamW with scale-relative LR.
+    sigma_delta=True -> preserve overshoot with signed fixed-movement subtraction.
     flip_schedule="redblack"/"random50" -> two disjoint flip phases; finish
     requires a same-batch refresh_votes callback to recompute phase-2 gradients.
     flip_schedule="hybrid" -> sync for sync_steps steps, then redblack.
@@ -402,7 +403,7 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, sigma_delta=False):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
@@ -430,6 +431,11 @@ class BiVote:
         self._lowbit_grads = {}
         self._lowbit_rng = torch.Generator().manual_seed(seed + 2) if lowbit_dw else None
         self.stagger, self.servo, self.kawasaki = stagger, servo, kawasaki
+        if sigma_delta and (pwm or stagger or servo or kawasaki or counter_bits != 8):
+            raise ValueError("sigma_delta requires ordinary fixed-threshold 8-bit BiVote resets")
+        if sigma_delta and not (32 < tau <= 127 and tau == int(tau)):
+            raise ValueError("sigma_delta requires an integer tau in [33, 127]")
+        self.sigma_delta = sigma_delta
         self.alpha_beta_adamw = alpha_beta_adamw
         self.alpha, self.alpha_0 = [], []
         self.thresholds = []  # one FP32 value per row, only with servo
@@ -574,6 +580,13 @@ class BiVote:
                 .clamp(math.log(8), math.log(127)).exp().clamp(8.0, 127.0))
 
     def _reset(self, i, e, up, dn, threshold):
+        if self.sigma_delta:
+            # One realized bit movement consumes tau - 32 counter units.
+            # At +tau/-tau this lands at +32/-32, exactly like the legacy
+            # reset; every extra unit of evidence survives with its sign.
+            movement = int(threshold) - 32
+            return torch.where(up, e - movement,
+                               torch.where(dn, e + movement, e)).clamp(-127, 127)
         if self.stagger:
             phase = self._phase_coords(i, e.shape, threshold)
             # Read "inside the hysteresis zone" as the full band in the
@@ -850,7 +863,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None, sigma_delta=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -872,6 +885,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if sigma_delta and trainer_name not in ("bin-bivote", "bin-muonbivote"):
+        raise ValueError("sigma_delta requires bin-bivote or bin-muonbivote")
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
@@ -886,14 +901,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, sigma_delta=sigma_delta, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, sigma_delta=sigma_delta, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -950,6 +965,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
+            **({"sigma_delta": True} if sigma_delta else {}),
             **({"alpha_beta_adamw": True} if alpha_beta_adamw else {}),
             "swaps": getattr(tr, "swaps", 0),
             "swap_flips": getattr(tr, "swap_flips", 0),
@@ -983,6 +999,7 @@ def main():
     ap.add_argument("--row-gate", action="store_true")
     ap.add_argument("--counter-bits", type=int, choices=(4, 8), default=8)
     ap.add_argument("--alpha-beta-adamw", action="store_true")
+    ap.add_argument("--sigma-delta", action="store_true")
     ap.add_argument("--ternary-dw", action="store_true")
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
@@ -1013,6 +1030,10 @@ def main():
     for task, tn, kw in cells:
         tag = f"{task}/{tn}/{kw}"
         if args.only and args.only not in tag: continue
+        if args.sigma_delta:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw["sigma_delta"] = True
         if any((args.stagger, args.servo, args.kawasaki,
                 args.lowbit_dw, args.row_gate, args.counter_bits != 8,
                 args.ternary_dw, args.b_filter, args.alpha_beta_adamw,
