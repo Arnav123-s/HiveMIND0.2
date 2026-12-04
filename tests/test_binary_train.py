@@ -215,3 +215,87 @@ def test_runner_fast_flags(tmp_path, flags):
     rec = json.loads(p.stdout.split("RESULT ", 1)[1])
     assert rec["status"] == "DONE", rec
     assert rec["steps"] >= 3, rec
+
+
+def test_margin_gate_off_matches_base_30_steps():
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    model = CH.Tiny(layers=1, dim=32, rotary=True)
+    tr = CH.BiVote(model)
+    batches = CH.SequentialBatches(np.arange(10000, dtype=np.int64) % 256, 10000, 2, 32)
+    for step in range(30):
+        x = batches.next()
+        tr.step(CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:]), done=step / 30)
+    # Captured from unmodified train.py at e3c9683.
+    assert tr.flips == 1733
+    assert _digest(tr) == "52f7b5eb52f71360bcc93f9563c3cb6ed30c64bb03eee44e2c9183aff6951cb5"
+
+
+def test_margin_gate_chunked_loss_and_detached_gradients():
+    # An identity tied head lets us prescribe exact margins, including ignored targets.
+    class Head(torch.nn.Module):
+        d = 3
+
+        def __init__(self):
+            super().__init__()
+            self.tok = torch.nn.Embedding(3, 3)
+            self.tok.weight.data.copy_(torch.eye(3))
+
+        def hidden(self, x):
+            return x
+
+    model = Head()
+    x = torch.tensor([[[1., 0., 0.], [3.5, 0., 0.], [6., 0., 0.],
+                       [9., 0., 0.]]], requires_grad=True)
+    y = torch.tensor([[0, 0, 0, -100]])
+    loss, rho, scale = CH.chunked_margin_gated_loss(model, x, y, chunk=2)
+    gates = torch.tensor([1., 0.525, 0.05, 0.])
+    expected = (F.cross_entropy(x.reshape(-1, 3), y.flatten(), reduction="none")
+                * gates).sum() / 3
+    assert loss.detach().item() == pytest.approx(expected.detach().item())
+    assert rho == pytest.approx(gates.sum().item() / 3)
+    assert scale == 1.
+    assert torch.allclose(torch.autograd.grad(loss, x)[0],
+                          torch.autograd.grad(expected, x)[0])
+    _, rho, scale = CH.chunked_margin_gated_loss(model, x[:, 2:3], y[:, 2:3])
+    assert rho == pytest.approx(.05) and scale == .35
+
+
+def test_margin_gate_compensation_after_clipping(monkeypatch):
+    model = CH.Tiny(layers=1, dim=32)
+    tr = CH.BiVote(model, tau=127, eta0=12, eta_min=12)
+    tr.margin_scale = .35
+    monkeypatch.setattr(CH, "ns3", lambda g, _: g)
+    ref_rng = torch.Generator()
+    ref_rng.set_state(tr.rng.get_state())
+    expected = []
+    for i, m in enumerate(tr.layers):
+        tr.evid[i].fill_(20)
+        g = torch.zeros_like(m.weight)
+        g[:, 0] = -1
+        m.weight.grad = g
+        gt = (-g / g.square().mean(dim=1, keepdim=True).sqrt()).clamp(-3, 3)
+        val = (1 - .35 * (1 - tr.gamma)) * tr.evid[i].float() + 12 * (gt * .35)
+        fl = val.floor()
+        expected.append((fl + (torch.rand(val.shape, generator=ref_rng) < val - fl)).to(torch.int8))
+    tr.finish()
+    assert all(torch.equal(a, b) for a, b in zip(tr.evid, expected))
+
+
+def test_margin_gate_runner_logs_each_step(tmp_path):
+    data = tmp_path / "bytes.u8"
+    np.arange(2_100_000, dtype=np.int64).astype(np.uint8).tofile(data)
+    out = tmp_path / "out"
+    cmd = [sys.executable, str(EXP / "run_binary_chassis.py"), "--arm", "bivote",
+           "--margin-gate", "--minutes", "0.02", "--layers", "1", "--dim", "32",
+           "--ctx", "32", "--batch", "2", "--data-file", str(data), "--out", str(out)]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    assert p.returncode == 0, p.stderr
+    rec = json.loads(p.stdout.split("RESULT ", 1)[1])
+    assert rec["status"] == "DONE" and rec["margin_gate"] is True, rec
+    rows = [json.loads(line) for line in (out / "margin_bivote.jsonl").read_text().splitlines()]
+    assert len(rows) == rec["steps"] > 0
+    for i, row in enumerate(rows, 1):
+        assert row["step"] == i
+        assert .05 <= row["rho_t"] <= 1
+        assert row["s_t"] == pytest.approx(max(.35, min(1., row["rho_t"] / .25)))

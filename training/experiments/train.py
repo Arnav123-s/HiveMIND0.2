@@ -161,6 +161,38 @@ def chunked_ce_loss(model, x, y, chunk=8192):
     return total / (y != -100).sum().clamp(min=1)
 
 
+def chunked_margin_gated_loss(model, x, y, chunk=8192):
+    """Detached next-byte margin gates, normalized by supervised token count.
+
+    Port of micro_lab._margin_gated_loss at a90dd07, retaining the chassis'
+    chunked head. Gate mass and compensation are computed across all chunks.
+    """
+    h = model.hidden(x).reshape(-1, model.d)
+    y = y.reshape(-1)
+    total = h.new_zeros(())
+    mass = h.new_zeros(())
+    count = (y != -100).sum().clamp(min=1)
+    M_lo, M_hi, eps, rho_0, s_min = 2.0, 5.0, 0.05, 0.25, 0.35
+    for s in range(0, h.shape[0], chunk):
+        logits = F.linear(h[s:s + chunk], model.tok.weight)
+        targets = y[s:s + chunk]
+        with torch.no_grad():
+            supervised = targets != -100
+            safe = targets.masked_fill(~supervised, 0)
+            true_logits = logits.gather(1, safe[:, None]).squeeze(1)
+            other_logits = logits.detach().clone()
+            other_logits.scatter_(1, safe[:, None], -torch.inf)
+            margin = true_logits - other_logits.amax(dim=1)
+            gates = eps + (1 - eps) * ((M_hi - margin) / (M_hi - M_lo)).clamp(0, 1)
+            gates = gates.masked_fill(~supervised, 0)
+            mass = mass + gates.sum()
+        total = total + (gates * F.cross_entropy(
+            logits, targets, ignore_index=-100, reduction="none")).sum()
+    rho_t = max(eps, min(1.0, (mass / count).item()))
+    s_t = max(s_min, min(1.0, rho_t / rho_0))
+    return total / count, rho_t, s_t
+
+
 # ---------------------------------------------------------------- trainer
 def ns3(g, steps=3):
     """Newton-Schulz orthogonalization (Muon NS-3, Keller Jordan coefficients),
@@ -225,6 +257,7 @@ class BiVote:
         self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
         self.eta_mult = []
         self.flips = 0
+        self.margin_scale = None  # opt-in per-step compensation
         gen = torch.Generator().manual_seed(seed)  # CPU draws: device-independent init
         with torch.no_grad():
             for m in self.layers:
@@ -298,7 +331,13 @@ class BiVote:
                 gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
-                val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                if self.margin_scale is None:
+                    val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                else:
+                    # After NS-3 and clipping, slow the leak and scale the vote together.
+                    scale = self.margin_scale
+                    gamma_t = 1 - scale * (1 - self.gamma)
+                    val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
                 fl = torch.floor(val)
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()
