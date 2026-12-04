@@ -128,3 +128,21 @@ def test_mix_checkpoint(arm, tmp_path):
         assert len(result) == 4 and all(row["items"] == 4 and row["pairs"] == 2 for row in result.values())
     finally:
         torch.set_num_threads(previous)
+
+
+def test_explicit_plain_preserves_legacy_result():
+    previous = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        args = dict(task="add", trainer="bin-bivote", steps=3, bs=8,
+                    dim=16, seed=101, held_n=8, state_digest=True)
+        legacy = lab.run_cell(**args)
+        plain = lab.run_cell(**args, data_mix="plain")
+        assert plain.pop("data_mix") == "plain"
+        counts = plain.pop("data_exposure")
+        assert counts["ordinary_examples"] == 24
+        assert counts["retry_target_tokens"] == counts["displaced_ordinary_target_tokens"] == 0
+        assert {k: v for k, v in legacy.items() if k != "wall_s"} == {
+            k: v for k, v in plain.items() if k != "wall_s"}
+    finally:
+        torch.set_num_threads(previous)

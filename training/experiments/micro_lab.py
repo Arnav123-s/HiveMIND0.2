@@ -41,6 +41,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VOCAB, CTX = 256, 48
 NL = 10
 
+# A string-valued sentinel preserves the historic result schema when the
+# option is omitted, while an explicit "plain" experiment logs its exposure.
+class _DefaultPlain(str):
+    pass
+
+
+_DEFAULT_PLAIN = _DefaultPlain("plain")
+
 # ---------------------------------------------------------------- tasks
 def _num(rng, digits):
     lo = 0 if digits == 1 else 10 ** (digits - 1)
@@ -972,7 +980,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False, data_mix="plain", recovery_probe_n=0):
+             stop_at_checkpoint=False, state_digest=False, data_mix=_DEFAULT_PLAIN, recovery_probe_n=0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -987,7 +995,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     and stop_at_checkpoint=True; then resume_from=... with steps=2000.
     data_mix="active"/"passive" replaces examples independently with 15%
     retry/clean worked targets. recovery_probe_n enables paired evaluation
-    (n pairs per split). Data exposure counts include supervised newline bytes.
+    (n pairs per split). Explicit plain and mixed experiments log exposure;
+    omitting data_mix preserves the legacy result schema. Counts include NL.
     Only margin settings (including gamma) may differ on resume. Load only
     checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
     """
@@ -995,6 +1004,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("data_mix must be plain, or active/passive for addition")
     if recovery_probe_n < 0 or (recovery_probe_n and task != "add"):
         raise ValueError("recovery_probe_n must be nonnegative and addition-only")
+    log_exposure = task == "add" and (data_mix is not _DEFAULT_PLAIN or recovery_probe_n)
+    data_mix = str(data_mix)
     counts = exposure()
     # Keep the operand stream identical across arms, independent of mix draws.
     mix_rng = random.Random((555 if seed is None else seed) ^ 0x4D4958)
@@ -1083,7 +1094,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
         _restore_cell(state, model, tr, rng, config)
         start = state["step"]
-        if data_mix == "plain" and task == "add":
+        if data_mix == "plain" and log_exposure:
             # Reconstruct telemetry without altering legacy checkpoint/digest.
             replay = random.Random(555 + TASKS.index(task) if seed is None else seed)
             for _ in range(start * bs):
@@ -1118,7 +1129,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if data_mix == "plain":
             # Keep the legacy call path (including existing batch instrumentation).
             x, y = make_batch(task, rng, bs)
-            if task == "add":
+            if log_exposure:
                 counts["ordinary_examples"] += bs
                 counts["ordinary_target_tokens"] += int((y != -100).sum())
         else:
@@ -1168,7 +1179,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
-            **({"data_mix": data_mix, "data_exposure": counts} if task == "add" else {}),
+            **({"data_mix": data_mix, "data_exposure": counts} if log_exposure else {}),
             **({"recovery_probe": recovery_probe(model, n=recovery_probe_n)} if recovery_probe_n else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
             "final_train_loss": round(probe, 4), "curve": curve,
@@ -1215,7 +1226,7 @@ def main():
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
-    ap.add_argument("--data-mix", choices=DATA_MIXES, default="plain")
+    ap.add_argument("--data-mix", choices=DATA_MIXES, default=_DEFAULT_PLAIN)
     ap.add_argument("--recovery-probe-n", type=int, default=0)
     args = ap.parse_args()
     cells = []
