@@ -131,3 +131,115 @@ def test_shipping_stack_bit_identical_to_diagnostics_commit(monkeypatch):
         return result, snapshots
 
     assert run(baseline) == run(lab) == run(lab, expbd_identity=False)
+
+
+def test_lazy_ring_fill_wrap_and_weights():
+    layer = torch.nn.Linear(2, 1)
+    tracker = lab._LazyCovariance([layer], seed=7)
+    tracker.active = True
+    for step in range(1, 52):
+        tracker.step = step
+        h = torch.full((64, 2), float(step))
+        h[:, 1] = 0
+        layer(h)
+        if step == 1:
+            assert tracker.size[layer] == 64
+            assert tracker.F[layer].dtype == torch.float16
+            assert torch.equal(tracker.weights(layer), torch.full((64,), 1 / 64))
+    assert tracker.size[layer] == 3200
+    assert tracker.cursor[layer] == 64
+    assert tracker.F[layer][:64, 0].eq(51).all()
+    assert tracker.F[layer][64:128, 0].eq(2).all()
+    ages = torch.cat((torch.zeros(64), torch.arange(49, 0, -1).repeat_interleave(64)))
+    expected = .98 ** ages
+    torch.testing.assert_close(tracker.weights(layer), expected / expected.sum())
+    expected_d2 = 1.
+    for step in range(2, 52):
+        expected_d2 = .98 * expected_d2 + .02 * step ** 2
+    torch.testing.assert_close(tracker.d2[layer], torch.tensor([expected_d2, 0.]))
+    # A zero-energy channel has no cross-correlation but a unit diagonal.
+    torch.testing.assert_close(tracker.corr(layer, torch.arange(2)), torch.eye(2))
+
+
+def test_lazy_crossing_columns_and_single_admission():
+    crossing = torch.tensor([[True, False, True, False],
+                             [False, True, False, False],
+                             [True, False, False, True]])
+    assert lab._expbd_crossing_columns(crossing).tolist() == [0, 2, 3]
+    v = torch.tensor([[75, 0, 70, 0], [0, 75, 0, 0], [75, 0, 0, 70]])
+    x = torch.zeros_like(v, dtype=torch.float32)
+    calls = []
+
+    def corr(cols):
+        calls.append(cols.tolist())
+        return torch.ones(len(cols), len(cols))
+
+    solved = lab._expbd_solve(x, v, v, x, None, lazy_corr=corr)
+    dense = lab._expbd_solve(x, v, v, x, torch.ones(4, 4))
+    assert torch.equal(solved, dense)
+    assert solved[1, 1] >= 64
+    assert calls and all(c == [0, 2, 3] for c in calls)
+
+    def unexpected(cols):
+        pytest.fail("single crossing must not request a Gram")
+
+    assert lab._expbd_solve(x[1:2], v[1:2], v[1:2], x[1:2], None,
+                           lazy_corr=unexpected)[0, 1] >= 64
+
+
+def test_lazy_default_off_bit_identical_to_stage1(monkeypatch):
+    import subprocess
+    import types
+    from pathlib import Path
+
+    repo = Path(lab.__file__).resolve().parents[2]
+    try:
+        source = subprocess.check_output(
+            ["git", "show", "a7945f4:training/experiments/micro_lab.py"],
+            cwd=repo, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("pinned Stage 1 baseline unavailable in checkout")
+    baseline = types.ModuleType("micro_lab_stage1")
+    baseline.__file__ = lab.__file__
+    exec(compile(source, baseline.__file__, "exec"), baseline.__dict__)
+
+    def run(module, **kw):
+        snapshots = []
+        original = module.EXPBD
+
+        class Capture(original):
+            def finish(self, model, *args, **kwargs):
+                super().finish(model, *args, **kwargs)
+                tensors = [*model.parameters(), *self.state, *self.evid, *self.x,
+                           self.rng.get_state(), torch.get_rng_state()]
+                snapshots.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "EXPBD", Capture)
+            result = module.run_cell("add", trainer="bin-expbd", steps=12, dim=8,
+                                     bs=4, held_n=4, seed=7, diagnostics=True, **kw)
+        result.pop("wall_s")
+        return result, snapshots
+
+    assert run(baseline) == run(lab) == run(lab, expbd_lazy=False)
+
+
+def test_lazy_diagnostics_cadence_and_independence(monkeypatch):
+    calls = []
+    original = lab._LazyFlipDiagnostics._input
+
+    def measure(self, layer, args):
+        if self.active:
+            calls.append(layer)
+        return original(self, layer, args)
+
+    monkeypatch.setattr(lab._LazyFlipDiagnostics, "_input", measure)
+    opts = dict(trainer="bin-expbd", steps=101, dim=8, bs=4, held_n=4,
+                seed=7, expbd_lazy=True)
+    measured = lab.run_cell("add", diagnostics=True, **opts)
+    unmeasured = lab.run_cell("add", **opts)
+    assert calls and len(calls) == len(set(calls))
+    assert measured.pop("diagnostics")["flips_per_row_per_step"]["max"] <= 16
+    measured.pop("wall_s")
+    unmeasured.pop("wall_s")
+    assert measured == unmeasured
