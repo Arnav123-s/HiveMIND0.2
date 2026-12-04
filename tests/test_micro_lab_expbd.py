@@ -243,3 +243,115 @@ def test_lazy_diagnostics_cadence_and_independence(monkeypatch):
     measured.pop("wall_s")
     unmeasured.pop("wall_s")
     assert measured == unmeasured
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_lazy_fp64_default_off_bit_identical_to_route_a(monkeypatch, lazy):
+    import subprocess
+    import types
+    from pathlib import Path
+
+    repo = Path(lab.__file__).resolve().parents[2]
+    try:
+        source = subprocess.check_output(
+            ["git", "show", "5f8952818db133a04ad1cd7b975fb47fb3480e9a:training/experiments/micro_lab.py"],
+            cwd=repo, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("pinned Route A baseline unavailable in checkout")
+    baseline = types.ModuleType("micro_lab_route_a")
+    baseline.__file__ = lab.__file__
+    exec(compile(source, baseline.__file__, "exec"), baseline.__dict__)
+
+    def run(module, **kw):
+        snapshots = []
+        gram_calls = []
+        original = module.EXPBD
+        original_corr = module._LazyCovariance.corr
+
+        class Capture(original):
+            def finish(self, model, *args, **kwargs):
+                super().finish(model, *args, **kwargs)
+                tensors = [*model.parameters(), *self.state, *self.evid, *self.x,
+                           self.rng.get_state(), torch.get_rng_state()]
+                tracker = self._expbd_lazy
+                if tracker is not None:
+                    tensors.append(tracker.rng.get_state())
+                    for layer in self.layers:
+                        n = tracker.size[layer]
+                        tensors.extend((tracker.F[layer][:n], tracker.timestamps[layer][:n],
+                                        tracker.d2[layer]))
+                snapshots.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+        def capture_corr(self, layer, cols):
+            result = original_corr(self, layer, cols)
+            gram_calls.append(result.detach().numpy().tobytes())
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "EXPBD", Capture)
+            patch.setattr(module._LazyCovariance, "corr", capture_corr)
+            result = module.run_cell("add", trainer="bin-expbd", steps=101, dim=8,
+                                     bs=4, held_n=4, seed=7, diagnostics=True,
+                                     expbd_lazy=lazy, **kw)
+        result.pop("wall_s")
+        assert bool(gram_calls) == lazy
+        return result, snapshots, gram_calls
+
+    expected = run(baseline)
+    assert expected == run(lab) == run(lab, expbd_lazy_fp64=False)
+    if not lazy:
+        assert expected == run(lab, expbd_lazy_fp64=True)
+
+
+@pytest.mark.parametrize("fp64,dtype", [(False, torch.float32), (True, torch.float64)])
+def test_lazy_gram_product_and_admission_dtype(monkeypatch, fp64, dtype):
+    layer = torch.nn.Linear(2, 1)
+    tracker = lab._LazyCovariance([layer], seed=7, fp64=fp64)
+    tracker.active = True
+    tracker.step = 1
+    layer(torch.ones(64, 2))
+    assert tracker.F[layer].dtype == torch.float16
+    assert tracker.d2[layer].dtype == torch.float32
+    assert tracker.weights(layer).dtype == torch.float32
+
+    products = []
+    original = torch.Tensor.__matmul__
+
+    def capture_product(left, right):
+        result = original(left, right)
+        products.append((left.dtype, right.dtype, result.dtype))
+        return result
+
+    monkeypatch.setattr(torch.Tensor, "__matmul__", capture_product)
+
+    def corr(cols):
+        gram = tracker.corr(layer, cols)
+        assert gram.dtype == dtype
+        torch.testing.assert_close(gram, torch.ones(2, 2, dtype=dtype))
+        return gram
+
+    x = torch.full((1, 2), 63.)
+    v = torch.tensor([[75, 70]], dtype=torch.int16)
+    solved = lab._expbd_solve(x, v, v, torch.zeros_like(x), None, lazy_corr=corr)
+    assert products and all(p == (dtype, dtype, dtype) for p in products)
+    assert solved.dtype == torch.float32
+    assert (solved >= 64).tolist() == [[True, False]]
+
+
+def test_lazy_fp64_120_step_smoke(monkeypatch):
+    original = lab._LazyCovariance.corr
+    calls = []
+
+    def checked_corr(self, layer, cols):
+        gram = original(self, layer, cols)
+        assert gram.dtype == torch.float64
+        calls.append(gram.shape)
+        return gram
+
+    monkeypatch.setattr(lab._LazyCovariance, "corr", checked_corr)
+    result = lab.run_cell("add", trainer="bin-expbd", steps=120, dim=8,
+                          bs=4, held_n=4, seed=7, diagnostics=True,
+                          expbd_lazy=True, expbd_lazy_fp64=True)
+    assert calls
+    assert result["flips"] > 0
+    assert result["diagnostics"]["flips_per_row_per_step"]["max"] <= 16
