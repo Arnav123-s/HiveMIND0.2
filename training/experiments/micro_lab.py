@@ -450,6 +450,7 @@ class BiVote:
         self.trace, self.freeze_from = trace, freeze_from
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
         self.margin_scale = None
+        self.vote_observer = None  # optional read-only diagnostic for ordinary sync votes
         self.total, self.step_n = total_steps, 0
         self.t = 0  # PWM comparator step index
         self.model = model
@@ -745,6 +746,10 @@ class BiVote:
         gv = ns3(raw_vote) if self.ortho else raw_vote
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
         gt = (-gv / rms).clamp(-3, 3)
+        if self.vote_observer is not None:
+            # Incoming evidence, before leak, stochastic rounding and saturation.
+            scale = 1.0 if self.margin_scale is None else self.margin_scale
+            self.vote_observer(eta * self.eta_mult[i] * (gt * scale) * self.tau_scale)
         if self.margin_scale is None:
             val = self.gamma * self.evid[i].float() \
                 + eta * self.eta_mult[i] * gt
@@ -913,6 +918,46 @@ def _margin_gated_loss(logits, targets, *, M_lo, M_hi, eps, rho_0, s_min):
     return loss, gates, rho_t, s_t
 
 
+def _skip_correct_loss(logits, targets, margin=2.0):
+    """Skip entire confident-correct examples, including the scored EOS.
+
+    Preserve the original token denominator so remaining rows have the same
+    gradient contribution as ordinary CE. Return None for an all-skipped batch.
+    Positive teacher-forced margins imply free-running correctness by induction.
+    """
+    with torch.no_grad():
+        scored = targets != -100
+        safe_targets = targets.masked_fill(~scored, 0)
+        true = logits.detach().gather(-1, safe_targets.unsqueeze(-1)).squeeze(-1)
+        others = logits.detach().clone()
+        others.scatter_(-1, safe_targets.unsqueeze(-1), -torch.inf)
+        confident = (true - others.amax(dim=-1) >= margin)
+        skip = scored.any(dim=1) & (confident | ~scored).all(dim=1)
+    if skip.all():
+        return None, skip
+    if not skip.any():
+        return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), targets.reshape(-1)), skip
+    masked = targets.masked_fill(skip[:, None], -100)
+    loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), masked.reshape(-1),
+                           reduction="sum") / scored.sum()
+    return loss, skip
+
+
+def _sync_update(model, tr, x, y, done, *, skip_correct=False):
+    """Ordinary ungated update shared by run_cell and the swap harness."""
+    tr.begin()
+    logits = model(x)
+    if skip_correct:
+        loss, skipped = _skip_correct_loss(logits, y)
+    else:
+        loss = F.cross_entropy(logits.reshape(-1, VOCAB), y.reshape(-1))
+        skipped = None
+    if loss is not None:
+        loss.backward()
+    tr.finish(model, done=done)
+    return loss if loss is not None else logits.new_zeros(()), skipped
+
+
 # Checkpoints are taken between updates, never during a phased update.
 # Keep optimizer-owned Parameter identities intact when restoring.
 _TRAINER_STATE = (
@@ -997,7 +1042,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none"):
+             raw_grad_gate_veto_clamp="none", skip_correct=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1014,6 +1059,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     raw_grad_gate_veto_clamp="tau" saturates only vetoed counters at the
     active flip threshold; "none" keeps the ordinary no-flip update.
     The clamp option has no effect when the raw-gradient gate is disabled.
+
+    skip_correct masks an entire example only when all scored targets,
+    including EOS, are correct with margin >= 2.0. It is opt-in and
+    mutually exclusive with margin_gate.
 
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
@@ -1039,6 +1088,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if skip_correct and (trainer_name != "bin-muonbivote" or margin_gate or flip_schedule != "sync"):
+        raise ValueError("skip_correct requires ungated synchronous bin-muonbivote")
     if gamma is None:
         gamma = 0.98 if margin_gate else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
@@ -1063,6 +1114,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if skip_correct:
+        config["skip_correct"] = True
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1136,20 +1189,23 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
         x, y = make_batch(task, rng, bs)
-        tr.begin()
-        if margin_gate:
-            loss, _, rho_t, s_t = _margin_gated_loss(
-                model(x), y, M_lo=M_lo, M_hi=M_hi, eps=eps, rho_0=rho_0, s_min=s_min)
-            tr.margin_scale = s_t
+        if not margin_gate and flip_schedule == "sync":
+            loss, _ = _sync_update(model, tr, x, y, step / steps, skip_correct=skip_correct)
         else:
-            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
-        loss.backward()
-        if flip_schedule == "sync":
-            tr.finish(model, done=step / steps)
-        else:
-            def refresh_votes():
-                F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
-            tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
+            tr.begin()
+            if margin_gate:
+                loss, _, rho_t, s_t = _margin_gated_loss(
+                    model(x), y, M_lo=M_lo, M_hi=M_hi, eps=eps, rho_0=rho_0, s_min=s_min)
+                tr.margin_scale = s_t
+            else:
+                loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+            loss.backward()
+            if flip_schedule == "sync":
+                tr.finish(model, done=step / steps)
+            else:
+                def refresh_votes():
+                    F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
+                tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
         if margin_gate:
             margin_history.append({"step": step, "rho_t": rho_t, "s_t": s_t})
         if servo:
@@ -1202,6 +1258,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "flip_reversal_rate_4step": tr.flip_reversal_rate_4step}
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
+            **({"skip_correct": True} if skip_correct else {}),
             **({"margin_gate": True} if margin_gate else {}),
             **({"raw_grad_gate": tr.raw_grad_stats} if raw_grad_gate else {}),
             **({"raw_grad_gate_veto_clamp": "tau"}
@@ -1231,6 +1288,7 @@ def main():
                     help="veto MuonBiVote flips that disagree with the fresh raw gradient")
     ap.add_argument("--raw-grad-gate-veto-clamp", choices=("none", "tau"), default="none",
                     help="optionally cap vetoed counters at the flip threshold")
+    ap.add_argument("--skip-correct", action="store_true")
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1270,6 +1328,10 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.skip_correct:
+            if tn != "bin-muonbivote":
+                continue
+            kw["skip_correct"] = True
         if args.margin_gate:
             if tn != "bin-muonbivote":
                 continue

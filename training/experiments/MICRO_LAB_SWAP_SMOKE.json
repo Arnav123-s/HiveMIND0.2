@@ -1,0 +1,792 @@
+{
+  "config": {
+    "pair": "add-mul",
+    "seed": 101,
+    "phase1": 300,
+    "phase2": 300,
+    "savings_max": 300,
+    "dim": 64,
+    "bs": 256,
+    "held_seed": 777000,
+    "held_n": 4096,
+    "trainer": "bin-muonbivote",
+    "gamma": 0.98,
+    "tau": 64,
+    "margin_gate": false
+  },
+  "s1_exact_match": 0.52978515625,
+  "s1_digest": "d9bf91023d3afcf7e630c0547efff04640403cc066e6c375a5a36811bef8af81",
+  "arms": {
+    "P": [
+      {
+        "step": 10,
+        "swap": {
+          "as_is": 0.00439453125,
+          "s1_bits": 0.46630859375,
+          "s1_floats": 0.00732421875,
+          "s1_ab": 0.006103515625,
+          "s1_other": 0.00634765625,
+          "s1_bits_ab": 0.5263671875,
+          "s1_bits_other": 0.496826171875,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 425,
+          "blocks.0.proj": 128,
+          "blocks.0.fc1": 465,
+          "blocks.0.fc2": 308,
+          "blocks.1.qkv": 385,
+          "blocks.1.proj": 136,
+          "blocks.1.fc1": 415,
+          "blocks.1.fc2": 489,
+          "blocks.2.qkv": 353,
+          "blocks.2.proj": 159,
+          "blocks.2.fc1": 468,
+          "blocks.2.fc2": 446
+        },
+        "flips": 4179,
+        "flips_per_step": 417.9,
+        "back_flip_fraction": 0.00023929169657812874,
+        "relative_alpha": 0.0013072135994319338,
+        "relative_beta": 0.011141692376394249,
+        "vote_magnitude": {
+          "count": 1474560,
+          "mean": 5.177552599059842,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.3125,
+          "p90": 10.8125,
+          "p99": 16.9375
+        },
+        "skipped_examples": 0,
+        "digest": "60b105e26909adfe494049a2ec803edfed7f110cc193d880c7877581e79522fa"
+      },
+      {
+        "step": 30,
+        "swap": {
+          "as_is": 0.003173828125,
+          "s1_bits": 0.357666015625,
+          "s1_floats": 0.0009765625,
+          "s1_ab": 0.002197265625,
+          "s1_other": 0.001953125,
+          "s1_bits_ab": 0.513671875,
+          "s1_bits_other": 0.43603515625,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1068,
+          "blocks.0.proj": 413,
+          "blocks.0.fc1": 1299,
+          "blocks.0.fc2": 784,
+          "blocks.1.qkv": 1083,
+          "blocks.1.proj": 346,
+          "blocks.1.fc1": 1253,
+          "blocks.1.fc2": 1123,
+          "blocks.2.qkv": 919,
+          "blocks.2.proj": 313,
+          "blocks.2.fc1": 1164,
+          "blocks.2.fc2": 923
+        },
+        "flips": 10806,
+        "flips_per_step": 360.2,
+        "back_flip_fraction": 0.005459929668702573,
+        "relative_alpha": 0.0022801504409452776,
+        "relative_beta": 0.019333105075560696,
+        "vote_magnitude": {
+          "count": 4423680,
+          "mean": 5.0269322921534565,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.1875,
+          "p90": 10.5625,
+          "p99": 16.6875
+        },
+        "skipped_examples": 0,
+        "digest": "75008b95706bb08e61830289edb497e887222e5cede7d0cb737f672c62806616"
+      },
+      {
+        "step": 100,
+        "swap": {
+          "as_is": 0.000732421875,
+          "s1_bits": 0.3056640625,
+          "s1_floats": 0.000732421875,
+          "s1_ab": 0.00146484375,
+          "s1_other": 0.001220703125,
+          "s1_bits_ab": 0.513671875,
+          "s1_bits_other": 0.406982421875,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1930,
+          "blocks.0.proj": 778,
+          "blocks.0.fc1": 2678,
+          "blocks.0.fc2": 1618,
+          "blocks.1.qkv": 2219,
+          "blocks.1.proj": 667,
+          "blocks.1.fc1": 2740,
+          "blocks.1.fc2": 2208,
+          "blocks.2.qkv": 1984,
+          "blocks.2.proj": 576,
+          "blocks.2.fc1": 2342,
+          "blocks.2.fc2": 1552
+        },
+        "flips": 23426,
+        "flips_per_step": 234.26,
+        "back_flip_fraction": 0.045547682062665414,
+        "relative_alpha": 0.002916047512736026,
+        "relative_beta": 0.023981165106335627,
+        "vote_magnitude": {
+          "count": 14745600,
+          "mean": 4.573113164315728,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 3.8125,
+          "p90": 9.5625,
+          "p99": 15.3125
+        },
+        "skipped_examples": 0,
+        "digest": "523a6949a66568133f331f548cd1da5c03a13941731ec1328a548162f61ea4d8"
+      },
+      {
+        "step": 300,
+        "swap": {
+          "as_is": 0.00244140625,
+          "s1_bits": 0.30078125,
+          "s1_floats": 0.0009765625,
+          "s1_ab": 0.001220703125,
+          "s1_other": 0.00146484375,
+          "s1_bits_ab": 0.506591796875,
+          "s1_bits_other": 0.396240234375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 2371,
+          "blocks.0.proj": 1062,
+          "blocks.0.fc1": 3517,
+          "blocks.0.fc2": 2172,
+          "blocks.1.qkv": 2727,
+          "blocks.1.proj": 1006,
+          "blocks.1.fc1": 3564,
+          "blocks.1.fc2": 2959,
+          "blocks.2.qkv": 2601,
+          "blocks.2.proj": 962,
+          "blocks.2.fc1": 3106,
+          "blocks.2.fc2": 2131
+        },
+        "flips": 34226,
+        "flips_per_step": 114.08666666666667,
+        "back_flip_fraction": 0.08835388301291416,
+        "relative_alpha": 0.005837199306547598,
+        "relative_beta": 0.04049945222931158,
+        "vote_magnitude": {
+          "count": 44236800,
+          "mean": 3.4731530558123347,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 2.8125,
+          "p90": 7.4375,
+          "p99": 12.9375
+        },
+        "skipped_examples": 0,
+        "digest": "e4bf66093f51fbd8237d1e3bc030f871b88a7e0e49bdba5c482e6f01e581e160",
+        "refit": {
+          "steps": 50,
+          "exact_match": 0.010986328125,
+          "data_seed": 2000104
+        }
+      }
+    ],
+    "C": [
+      {
+        "step": 10,
+        "swap": {
+          "as_is": 0.533203125,
+          "s1_bits": 0.5283203125,
+          "s1_floats": 0.529052734375,
+          "s1_ab": 0.53173828125,
+          "s1_other": 0.531982421875,
+          "s1_bits_ab": 0.531005859375,
+          "s1_bits_other": 0.5302734375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 233,
+          "blocks.0.proj": 98,
+          "blocks.0.fc1": 327,
+          "blocks.0.fc2": 167,
+          "blocks.1.qkv": 222,
+          "blocks.1.proj": 77,
+          "blocks.1.fc1": 259,
+          "blocks.1.fc2": 267,
+          "blocks.2.qkv": 237,
+          "blocks.2.proj": 68,
+          "blocks.2.fc1": 292,
+          "blocks.2.fc2": 131
+        },
+        "flips": 2378,
+        "flips_per_step": 237.8,
+        "back_flip_fraction": 0.0,
+        "relative_alpha": 0.00045749390492308135,
+        "relative_beta": 0.0034476423166527087,
+        "vote_magnitude": {
+          "count": 1474560,
+          "mean": 5.2052923739785095,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.4375,
+          "p90": 10.8125,
+          "p99": 16.9375
+        },
+        "skipped_examples": 0,
+        "digest": "c435244c6dd259a66b7954daa49044820846b67bd58b3303332fe09bb054ec03"
+      },
+      {
+        "step": 30,
+        "swap": {
+          "as_is": 0.575439453125,
+          "s1_bits": 0.515380859375,
+          "s1_floats": 0.558349609375,
+          "s1_ab": 0.568359375,
+          "s1_other": 0.575439453125,
+          "s1_bits_ab": 0.5283203125,
+          "s1_bits_other": 0.519287109375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 593,
+          "blocks.0.proj": 241,
+          "blocks.0.fc1": 857,
+          "blocks.0.fc2": 495,
+          "blocks.1.qkv": 607,
+          "blocks.1.proj": 199,
+          "blocks.1.fc1": 775,
+          "blocks.1.fc2": 706,
+          "blocks.2.qkv": 619,
+          "blocks.2.proj": 190,
+          "blocks.2.fc1": 765,
+          "blocks.2.fc2": 330
+        },
+        "flips": 6445,
+        "flips_per_step": 214.83333333333334,
+        "back_flip_fraction": 0.005275407292474787,
+        "relative_alpha": 0.001132619107867981,
+        "relative_beta": 0.007716643127396497,
+        "vote_magnitude": {
+          "count": 4423680,
+          "mean": 5.067798714036976,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.3125,
+          "p90": 10.5625,
+          "p99": 16.4375
+        },
+        "skipped_examples": 0,
+        "digest": "467b6379bac20c5e9441b2eee5e2f7a5074ec7f703a6daeadd1cbd693fbb1c88"
+      },
+      {
+        "step": 100,
+        "swap": {
+          "as_is": 0.671142578125,
+          "s1_bits": 0.489501953125,
+          "s1_floats": 0.64892578125,
+          "s1_ab": 0.65625,
+          "s1_other": 0.673095703125,
+          "s1_bits_ab": 0.523681640625,
+          "s1_bits_other": 0.502197265625,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1181,
+          "blocks.0.proj": 538,
+          "blocks.0.fc1": 2044,
+          "blocks.0.fc2": 1104,
+          "blocks.1.qkv": 1379,
+          "blocks.1.proj": 475,
+          "blocks.1.fc1": 1965,
+          "blocks.1.fc2": 1789,
+          "blocks.2.qkv": 1544,
+          "blocks.2.proj": 519,
+          "blocks.2.fc1": 1812,
+          "blocks.2.fc2": 902
+        },
+        "flips": 16890,
+        "flips_per_step": 168.9,
+        "back_flip_fraction": 0.04849023090586146,
+        "relative_alpha": 0.0027375391906491603,
+        "relative_beta": 0.016790724496286,
+        "vote_magnitude": {
+          "count": 14745600,
+          "mean": 4.599016922110713,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 3.8125,
+          "p90": 9.5625,
+          "p99": 15.1875
+        },
+        "skipped_examples": 0,
+        "digest": "6f5bc76eb86048b944ae6d5383f780712d399a94092634dd3077c757ca6ef465"
+      },
+      {
+        "step": 300,
+        "swap": {
+          "as_is": 0.79345703125,
+          "s1_bits": 0.402587890625,
+          "s1_floats": 0.6513671875,
+          "s1_ab": 0.7353515625,
+          "s1_other": 0.77587890625,
+          "s1_bits_ab": 0.503173828125,
+          "s1_bits_other": 0.447509765625,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1449,
+          "blocks.0.proj": 777,
+          "blocks.0.fc1": 2662,
+          "blocks.0.fc2": 1567,
+          "blocks.1.qkv": 1800,
+          "blocks.1.proj": 770,
+          "blocks.1.fc1": 2583,
+          "blocks.1.fc2": 2360,
+          "blocks.2.qkv": 2057,
+          "blocks.2.proj": 839,
+          "blocks.2.fc1": 2432,
+          "blocks.2.fc2": 1395
+        },
+        "flips": 25439,
+        "flips_per_step": 84.79666666666667,
+        "back_flip_fraction": 0.09332127835213648,
+        "relative_alpha": 0.0061206043062006325,
+        "relative_beta": 0.034352444030978306,
+        "vote_magnitude": {
+          "count": 44236800,
+          "mean": 3.5779653920255776,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 2.9375,
+          "p90": 7.5625,
+          "p99": 12.9375
+        },
+        "skipped_examples": 0,
+        "digest": "256d8a8caba24b2a9729bf14166a8817ce52d12b0eb1527af80bcc9df0543c16",
+        "refit": {
+          "steps": 50,
+          "exact_match": 0.810546875,
+          "data_seed": 2000104
+        }
+      }
+    ],
+    "R": [
+      {
+        "step": 10,
+        "swap": {
+          "as_is": 0.002197265625,
+          "s1_bits": 0.47216796875,
+          "s1_floats": 0.005126953125,
+          "s1_ab": 0.00439453125,
+          "s1_other": 0.003662109375,
+          "s1_bits_ab": 0.528076171875,
+          "s1_bits_other": 0.5048828125,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 324,
+          "blocks.0.proj": 132,
+          "blocks.0.fc1": 390,
+          "blocks.0.fc2": 298,
+          "blocks.1.qkv": 348,
+          "blocks.1.proj": 125,
+          "blocks.1.fc1": 393,
+          "blocks.1.fc2": 556,
+          "blocks.2.qkv": 411,
+          "blocks.2.proj": 160,
+          "blocks.2.fc1": 503,
+          "blocks.2.fc2": 681
+        },
+        "flips": 4321,
+        "flips_per_step": 432.1,
+        "back_flip_fraction": 0.0,
+        "relative_alpha": 0.001319792313488104,
+        "relative_beta": 0.011028991974823652,
+        "vote_magnitude": {
+          "count": 1474560,
+          "mean": 5.427693447605224,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.5625,
+          "p90": 11.3125,
+          "p99": 17.9375
+        },
+        "skipped_examples": 0,
+        "digest": "75b18550212445b1c653d3082c1e56e1ca0ee444d74cce825555884556119e49"
+      },
+      {
+        "step": 30,
+        "swap": {
+          "as_is": 0.001953125,
+          "s1_bits": 0.380615234375,
+          "s1_floats": 0.0029296875,
+          "s1_ab": 0.002197265625,
+          "s1_other": 0.002197265625,
+          "s1_bits_ab": 0.52001953125,
+          "s1_bits_other": 0.4541015625,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1067,
+          "blocks.0.proj": 478,
+          "blocks.0.fc1": 1457,
+          "blocks.0.fc2": 1068,
+          "blocks.1.qkv": 1199,
+          "blocks.1.proj": 340,
+          "blocks.1.fc1": 1498,
+          "blocks.1.fc2": 1331,
+          "blocks.2.qkv": 1274,
+          "blocks.2.proj": 345,
+          "blocks.2.fc1": 1397,
+          "blocks.2.fc2": 1250
+        },
+        "flips": 12936,
+        "flips_per_step": 431.2,
+        "back_flip_fraction": 0.008967223252937539,
+        "relative_alpha": 0.002275764206442072,
+        "relative_beta": 0.01888725445051693,
+        "vote_magnitude": {
+          "count": 4423680,
+          "mean": 5.287620423460092,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.4375,
+          "p90": 11.1875,
+          "p99": 17.6875
+        },
+        "skipped_examples": 0,
+        "digest": "b6d9c4a3a82e348acf68107df8913d075762deca54cbf52f1a76b3cf167a76f8"
+      },
+      {
+        "step": 100,
+        "swap": {
+          "as_is": 0.001220703125,
+          "s1_bits": 0.327880859375,
+          "s1_floats": 0.00048828125,
+          "s1_ab": 0.00048828125,
+          "s1_other": 0.001220703125,
+          "s1_bits_ab": 0.517333984375,
+          "s1_bits_other": 0.41748046875,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 2114,
+          "blocks.0.proj": 948,
+          "blocks.0.fc1": 3083,
+          "blocks.0.fc2": 2230,
+          "blocks.1.qkv": 2471,
+          "blocks.1.proj": 717,
+          "blocks.1.fc1": 3147,
+          "blocks.1.fc2": 2585,
+          "blocks.2.qkv": 2494,
+          "blocks.2.proj": 630,
+          "blocks.2.fc1": 2833,
+          "blocks.2.fc2": 1882
+        },
+        "flips": 28088,
+        "flips_per_step": 280.88,
+        "back_flip_fraction": 0.05258473369410424,
+        "relative_alpha": 0.002935620217260217,
+        "relative_beta": 0.02287794318821727,
+        "vote_magnitude": {
+          "count": 14745600,
+          "mean": 4.819734066423039,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.0625,
+          "p90": 10.0625,
+          "p99": 16.0625
+        },
+        "skipped_examples": 0,
+        "digest": "f8ed301867f77699aba99b974c427ba887d031bdb05b1ed15fb6b4a8b2a3dfb1"
+      },
+      {
+        "step": 300,
+        "swap": {
+          "as_is": 0.00048828125,
+          "s1_bits": 0.3408203125,
+          "s1_floats": 0.00048828125,
+          "s1_ab": 0.00048828125,
+          "s1_other": 0.00048828125,
+          "s1_bits_ab": 0.50390625,
+          "s1_bits_other": 0.439208984375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 2589,
+          "blocks.0.proj": 1228,
+          "blocks.0.fc1": 3906,
+          "blocks.0.fc2": 2958,
+          "blocks.1.qkv": 3098,
+          "blocks.1.proj": 1050,
+          "blocks.1.fc1": 4037,
+          "blocks.1.fc2": 3520,
+          "blocks.2.qkv": 3161,
+          "blocks.2.proj": 934,
+          "blocks.2.fc1": 3672,
+          "blocks.2.fc2": 2380
+        },
+        "flips": 40573,
+        "flips_per_step": 135.24333333333334,
+        "back_flip_fraction": 0.09908066941069184,
+        "relative_alpha": 0.006149530310426432,
+        "relative_beta": 0.038894452934410455,
+        "vote_magnitude": {
+          "count": 44236800,
+          "mean": 3.6159807244709206,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 2.8125,
+          "p90": 7.6875,
+          "p99": 13.6875
+        },
+        "skipped_examples": 0,
+        "digest": "142375fb6726a920a48adbd8110fe253e057ff2282a22ffd46a3d0b6ac960a07",
+        "refit": {
+          "steps": 50,
+          "exact_match": 0.004638671875,
+          "data_seed": 2000104
+        }
+      }
+    ],
+    "C2": [
+      {
+        "step": 10,
+        "swap": {
+          "as_is": 0.548095703125,
+          "s1_bits": 0.525390625,
+          "s1_floats": 0.547607421875,
+          "s1_ab": 0.546875,
+          "s1_other": 0.5498046875,
+          "s1_bits_ab": 0.529296875,
+          "s1_bits_other": 0.529052734375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 241,
+          "blocks.0.proj": 79,
+          "blocks.0.fc1": 316,
+          "blocks.0.fc2": 181,
+          "blocks.1.qkv": 217,
+          "blocks.1.proj": 77,
+          "blocks.1.fc1": 271,
+          "blocks.1.fc2": 265,
+          "blocks.2.qkv": 235,
+          "blocks.2.proj": 53,
+          "blocks.2.fc1": 279,
+          "blocks.2.fc2": 138
+        },
+        "flips": 2352,
+        "flips_per_step": 235.2,
+        "back_flip_fraction": 0.0,
+        "relative_alpha": 0.00045171765862903166,
+        "relative_beta": 0.0033911399739976803,
+        "vote_magnitude": {
+          "count": 1474560,
+          "mean": 5.205104650374732,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.4375,
+          "p90": 10.8125,
+          "p99": 16.9375
+        },
+        "skipped_examples": 552,
+        "digest": "bb856cec34a4fefe1c7d57fdaa32bcf2e7beaeb742ebbdb977659f9f6aa945b2"
+      },
+      {
+        "step": 30,
+        "swap": {
+          "as_is": 0.555419921875,
+          "s1_bits": 0.506591796875,
+          "s1_floats": 0.53564453125,
+          "s1_ab": 0.539794921875,
+          "s1_other": 0.554443359375,
+          "s1_bits_ab": 0.5234375,
+          "s1_bits_other": 0.513427734375,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 579,
+          "blocks.0.proj": 226,
+          "blocks.0.fc1": 934,
+          "blocks.0.fc2": 491,
+          "blocks.1.qkv": 606,
+          "blocks.1.proj": 209,
+          "blocks.1.fc1": 785,
+          "blocks.1.fc2": 723,
+          "blocks.2.qkv": 632,
+          "blocks.2.proj": 177,
+          "blocks.2.fc1": 725,
+          "blocks.2.fc2": 359
+        },
+        "flips": 6500,
+        "flips_per_step": 216.66666666666666,
+        "back_flip_fraction": 0.004153846153846154,
+        "relative_alpha": 0.001129098978485747,
+        "relative_beta": 0.007529305521979419,
+        "vote_magnitude": {
+          "count": 4423680,
+          "mean": 5.0670912860933655,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 4.3125,
+          "p90": 10.5625,
+          "p99": 16.5625
+        },
+        "skipped_examples": 1737,
+        "digest": "7da7adcf1e160b930cf37a8d700df0bf1fa30deb7af4e15a25972905e62f6edc"
+      },
+      {
+        "step": 100,
+        "swap": {
+          "as_is": 0.68017578125,
+          "s1_bits": 0.45703125,
+          "s1_floats": 0.61865234375,
+          "s1_ab": 0.658203125,
+          "s1_other": 0.677978515625,
+          "s1_bits_ab": 0.517578125,
+          "s1_bits_other": 0.4892578125,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1186,
+          "blocks.0.proj": 546,
+          "blocks.0.fc1": 2162,
+          "blocks.0.fc2": 1164,
+          "blocks.1.qkv": 1404,
+          "blocks.1.proj": 456,
+          "blocks.1.fc1": 1906,
+          "blocks.1.fc2": 1745,
+          "blocks.2.qkv": 1509,
+          "blocks.2.proj": 461,
+          "blocks.2.fc1": 1791,
+          "blocks.2.fc2": 830
+        },
+        "flips": 16848,
+        "flips_per_step": 168.48,
+        "back_flip_fraction": 0.05009496676163343,
+        "relative_alpha": 0.002681626150968273,
+        "relative_beta": 0.015718466071793454,
+        "vote_magnitude": {
+          "count": 14745600,
+          "mean": 4.598546714556257,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 3.8125,
+          "p90": 9.5625,
+          "p99": 15.1875
+        },
+        "skipped_examples": 8085,
+        "digest": "ab48f1de15ab00e194b514dd57f57416dd18b1db86716613210da1d990bcea3e"
+      },
+      {
+        "step": 300,
+        "swap": {
+          "as_is": 0.811767578125,
+          "s1_bits": 0.36376953125,
+          "s1_floats": 0.635986328125,
+          "s1_ab": 0.720947265625,
+          "s1_other": 0.791748046875,
+          "s1_bits_ab": 0.49658203125,
+          "s1_bits_other": 0.427001953125,
+          "s1_all": 0.52978515625
+        },
+        "hamming": {
+          "blocks.0.qkv": 1514,
+          "blocks.0.proj": 805,
+          "blocks.0.fc1": 2733,
+          "blocks.0.fc2": 1615,
+          "blocks.1.qkv": 1848,
+          "blocks.1.proj": 733,
+          "blocks.1.fc1": 2521,
+          "blocks.1.fc2": 2249,
+          "blocks.2.qkv": 2040,
+          "blocks.2.proj": 823,
+          "blocks.2.fc1": 2299,
+          "blocks.2.fc2": 1359
+        },
+        "flips": 25165,
+        "flips_per_step": 83.88333333333334,
+        "back_flip_fraction": 0.09191337174647328,
+        "relative_alpha": 0.005971668622834158,
+        "relative_beta": 0.031894562896258374,
+        "vote_magnitude": {
+          "count": 44236800,
+          "mean": 3.5924873672533844,
+          "overflow": 0,
+          "bin_width": 0.125,
+          "p50": 2.9375,
+          "p90": 7.5625,
+          "p99": 12.9375
+        },
+        "skipped_examples": 35664,
+        "digest": "4a311b3960b793938a7ce525f0b632619a48b0a507d53429fadc03254079a683",
+        "refit": {
+          "steps": 50,
+          "exact_match": 0.825439453125,
+          "data_seed": 2000104
+        }
+      }
+    ]
+  },
+  "savings": {
+    "target": 0.5032958984375,
+    "retrain": {
+      "steps": 197,
+      "score": 0.511962890625,
+      "limit": 300
+    },
+    "from_scratch": {
+      "steps": 295,
+      "score": 0.51025390625,
+      "limit": 300
+    }
+  },
+  "swap_groups": {
+    "as_is": [
+      false,
+      false,
+      false
+    ],
+    "s1_bits": [
+      true,
+      false,
+      false
+    ],
+    "s1_floats": [
+      false,
+      true,
+      true
+    ],
+    "s1_ab": [
+      false,
+      true,
+      false
+    ],
+    "s1_other": [
+      false,
+      false,
+      true
+    ],
+    "s1_bits_ab": [
+      true,
+      true,
+      false
+    ],
+    "s1_bits_other": [
+      true,
+      false,
+      true
+    ],
+    "s1_all": [
+      true,
+      true,
+      true
+    ]
+  }
+}
