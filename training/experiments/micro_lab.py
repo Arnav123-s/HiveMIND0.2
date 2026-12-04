@@ -375,6 +375,42 @@ def _validate_flip_schedule(schedule):
         raise ValueError(f"unknown flip_schedule {schedule!r}; expected one of {FLIP_SCHEDULES}")
 
 
+class _PrevalenceProbe:
+    """Aggregate row-step events at synchronous threshold commits.
+
+    Each row is local to one weight matrix. Step windows use zero-based,
+    half-open indices [0, 500), [500, 1500), [1500, 2000).
+    """
+    def __init__(self):
+        # Four histogram bins and the uncapped candidate sum.
+        self.totals = {name: [0, 0, 0, 0, 0]
+                       for name in ("overall", "early", "mid", "late")}
+
+    def observe(self, step, candidates, flip):
+        counts = candidates.sum(dim=1)[flip.any(dim=1)]
+        if not counts.numel():
+            return
+        bins = torch.bincount(counts.clamp(max=4), minlength=5)[1:].tolist()
+        delta = bins + [int(counts.sum())]
+        window = ("early" if step < 500 else "mid" if step < 1500
+                  else "late" if step < 2000 else None)
+        for name in ("overall", window):
+            if name is not None:
+                self.totals[name] = [a + b for a, b in zip(self.totals[name], delta)]
+
+    def report(self):
+        result = {}
+        for name, (*bins, total) in self.totals.items():
+            n = sum(bins)
+            result[name] = {
+                "flipping_rows": n,
+                "f_ge2": sum(bins[1:]) / n if n else None,
+                "candidate_count_distribution": dict(zip(("1", "2", "3", "4+"), bins)),
+                "mean_candidates_per_flipping_row": total / n if n else None,
+            }
+        return result
+
+
 class BiVote:
     """BiVote-8 (consult sec.3) on Route A weights W = alpha*B + beta.
     Row-RMS-normalized votes, leaky int8 evidence counter with stochastic
@@ -440,6 +476,7 @@ class BiVote:
         self.trace, self.freeze_from = trace, freeze_from
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
         self.margin_scale = None
+        self.prevalence_probe = None
         self.total, self.step_n = total_steps, 0
         self.t = 0  # PWM comparator step index
         self.model = model
@@ -664,9 +701,13 @@ class BiVote:
                 dn = (st == 1) & (e <= -threshold)
                 if active is not None:
                     up, dn = up & active, dn & active
+                if self.prevalence_probe is not None:
+                    candidates = up | dn  # post-vote, pre-reset Schmitt candidates
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
                 flip = up | dn
+                if self.prevalence_probe is not None:
+                    self.prevalence_probe.observe(self.step_n - 1, candidates, flip)
                 # Ordinary flips happen first, then density-preserving swaps.
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
                 self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
@@ -956,7 +997,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False, prevalence_probe=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -969,6 +1010,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
     and stop_at_checkpoint=True; then resume_from=... with steps=2000.
+    prevalence_probe measures directional threshold candidates per flipping
+    layer-row-step in synchronous BiVote (no Kawasaki swaps). Its report
+    includes overall and fixed early/mid/late windows; empty-window ratios
+    are None. The probe never enters the dynamics state digest. Resume with
+    the probe enabled only from a checkpoint containing its accumulators.
     Only margin settings (including gamma) may differ on resume. Load only
     checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
     """
@@ -993,6 +1039,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
         raise ValueError("margin_gate requires sync bin-muonbivote with gamma=0.98, tau=64 and ordinary 8-bit resets")
+    if prevalence_probe and (trainer_name not in ("bin-bivote", "bin-muonbivote", "bin-pwm")
+                             or flip_schedule != "sync" or kawasaki):
+        raise ValueError("prevalence_probe requires synchronous BiVote without Kawasaki swaps")
     if (checkpoint_path is None) != (checkpoint_step is None):
         raise ValueError("checkpoint_path and checkpoint_step must be supplied together")
     if checkpoint_step is not None and not 1 <= checkpoint_step <= steps:
@@ -1042,6 +1091,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
+    probe_stats = _PrevalenceProbe() if prevalence_probe else None
+    if probe_stats is not None:
+        tr.prevalence_probe = probe_stats
     rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
     held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
     curve, t90, t0 = [], None, time.time()
@@ -1057,6 +1109,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         start = state["step"]
         if not 0 <= start <= steps or (checkpoint_step is not None and checkpoint_step <= start):
             raise ValueError("checkpoint step must precede the next save and not exceed steps")
+        if probe_stats is not None:
+            if start and "prevalence_probe" not in state:
+                raise ValueError("checkpoint lacks prevalence_probe accumulators")
+            if "prevalence_probe" in state:
+                probe_stats.totals = state["prevalence_probe"]
         history = state["history"]
         curve, t90 = history["curve"], history["t90"]
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
@@ -1109,7 +1166,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
         if step == checkpoint_step:
-            torch.save(snapshot(step), checkpoint_path)
+            saved = snapshot(step)
+            if probe_stats is not None:
+                saved["prevalence_probe"] = probe_stats.totals
+            torch.save(saved, checkpoint_path)
     digest = _state_digest(snapshot(end)) if state_digest else None
     if not curve or curve[-1][0] != end:
         em = exact_match(model, held)
@@ -1120,6 +1180,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
+            **({"prevalence_probe": probe_stats.report()} if probe_stats is not None else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
@@ -1165,6 +1226,7 @@ def main():
     ap.add_argument("--sync-steps", type=int, default=500)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
+    ap.add_argument("--prevalence-probe", action="store_true")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1206,6 +1268,10 @@ def main():
             if tn != "bin-muonbivote":
                 continue
             kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
+        if args.prevalence_probe:
+            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+                continue
+            kw.update(prevalence_probe=True)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)

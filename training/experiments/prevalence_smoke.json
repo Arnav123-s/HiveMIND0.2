@@ -1,0 +1,172 @@
+{
+  "config": {
+    "task": "add",
+    "trainer": "bin-muonbivote",
+    "steps": 2000,
+    "seed": 999,
+    "margin_gate": true,
+    "gamma": 0.98,
+    "bs": 256,
+    "dim": 64,
+    "prevalence_probe": true,
+    "state_digest": true
+  },
+  "result": {
+    "task": "add",
+    "trainer": "bin-muonbivote",
+    "dim": 64,
+    "votes": 16,
+    "gate": true,
+    "gamma": 0.98,
+    "tau": 64,
+    "steps": 2000,
+    "state_digest": "76e7bd59607a9c05771bd914bdbf30fec0f3190d87ab19347ef39cd3ae4c982f",
+    "prevalence_probe": {
+      "overall": {
+        "flipping_rows": 405692,
+        "f_ge2": 0.14657671336876252,
+        "candidate_count_distribution": {
+          "1": 346227,
+          "2": 49243,
+          "3": 8050,
+          "4+": 2172
+        },
+        "mean_candidates_per_flipping_row": 1.1794883803476528
+      },
+      "early": {
+        "flipping_rows": 212275,
+        "f_ge2": 0.19345189023672124,
+        "candidate_count_distribution": {
+          "1": 171210,
+          "2": 32730,
+          "3": 6383,
+          "4+": 1952
+        },
+        "mean_candidates_per_flipping_row": 1.2463219879872807
+      },
+      "mid": {
+        "flipping_rows": 172076,
+        "f_ge2": 0.10307654757200307,
+        "candidate_count_distribution": {
+          "1": 154339,
+          "2": 15871,
+          "3": 1648,
+          "4+": 218
+        },
+        "mean_candidates_per_flipping_row": 1.1153153257862805
+      },
+      "late": {
+        "flipping_rows": 21341,
+        "f_ge2": 0.031066960311138186,
+        "candidate_count_distribution": {
+          "1": 20678,
+          "2": 642,
+          "3": 19,
+          "4+": 2
+        },
+        "mean_candidates_per_flipping_row": 1.0321446979991566
+      }
+    },
+    "exact_match": 0.918,
+    "steps_to_90": 1100,
+    "final_train_loss": 0.0624,
+    "curve": [
+      [
+        100,
+        0.0859
+      ],
+      [
+        200,
+        0.3477
+      ],
+      [
+        300,
+        0.5625
+      ],
+      [
+        400,
+        0.668
+      ],
+      [
+        500,
+        0.6523
+      ],
+      [
+        600,
+        0.793
+      ],
+      [
+        700,
+        0.7539
+      ],
+      [
+        800,
+        0.7891
+      ],
+      [
+        900,
+        0.8359
+      ],
+      [
+        1000,
+        0.8984
+      ],
+      [
+        1100,
+        0.9297
+      ],
+      [
+        1200,
+        0.9258
+      ],
+      [
+        1300,
+        0.8516
+      ],
+      [
+        1400,
+        0.9023
+      ],
+      [
+        1500,
+        0.9062
+      ],
+      [
+        1600,
+        0.9414
+      ],
+      [
+        1700,
+        0.9453
+      ],
+      [
+        1800,
+        0.9414
+      ],
+      [
+        1900,
+        0.957
+      ],
+      [
+        2000,
+        0.918
+      ]
+    ],
+    "loss150": 0.8446,
+    "probe100": 1.1622,
+    "probe450": 0.3004,
+    "stagger": false,
+    "servo": false,
+    "kawasaki": false,
+    "swaps": 0,
+    "swap_flips": 0,
+    "buckets": [],
+    "flip_schedule": "sync",
+    "total_flip_count": 478509,
+    "flip_reversal_rate_4step": 0.00014001826506920454,
+    "margin_gate": true,
+    "flips": 478509,
+    "bit_balance": 0.4993,
+    "wall_s": 228.8
+  }
+}
