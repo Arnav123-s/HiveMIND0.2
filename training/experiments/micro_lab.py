@@ -439,6 +439,7 @@ class BiVote:
         self.ortho, self.pwm = ortho, pwm
         self.trace, self.freeze_from = trace, freeze_from
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, tau, eta0, eta_min
+        self.margin_scale = None
         self.total, self.step_n = total_steps, 0
         self.t = 0  # PWM comparator step index
         self.model = model
@@ -708,8 +709,15 @@ class BiVote:
         gv = ns3(raw_vote) if self.ortho else raw_vote
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
         gt = (-gv / rms).clamp(-3, 3)
-        val = self.gamma * self.evid[i].float() \
-            + eta * self.eta_mult[i] * gt
+        if self.margin_scale is None:
+            val = self.gamma * self.evid[i].float() \
+                + eta * self.eta_mult[i] * gt
+        else:
+            # Scale the already-clipped vote and slow the counter leak together.
+            scale = self.margin_scale
+            gamma_t = 1 - scale * (1 - self.gamma)
+            val = gamma_t * self.evid[i].float() \
+                + eta * self.eta_mult[i] * (gt * scale)
         if self.counter_bits == 4:
             # Stochastic prescaling: round the scaled incoming vote
             # jointly with leaky evidence, unbiased before saturation.
@@ -845,17 +853,42 @@ class BiVote:
         return round(float(torch.cat([s.reshape(-1) for s in self.state]).mean()), 4)
 
 # ---------------------------------------------------------------- one cell
+def _margin_gated_loss(logits, targets, *, M_lo, M_hi, eps, rho_0, s_min):
+    """Detached margin weights on exactly the CE-supervised positions."""
+    targets = targets.reshape(-1)
+    supervised = targets != -100
+    logits = logits.reshape(-1, logits.shape[-1])[supervised]
+    targets = targets[supervised]
+    with torch.no_grad():
+        true_logits = logits.gather(1, targets[:, None]).squeeze(1)
+        other_logits = logits.detach().clone()
+        other_logits.scatter_(1, targets[:, None], -torch.inf)
+        margin = true_logits - other_logits.amax(dim=1)
+        gates = eps + (1 - eps) * ((M_hi - margin) / (M_hi - M_lo)).clamp(0, 1)
+        rho_t = gates.mean().item()
+        # Avoid float32 representation error at the endpoints in telemetry.
+        rho_t = max(eps, min(1.0, rho_t))
+        s_t = max(s_min, min(1.0, rho_t / rho_0))
+    loss = (gates * F.cross_entropy(logits, targets, reduction="none")).sum() / targets.numel()
+    return loss, gates, rho_t, s_t
+
+
 def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate=True,
-             gamma=0.95, tau=64, eval_every=100, trace=False, freeze_from=None,
+             gamma=None, tau=64, eval_every=100, trace=False, freeze_from=None,
              stagger=False, servo=False, kawasaki=False,
              lowbit_dw=0, row_gate=False, counter_bits=8,
              ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False, *, trainer=None, flip_schedule="sync", sync_steps=500,
-             seed=None, held_seed=None, held_n=None):
+             seed=None, held_seed=None, held_n=None,
+             margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
+             rho_0=0.25, s_min=0.35, flip_telemetry=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
-    None preserves each corresponding legacy default.
+    None preserves each corresponding legacy seed default.
+    margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
+    the ungated default remains gamma=0.95. flip_telemetry records the
+    per-step margin gate mean and counter scale when the gate is enabled.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -872,6 +905,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if gamma is None:
+        gamma = 0.98 if margin_gate else 0.95
+    if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
+                        or tau != 64 or flip_schedule != "sync" or stagger
+                        or servo or kawasaki or counter_bits != 8):
+        raise ValueError("margin_gate requires sync bin-muonbivote with gamma=0.98, tau=64 and ordinary 8-bit resets")
+    margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
@@ -917,7 +957,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     for step in range(1, steps + 1):
         x, y = make_batch(task, rng, bs)
         tr.begin()
-        loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
+        if margin_gate:
+            loss, _, rho_t, s_t = _margin_gated_loss(
+                model(x), y, M_lo=M_lo, M_hi=M_hi, eps=eps, rho_0=rho_0, s_min=s_min)
+            tr.margin_scale = s_t
+        else:
+            loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
         if flip_schedule == "sync":
             tr.finish(model, done=step / steps)
@@ -925,6 +970,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             def refresh_votes():
                 F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
             tr.finish(model, done=step / steps, refresh_votes=refresh_votes)
+        if margin_gate and (flip_telemetry or trace):
+            margin_history.append({"step": step, "rho_t": rho_t, "s_t": s_t})
         if servo:
             eta_mult_history.append(tr.eta_mult.copy())
             if step in (100, 250, 500):
@@ -967,6 +1014,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "flip_reversal_rate_4step": tr.flip_reversal_rate_4step}
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
+            **({"margin_gate": True} if margin_gate else {}),
+            **({"margin_history": margin_history} if margin_gate and (flip_telemetry or trace) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
@@ -987,6 +1036,8 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--margin-gate", action="store_true")
+    ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
     cells = []
     if args.stage == "A":
@@ -1024,6 +1075,10 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.margin_gate:
+            if tn != "bin-muonbivote":
+                continue
+            kw.update(margin_gate=True, flip_telemetry=args.flip_telemetry)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
