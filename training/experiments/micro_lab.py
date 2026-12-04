@@ -35,6 +35,9 @@ import torch.nn.functional as F
 HERE = os.path.dirname(os.path.abspath(__file__))
 VOCAB, CTX = 256, 48
 NL = 10
+RGB_DOSE_MODES = ("off", "dose", "context_only", "constant")
+# Existing unused byte IDs: no resizing the shared tied embedding/readout.
+RGB_BUCKET_TOKENS = (128, 129, 130, 131)
 
 # ---------------------------------------------------------------- tasks
 def _num(rng, digits):
@@ -78,6 +81,20 @@ def held_set(task, n=256, *, seed=None):
             seen.add((p, a)); out.append((p, a))
     return out
 
+def carry_bucket(a, b):
+    """Count outgoing carries, including the last column's carry exactly once."""
+    carry = count = 0
+    while a or b:
+        carry = (a % 10 + b % 10 + carry) // 10
+        count += carry
+        a, b = a // 10, b // 10
+    return 0 if count == 0 else min(3, (count + 1) // 2)
+
+
+def prompt_bucket(prompt):
+    return carry_bucket(*map(int, prompt.split("+")))
+
+
 def enc(s):
     return list(s.encode("ascii"))
 
@@ -101,7 +118,7 @@ class Block(nn.Module):
         self.heads, self.d = heads, d
         self.register_buffer("cmask", torch.triu(
             torch.ones(CTX, CTX, dtype=torch.bool), 1), persistent=False)
-    def forward(self, x, pad_mask=None, pos_off=None):
+    def forward(self, x, pad_mask=None, pos_off=None, doses=None):
         B, T, d = x.shape
         h = self.ln1(x)
         qkv = self.qkv(h).view(B, T, 3, self.heads, d // self.heads)
@@ -112,9 +129,18 @@ class Block(nn.Module):
         if pad_mask is not None:
             att = att.masked_fill(pad_mask[:, None, None, :], float("-inf"))
         h2 = (att.softmax(-1) @ v).transpose(1, 2).reshape(B, T, d)
-        x = x + self.proj(h2)
-        x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
-        return x
+        if doses is None:
+            x = x + self.proj(h2)
+            x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
+            return x
+        # Dose the entire block's residual contribution, not the skip path.
+        # Keep the internal attention -> FFN computation unchanged. The two
+        # summands are scaled on the outgoing path, preserving the original
+        # addition order (including at all-one doses).
+        attn = self.proj(h2)
+        ff = self.fc2(F.gelu(self.fc1(self.ln2(x + attn))))
+        gains = doses.repeat_interleave(16, dim=-1)[:, None, :]
+        return (x + attn * gains) + ff * gains
 
 class Tiny(nn.Module):
     def __init__(self, d=64, layers=3, heads=4):
@@ -124,26 +150,53 @@ class Tiny(nn.Module):
         self.blocks = nn.ModuleList(Block(d, heads) for _ in range(layers))
         self.lnf = nn.LayerNorm(d)
         self.d = d
-    def forward(self, x, pad_mask=None, pos_off=None):
+
+    def enable_rgb_dose(self, mode):
+        if self.d != 64 or mode not in ("dose", "constant"):
+            raise ValueError("RGB controller requires dim=64 and dose or constant mode")
+        self.rgb_dose_mode = mode
+        # Shared components are already initialized. Restore the RNG even for
+        # the discarded Linear default initialization; all arms stay paired.
+        with torch.random.fork_rng(devices=[]):
+            self.dose_head = nn.Linear(self.d, 4)
+        nn.init.zeros_(self.dose_head.weight)
+        nn.init.zeros_(self.dose_head.bias)
+
+    def doses(self, context_embedding):
+        if self.rgb_dose_mode == "constant":
+            context_embedding = torch.ones_like(context_embedding)
+        return (1.0 + self.dose_head(context_embedding)).clamp(0.5, 1.5)
+
+    def forward(self, x, pad_mask=None, pos_off=None, dose_override=None):
         T = x.shape[1]
         pos = torch.arange(T)[None, :]
         if pos_off is not None:
             pos = (pos - pos_off[:, None]).clamp(min=0)
-        h = self.tok(x) + self.pos(pos)
-        for b in self.blocks:
-            h = b(h, pad_mask, pos_off)
+        if hasattr(self, "dose_head"):
+            embedded = self.tok(x)
+            doses = self.doses(embedded[:, 0]) if dose_override is None else dose_override.expand(x.shape[0], 4)
+            h = embedded + self.pos(pos)
+            for b in self.blocks:
+                h = b(h, pad_mask, pos_off, doses=doses)
+        else:
+            h = self.tok(x) + self.pos(pos)
+            for b in self.blocks:
+                h = b(h, pad_mask, pos_off)
         return F.linear(self.lnf(h), self.tok.weight)
     def qlinears(self):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, rgb_context=False):
     seqs, masks = [], []
     for _ in range(bs):
         p, a = gen_example(task, rng)
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
         eq = len(enc(p))  # index of '=' in full; loss on targets from eq+1 on
+        if rgb_context:
+            full.insert(0, RGB_BUCKET_TOKENS[prompt_bucket(p)])
+            eq += 1
         masks.append([1 if i >= eq else 0 for i in range(len(full) - 1)])
     T = max(len(s) for s in seqs)
     x = torch.zeros(bs, T - 1, dtype=torch.long)
@@ -156,7 +209,7 @@ def make_batch(task, rng, bs):
     return x, y
 
 @torch.no_grad()
-def exact_match(model, held):
+def exact_match(model, held, *, rgb_context=False, buckets=None, dose_override=None, by_bucket=False):
     """Free-running greedy exact match. Prompts are grouped by length and
     generated with NO padding: left-padding (v1) produced NaN hidden states
     at fully-masked pad positions, which poisoned real tokens through the
@@ -167,12 +220,14 @@ def exact_match(model, held):
         groups.setdefault(len(p), []).append(idx)
     gen = [None] * len(held)
     for _L, idxs in groups.items():
-        cur = torch.tensor([enc(held[i][0] + "=") for i in idxs])
+        cur = torch.tensor([([RGB_BUCKET_TOKENS[buckets[i]]] if rgb_context else [])
+                            + enc(held[i][0] + "=") for i in idxs])
         G = len(idxs)
         out = [[] for _ in range(G)]
         done = [False] * G
         for _ in range(14):
-            nxt = model(cur)[:, -1].argmax(-1)
+            logits = model(cur) if dose_override is None else model(cur, dose_override=dose_override)
+            nxt = logits[:, -1].argmax(-1)
             for r in range(G):
                 if not done[r]:
                     t = int(nxt[r])
@@ -182,10 +237,15 @@ def exact_match(model, held):
             cur = torch.cat([cur, nxt[:, None]], 1)
         for r, i in enumerate(idxs):
             gen[i] = out[r]
-    ok = sum(1 for i, (_, a) in enumerate(held)
-             if bytes(gen[i]).decode("ascii", "replace") == a)
+    correct = [bytes(gen[i]).decode("ascii", "replace") == a
+               for i, (_, a) in enumerate(held)]
     model.train()
-    return ok / len(held)
+    em = sum(correct) / len(held)
+    if by_bucket:
+        counts = [buckets.count(b) for b in range(4)]
+        return em, [sum(ok for ok, bucket in zip(correct, buckets) if bucket == b) / count
+                    if count else None for b, count in enumerate(counts)]
+    return em
 
 # ---------------------------------------------------------------- trainers
 class STE:
@@ -997,7 +1057,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none"):
+             raw_grad_gate_veto_clamp="none", rgb_dose=False, rgb_dose_mode="off"):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1023,6 +1083,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     (not used for training); when enabled from a gate-off checkpoint it starts at zero.
     Load only checkpoints from trusted sources. state_digest adds a SHA-256
     state hash.
+
+    RGB options are opt-in; mode 'off' with rgb_dose=True is the plain
+    arm (bucket reporting only). Other modes prepend one bucket token.
     """
     _validate_flip_schedule(flip_schedule)
     # Accept the Colab-facing trainer keyword while retaining trainer_name.
@@ -1032,6 +1095,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         trainer_name = trainer
     if trainer_name is None or steps is None:
         raise TypeError("trainer and steps are required")
+    if rgb_dose_mode not in RGB_DOSE_MODES:
+        raise ValueError("invalid rgb_dose_mode")
+    if rgb_dose and (task != "add" or trainer_name != "bin-muonbivote" or dim != 64):
+        raise ValueError("rgb_dose requires add, bin-muonbivote and dim=64")
+    rgb_context = rgb_dose and rgb_dose_mode != "off"
+    rgb_controller = rgb_dose and rgb_dose_mode in ("dose", "constant")
     if not 0.0 <= b_filter < 1.0:
         raise ValueError("b_filter must satisfy 0.0 <= b_filter < 1.0")
     if stagger and kawasaki:
@@ -1063,10 +1132,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if rgb_dose:
+        config.update(rgb_dose=True, rgb_dose_mode=rgb_dose_mode)
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
+    if rgb_controller:
+        model.enable_rgb_dose(rgb_dose_mode)
     if trainer_name == "ste":
         tr = STE(model)
     elif trainer_name == "ternary":
@@ -1102,11 +1175,22 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     rng = random.Random(555 + TASKS.index(task) if seed is None else seed)
     held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
     curve, t90, t0 = [], None, time.time()
+    # Bucket metadata is built once from the operands, inside the timer.
+    held_buckets = [prompt_bucket(p) for p, _ in held] if rgb_dose else None
+
+    def batch(data_rng, size):
+        return make_batch(task, data_rng, size, rgb_context=True) if rgb_context else make_batch(task, data_rng, size)
+
+    def score():
+        if rgb_dose:
+            return exact_match(model, held, rgb_context=rgb_context, buckets=held_buckets)
+        return exact_match(model, held)
+
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
     prng = random.Random(31337 + TASKS.index(task))
-    xp, yp = make_batch(task, prng, 256)
+    xp, yp = batch(prng, 256)
     start = 0
     if resume_from is not None:
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
@@ -1135,7 +1219,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
 
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
-        x, y = make_batch(task, rng, bs)
+        x, y = batch(rng, bs)
         tr.begin()
         if margin_gate:
             loss, _, rho_t, s_t = _margin_gated_loss(
@@ -1166,19 +1250,39 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 probe450 = round(float(F.cross_entropy(
                     model(xp).reshape(-1, VOCAB), yp.reshape(-1))), 4)
         if step % eval_every == 0 or step == steps:
-            em = exact_match(model, held)
+            em = score()
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
         if step == checkpoint_step:
             torch.save(snapshot(step), checkpoint_path)
     digest = _state_digest(snapshot(end)) if state_digest else None
     if not curve or curve[-1][0] != end:
-        em = exact_match(model, held)
+        em = score()
         curve.append([end, round(em, 4)])
         if t90 is None and em >= 0.90: t90 = end
     with torch.no_grad():
         probe = float(F.cross_entropy(model(xp).reshape(-1, VOCAB), yp.reshape(-1)))
+    rgb_log = {}
+    if rgb_dose:
+        counts = [held_buckets.count(b) for b in range(4)]
+        frequencies = [count / len(held) for count in counts]
+        _, per_bucket = exact_match(model, held, rgb_context=rgb_context,
+                                    buckets=held_buckets, by_bucket=True)
+        rgb_log.update(rgb_dose=True, rgb_dose_mode=rgb_dose_mode,
+                       total_flips=tr.total_flip_count, bucket_counts=counts,
+                       bucket_frequencies=frequencies, exact_match_by_bucket=per_bucket,
+                       dose_variance_across_buckets=0.0)
+        if rgb_controller:
+            with torch.no_grad():
+                table = model.doses(model.tok(torch.tensor(RGB_BUCKET_TOKENS)))
+                mean = (table * torch.tensor(frequencies)[:, None]).sum(dim=0)
+                rgb_log.update(dose_table=table.tolist(),
+                               dose_variance_across_buckets=table.var(dim=0, unbiased=False).mean().item())
+            if rgb_dose_mode == "dose":
+                rgb_log["eval_swap_em"] = exact_match(model, held, rgb_context=True,
+                                                     buckets=held_buckets, dose_override=mean)
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
+            **rgb_log,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
@@ -1231,6 +1335,8 @@ def main():
                     help="veto MuonBiVote flips that disagree with the fresh raw gradient")
     ap.add_argument("--raw-grad-gate-veto-clamp", choices=("none", "tau"), default="none",
                     help="optionally cap vetoed counters at the flip threshold")
+    ap.add_argument("--rgb-dose", action="store_true", help="enable RGB dose arm and bucket reporting")
+    ap.add_argument("--rgb-dose-mode", choices=RGB_DOSE_MODES, default="off")
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1279,6 +1385,10 @@ def main():
                 continue
             kw.update(raw_grad_gate=True,
                       raw_grad_gate_veto_clamp=args.raw_grad_gate_veto_clamp)
+        if args.rgb_dose:
+            if task != "add" or tn != "bin-muonbivote" or kw.get("dim", 64) != 64:
+                continue
+            kw.update(rgb_dose=True, rgb_dose_mode=args.rgb_dose_mode)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
