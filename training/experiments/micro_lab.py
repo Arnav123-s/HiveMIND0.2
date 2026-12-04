@@ -381,6 +381,8 @@ class BiVote:
     rounding, Schmitt-trigger flips (tau, reset +-32), flip governor.
     ortho=True -> MUON-BIVOTE: votes extracted from the NS-3 orthogonalized
     gradient; alpha/beta Adam grads still use the raw gradient.
+    grad_ema_beta > 0 -> smooth raw vote gradients before NS-3 and row RMS.
+    Requires synchronous updates and exact (unapproximated) vote gradients.
     pwm=True -> + one-sided hysteretic PWM preview weights (ideas consult #1):
     opposing evidence e_ij = max(0, (1-2b) c_ij), q = kappa_t * e_ij / tau,
     golden-ratio blue-noise comparator u = (hash(i,j) + t*phi) mod 1,
@@ -402,12 +404,17 @@ class BiVote:
                  stagger=False, servo=False, kawasaki=False,
                  lowbit_dw=0, row_gate=False, counter_bits=8,
                  ternary_dw=False, b_filter=0.0, alpha_beta_adamw=False,
-                 flip_schedule="sync", sync_steps=500):
+                 flip_schedule="sync", sync_steps=500, grad_ema_beta=0.0):
         _validate_flip_schedule(flip_schedule)
         if flip_schedule != "sync" and kawasaki:
             raise ValueError("phased flip_schedule cannot be combined with kawasaki swaps")
         if sync_steps < 0:
             raise ValueError("sync_steps must be nonnegative")
+        if not 0.0 <= grad_ema_beta < 1.0:
+            raise ValueError("grad_ema_beta must satisfy 0.0 <= grad_ema_beta < 1.0")
+        if grad_ema_beta and (flip_schedule != "sync" or lowbit_dw or ternary_dw or b_filter):
+            raise ValueError("grad_ema_beta requires sync and exact raw vote gradients")
+        self.grad_ema_beta = grad_ema_beta
         self.flip_schedule = flip_schedule
         self.sync_steps = sync_steps
         self._schedule_rng = torch.Generator().manual_seed(seed + 3) if flip_schedule == "random50" else None
@@ -444,6 +451,8 @@ class BiVote:
         self.t = 0  # PWM comparator step index
         self.model = model
         self.layers = model.qlinears()
+        if grad_ema_beta:
+            self.grad_ema = [torch.zeros_like(m.weight) for m in self.layers]
         self._row_cursors = [0] * len(self.layers)
         own = {id(m.weight) for m in self.layers}
         self.state, self.log_a, self.beta, self.evid = [], [], [], []
@@ -706,6 +715,10 @@ class BiVote:
 
     def _vote_evidence(self, i, g, eta):
         raw_vote = self._lowbit_grads[i] if (self.lowbit_dw or self.ternary_dw or self.b_filter) else g
+        if self.grad_ema_beta:
+            ema = self.grad_ema[i]
+            ema.mul_(self.grad_ema_beta).add_(raw_vote, alpha=1 - self.grad_ema_beta)
+            raw_vote = ema
         gv = ns3(raw_vote) if self.ortho else raw_vote
         rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
         gt = (-gv / rms).clamp(-3, 3)
@@ -880,7 +893,7 @@ _TRAINER_STATE = (
     "flips", "swaps", "swap_flips", "step_n", "t", "eta_mult", "thresholds",
     "flip_ema", "_row_cursors", "_last_flip", "_inst_bits", "_seen", "_bseen",
     "_bflips", "buckets", "total_flip_count", "reversed_flips", "margin_scale",
-    "_lowbit_grads",
+    "_lowbit_grads", "grad_ema",
 )
 _TRAINER_RNG = ("rng", "_lowbit_rng", "_schedule_rng")
 
@@ -956,7 +969,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False):
+             stop_at_checkpoint=False, state_digest=False, grad_ema_beta=0.0):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -969,6 +982,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
     and stop_at_checkpoint=True; then resume_from=... with steps=2000.
+    grad_ema_beta enables zero-initialized raw gradient EMA for BiVote votes;
+    0.0 preserves the legacy path (including checkpoint format).
     Only margin settings (including gamma) may differ on resume. Load only
     checkpoints from trusted sources. state_digest adds a SHA-256 state hash.
     """
@@ -987,6 +1002,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if not 0.0 <= grad_ema_beta < 1.0:
+        raise ValueError("grad_ema_beta must satisfy 0.0 <= grad_ema_beta < 1.0")
+    if grad_ema_beta and trainer_name not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+        raise ValueError("grad_ema_beta requires a BiVote trainer")
     if gamma is None:
         gamma = 0.98 if margin_gate else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
@@ -1007,6 +1026,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    # Keep legacy checkpoint configuration and digests unchanged when off.
+    if grad_ema_beta:
+        config["grad_ema_beta"] = grad_ema_beta
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1022,14 +1044,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, grad_ema_beta=grad_ema_beta, **bivote_seed)
     elif trainer_name == "bin-muonbivote":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps, ortho=True,
                     stagger=stagger, servo=servo, kawasaki=kawasaki, lowbit_dw=lowbit_dw,
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, grad_ema_beta=grad_ema_beta, **bivote_seed)
     elif trainer_name == "bin-pwm":
         tr = BiVote(model, gamma=gamma, tau=tau, total_steps=steps,
                     ortho=True, pwm=True, stagger=stagger, servo=servo,
@@ -1037,7 +1059,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                     row_gate=row_gate, counter_bits=counter_bits,
                     ternary_dw=ternary_dw, b_filter=b_filter,
                     alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
-                    sync_steps=sync_steps, **bivote_seed)
+                    sync_steps=sync_steps, grad_ema_beta=grad_ema_beta, **bivote_seed)
     elif trainer_name.startswith("bin-"):
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
@@ -1141,6 +1163,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "flip_reversal_rate_4step": tr.flip_reversal_rate_4step}
                if isinstance(tr, BiVote) else {}),
             **({"sync_steps": sync_steps} if flip_schedule == "hybrid" else {}),
+            **({"grad_ema_beta": grad_ema_beta} if grad_ema_beta else {}),
             **({"margin_gate": True} if margin_gate else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
@@ -1163,6 +1186,7 @@ def main():
     ap.add_argument("--b-filter", type=float, default=0.0)
     ap.add_argument("--flip-schedule", choices=FLIP_SCHEDULES, default="sync")
     ap.add_argument("--sync-steps", type=int, default=500)
+    ap.add_argument("--grad-ema-beta", type=float, default=0.0)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1202,6 +1226,10 @@ def main():
                       counter_bits=args.counter_bits, ternary_dw=args.ternary_dw,
                       b_filter=args.b_filter, alpha_beta_adamw=args.alpha_beta_adamw,
                       flip_schedule=args.flip_schedule, sync_steps=args.sync_steps)
+        if args.grad_ema_beta:
+            if tn not in ("bin-bivote", "bin-muonbivote", "bin-pwm"):
+                continue
+            kw.update(grad_ema_beta=args.grad_ema_beta)
         if args.margin_gate:
             if tn != "bin-muonbivote":
                 continue
