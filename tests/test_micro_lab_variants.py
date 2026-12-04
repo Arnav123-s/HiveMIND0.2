@@ -652,3 +652,87 @@ def test_hybrid_endpoints_bit_identical(monkeypatch, sync_steps, pure):
 def test_negative_sync_steps():
     with pytest.raises(ValueError, match="sync_steps"):
         lab.BiVote(OneLayer(), flip_schedule="hybrid", sync_steps=-1)
+
+
+def test_layered_excess_single_weight(monkeypatch):
+    model = OneLayer(1, 1)
+    tr = lab.BiVote(model, layered_excess=True)
+    tr.state[0].zero_()
+    tr.install()
+    assert tr.slow[0].shape == tr.evid[0].shape
+    assert tr.slow[0].item() == 0
+
+    def step(e):
+        monkeypatch.setattr(tr, "_vote_evidence",
+                            lambda *args: torch.full_like(tr.evid[0], e))
+        tr.begin()
+        model.linear.weight.grad = torch.zeros_like(model.linear.weight)
+        tr.finish(model)
+
+    step(77)
+    assert (tr.state[0].item(), tr.evid[0].item(), tr.slow[0].item()) == (1, 32, 13)
+    assert tr._threshold(0).item() == 77
+    step(-76)  # global tau would flip, personal threshold must not
+    assert (tr.state[0].item(), tr.evid[0].item(), tr.slow[0].item()) == (1, -76, 13)
+    step(-80)
+    assert (tr.state[0].item(), tr.evid[0].item(), tr.slow[0].item()) == (0, -32, 29)
+    assert tr._threshold(0).item() == 93
+    step(127)
+    assert tr.slow[0].item() == 92
+    assert tr._threshold(0).item() == 127
+    step(-127)
+    assert tr.slow[0].item() == 127
+    assert tr.evid[0].item() == -32
+    assert tr.total_flip_count == 4
+
+
+@pytest.mark.parametrize("trainer", ["bin-bivote", "bin-muonbivote"])
+@pytest.mark.parametrize("schedule", ["sync", "redblack"])
+def test_layered_excess_short_cell(trainer, schedule):
+    torch.set_num_threads(1)
+    result = lab.run_cell("add", trainer=trainer, steps=5, dim=16, bs=8,
+                          tau=16, alpha_beta_adamw=True, layered_excess=True,
+                          flip_schedule=schedule)
+    assert result["layered_excess"] is True
+    assert result["flips"] > 0
+
+
+@pytest.mark.parametrize("flags", [{"counter_bits": 4}, {"stagger": True},
+                                  {"servo": True}, {"kawasaki": True},
+                                  {"pwm": True}, {"tau": 128}])
+def test_layered_excess_incompatible_modes(flags):
+    with pytest.raises(ValueError, match="layered_excess"):
+        lab.BiVote(OneLayer(), layered_excess=True, **flags)
+
+
+@pytest.mark.parametrize("trainer", ["ste", "bin-pwm"])
+def test_layered_excess_requires_supported_trainer(trainer):
+    with pytest.raises(ValueError, match="layered_excess"):
+        lab.run_cell("add", trainer=trainer, steps=1, layered_excess=True)
+
+
+@pytest.mark.parametrize("trainer", ["bin-bivote", "bin-muonbivote"])
+def test_layered_excess_default_off_identical(monkeypatch, trainer):
+    torch.set_num_threads(1)
+    snapshots = []
+
+    class Capture(lab.BiVote):
+        def finish(self, model, done=0., **kwargs):
+            super().finish(model, done, **kwargs)
+            assert not self.slow
+            tensors = [*model.parameters(), *self.state, *self.evid,
+                       *self.alpha, *self.beta, self.rng.get_state(), *self._last_flip]
+            snapshots.append(tuple(t.detach().numpy().tobytes() for t in tensors))
+
+    monkeypatch.setattr(lab, "BiVote", Capture)
+    kwargs = dict(task="add", trainer=trainer, steps=5, bs=8, dim=16,
+                  tau=8, alpha_beta_adamw=True)
+    baseline = lab.run_cell(**kwargs)
+    expected = snapshots.copy()
+    snapshots.clear()
+    explicit = lab.run_cell(**kwargs, layered_excess=False)
+    assert snapshots == expected
+    for result in (baseline, explicit):
+        result.pop("wall_s")
+        assert "layered_excess" not in result
+    assert baseline == explicit
