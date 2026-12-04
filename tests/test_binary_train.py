@@ -196,3 +196,22 @@ def test_runner_end_to_end_stream(tmp_path):
     assert rec["mech_state_bytes"] == rec["linear_weights"] + 8 * (3 * 32 + 32 + 4 * 32 + 32)
     curve = [json.loads(line) for line in (out / "curve_bivote.jsonl").read_text().splitlines()]
     assert curve[0]["held_bpb"] > curve[-1]["held_bpb"]
+
+
+@pytest.mark.parametrize("flags", [
+    ["--fast-sync"], ["--fast-fp16"], ["--fast-ns3"], ["--fast"],
+    ["--fast-sync", "--fast-fp16", "--fast-ns3"],
+])
+def test_runner_fast_flags(tmp_path, flags):
+    raw = b"the cell divides and learns bits\n" * 80_000
+    data = tmp_path / "bytes.u8"
+    data.write_bytes(raw)
+    out = tmp_path / "out"
+    cmd = [sys.executable, str(EXP / "run_binary_chassis.py"), "--arm", "bivote",
+           "--minutes", "0.05", "--layers", "2", "--dim", "32", "--ctx", "32",
+           "--batch", "4", "--data-file", str(data), "--out", str(out), *flags]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    assert p.returncode == 0, p.stderr
+    rec = json.loads(p.stdout.split("RESULT ", 1)[1])
+    assert rec["status"] == "DONE", rec
+    assert rec["steps"] >= 3, rec

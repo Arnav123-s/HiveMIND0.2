@@ -211,11 +211,13 @@ class BiVote:
 
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
-                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False):
+                 eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
+                 fast_sync=False, fast_ns3=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
-        self.fast = fast
+        self.fast_sync = fast or fast_sync
+        self.fast_ns3 = fast or fast_ns3
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
@@ -273,7 +275,7 @@ class BiVote:
         R = LOCKED["reset"]
         # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
-            if self.fast:
+            if self.fast_ns3:
                 groups = {}
                 for i, m in enumerate(self.layers):
                     if m.weight.grad is not None:
@@ -283,6 +285,7 @@ class BiVote:
                     stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
                     votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
                     del stacked
+            if self.fast_sync:
                 counts, active = [], []
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
@@ -292,7 +295,7 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = votes.pop(i) if self.fast else ns3(g, LOCKED["ns_steps"])
+                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
@@ -306,7 +309,7 @@ class BiVote:
                                            torch.where(dn, torch.zeros_like(st), st))
                 e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
                 self.evid[i] = e
-                if self.fast:
+                if self.fast_sync:
                     counts.append((up | dn).sum())
                     active.append(i)
                     continue
@@ -317,7 +320,7 @@ class BiVote:
                     self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2:
                     self.eta_mult[i] *= 1.05
-            if self.fast and counts:
+            if self.fast_sync and counts:
                 # One transfer rather than a host sync for each layer. Keep the
                 # original Python governor arithmetic and layer/RNG order.
                 for i, nf in zip(active, torch.stack(counts).tolist()):
