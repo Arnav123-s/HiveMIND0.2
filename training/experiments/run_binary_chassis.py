@@ -31,6 +31,8 @@ import train as CH
 ap = argparse.ArgumentParser()
 ap.add_argument("--arm", choices=["layered", "direct", "binary", "bivote"], required=True)  # [BIN]
 ap.add_argument("--minutes", type=float, default=80.0)
+ap.add_argument("--steps", type=int, default=None,
+                help="fixed training steps instead of a wall-clock budget")
 ap.add_argument("--layers", type=int, default=12)
 ap.add_argument("--dim", type=int, default=768)
 ap.add_argument("--ctx", type=int, default=512)
@@ -52,6 +54,8 @@ ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 ap.add_argument("--margin-gate", action="store_true", help="opt-in BiVote margin gate")
 a = ap.parse_args()
+if a.steps is not None and a.steps <= 0:
+    ap.error("--steps must be positive")
 if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
     ap.error("fast flags require --arm bivote")
 a.fast_sync = a.fast or a.fast_sync
@@ -133,9 +137,14 @@ t0 = time.time()
 try:
     while True:
         train_elapsed = (time.time() - t0) - eval_spent
-        if train_elapsed >= budget:
-            break
-        done = train_elapsed / budget
+        if a.steps is not None:
+            if steps >= a.steps:
+                break
+            done = steps / a.steps
+        else:
+            if train_elapsed >= budget:
+                break
+            done = train_elapsed / budget
         CH.EASE[0] = min(1.0, done / 0.5)
         if batches is not None:  # [BIN] no-shuffle stream
             x = batches.next().to(dev)
@@ -163,7 +172,9 @@ try:
             with margin_log.open("a") as f:
                 f.write(json.dumps({"step": steps, "rho_t": rho_t, "s_t": s_t}) + "\n")
         train_elapsed = (time.time() - t0) - eval_spent
-        if train_elapsed - last_eval >= 300 or train_elapsed >= budget:
+        eval_due = ((steps % 500 == 0 or steps == a.steps) if a.steps is not None
+                    else (train_elapsed - last_eval >= 300 or train_elapsed >= budget))
+        if eval_due:
             te = time.time(); bpb = eval_bpb(); eval_spent += time.time() - te
             last_eval = train_elapsed
             rec = {"arm": a.arm, "seed": a.seed, "t_train_s": round(train_elapsed, 1),
@@ -182,7 +193,8 @@ try:
         mech, packed = None, n_lin // 2  # layered: 2 ternary comps = 4 bits/wt
     final = {"arm": a.arm, "seed": a.seed, "status": "DONE", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
-             "train_s": round(budget, 1), "params": n_params, "held_bpb": bpb,
+             "train_s": round(train_elapsed if a.steps is not None else budget, 1),
+             "params": n_params, "held_bpb": bpb,
              "bytes_per_s": round(text_bytes / max(train_elapsed, 1), 1),
              "dim": a.dim, "layers_n": a.layers, "batch": a.batch,  # [BIN]
              "votes": a.votes, "offset": a.offset,  # [BIN]
@@ -195,6 +207,8 @@ try:
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
     if a.margin_gate:
         final["margin_gate"] = True
+    if a.steps is not None:
+        final.update(fast_sync=a.fast_sync, fast_fp16=a.fast_fp16, fast_ns3=a.fast_ns3)
 except Exception:
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
