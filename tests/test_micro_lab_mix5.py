@@ -166,12 +166,66 @@ def test_mix_digest_pairing_and_resume(monkeypatch, tmp_path):
         k: v for k, v in on.items() if k != "wall_s"}
 
 
+@pytest.mark.parametrize("final_n,seed", [(17, None), (1003, 888123)])
+def test_mix_final_exam(monkeypatch, tmp_path, final_n, seed):
+    pairs = lab.marker_probe_pairs(8)
+    monkeypatch.setattr(lab, "marker_probe_pairs", lambda: pairs)
+    calls = []
+
+    def flags(model, panel):
+        calls.append(panel)
+        # Deterministic nonuniform scores, distinct for each task.
+        hits = ord(panel[0][0][0])
+        return [i < hits for i in range(len(panel))]
+
+    monkeypatch.setattr(lab, "_mix_exact_match_flags", flags)
+    kw = dict(task="mix5", trainer="bin-muonbivote", steps=2, dim=8, seed=13,
+              held_n=8, eval_every=1, state_digest=True, raw_grad_gate=True)
+    off = lab.run_cell(**kw)
+    curve_calls = calls.copy()
+    assert len(curve_calls) == 16
+    assert "per_task_em_final" not in off and "macro_em_final" not in off
+    calls.clear()
+    final_kw = {"final_held_n": final_n}
+    if seed is not None:
+        final_kw["final_held_seed"] = seed
+    on = lab.run_cell(**kw, **final_kw)
+    assert calls[:len(curve_calls)] == curve_calls
+    assert len(calls) == len(curve_calls) + len(lab.TASKS)
+    expected_scores = {}
+    for task, panel in zip(lab.TASKS, calls[len(curve_calls):]):
+        n = min(final_n, 1000) if task == "mul" else final_n
+        expected = [(lab.mix_prompt(task, p), a)
+                    for p, a in lab.held_set(task, n, seed=888000 if seed is None else seed)]
+        assert panel == expected
+        assert panel != [(lab.mix_prompt(task, p), a)
+                         for p, a in lab.held_set(task, n, seed=lab.MIX_HELD_SEED)]
+        expected_scores[task] = ord(lab.MIX_MARKERS[task]) / n
+    assert on["per_task_em_final"] == expected_scores
+    assert on["macro_em_final"] == sum(expected_scores.values()) / 5
+    assert {k: v for k, v in on.items() if k not in
+            ("wall_s", "per_task_em_final", "macro_em_final")} == {
+        k: v for k, v in off.items() if k != "wall_s"}
+
+    # A partial checkpoint is not a completed schedule; only the resumed run
+    # should receive the final-only metrics.
+    path = tmp_path / "partial.pt"
+    partial = lab.run_cell(**kw, **final_kw, checkpoint_path=path,
+                           checkpoint_step=1, stop_at_checkpoint=True)
+    assert "per_task_em_final" not in partial and "macro_em_final" not in partial
+    resumed = lab.run_cell(**kw, **final_kw, resume_from=path)
+    assert {k: v for k, v in resumed.items() if k != "wall_s"} == {
+        k: v for k, v in on.items() if k != "wall_s"}
+
+
 @pytest.mark.parametrize("raw_gate", [False, True])
-def test_mix_cli_opt_in(monkeypatch, tmp_path, raw_gate):
+@pytest.mark.parametrize("final_args", [[], ["--final-held-n", "17"],
+                                         ["--final-held-n", "17", "--final-held-seed", "888123"]])
+def test_mix_cli_opt_in(monkeypatch, tmp_path, raw_gate, final_args):
     monkeypatch.setattr(lab, "HERE", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["micro_lab", "--steps", "1",
                                     "--only", "mix5/bin-muonbivote"] +
-                        (["--raw-grad-gate"] if raw_gate else []))
+                        (["--raw-grad-gate"] if raw_gate else []) + final_args)
     calls = []
     def fake_cell(task, tn, steps, **kw):
         calls.append((task, tn, steps, kw))
@@ -184,6 +238,12 @@ def test_mix_cli_opt_in(monkeypatch, tmp_path, raw_gate):
     assert calls[0][:3] == ("mix5", "bin-muonbivote", 1)
     assert calls[0][3]["gamma"] == .98
     assert calls[0][3].get("raw_grad_gate", False) is raw_gate
+    if final_args:
+        assert calls[0][3]["final_held_n"] == 17
+        assert calls[0][3]["final_held_seed"] == (888123 if len(final_args) == 4 else 888000)
+    else:
+        assert "final_held_n" not in calls[0][3]
+        assert "final_held_seed" not in calls[0][3]
 
 
 # Measured before the edit at rawgate 3f9dfa4 (Torch 2.15.0+cpu).

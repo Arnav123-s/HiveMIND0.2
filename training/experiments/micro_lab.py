@@ -1094,12 +1094,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none"):
+             raw_grad_gate_veto_clamp="none", final_held_n=None, final_held_seed=888000):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy seed default.
+    For mix5 only, final_held_n opts into a separately seeded final exam
+    after the full schedule, capped at 1000 examples for MUL.
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
     the ungated default remains gamma=0.95. flip_telemetry records the
     per-step margin gate mean and counter scale when the gate is enabled.
@@ -1146,6 +1148,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             raise ValueError("mix5 requires ordinary per-example answer loss, not margin_gate")
         held_seed = MIX_HELD_SEED if held_seed is None else held_seed
         held_n = MIX_HELD_N if held_n is None else held_n
+        # LOGIC has 3 * 64 * 64 binary prompts plus 64 parity prompts.
+        if final_held_n is not None and not 1 <= final_held_n <= 3 * 64 * 64 + 64:
+            raise ValueError("final_held_n must be between 1 and 12352")
     if gamma is None:
         gamma = 0.98 if margin_gate or mix else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
@@ -1307,6 +1312,16 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if t90 is None and em >= 0.90: t90 = end
     with torch.no_grad():
         probe = float(cell_loss(model(xp), yp))
+    final_metrics = {}
+    if mix and final_held_n is not None and end == steps:
+        per_task_final = {}
+        for final_task in TASKS:
+            n = min(final_held_n, 1000) if final_task == "mul" else final_held_n
+            panel = [(mix_prompt(final_task, p), a)
+                     for p, a in held_set(final_task, n, seed=final_held_seed)]
+            per_task_final[final_task] = sum(_mix_exact_match_flags(model, panel)) / len(panel)
+        final_metrics = {"per_task_em_final": per_task_final,
+                         "macro_em_final": sum(per_task_final.values()) / len(per_task_final)}
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
@@ -1316,6 +1331,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "marker_obedience": task_curve[-1]["marker_obedience"],
                 "task_curve": task_curve, "held_seed": held_seed, "held_n": held_n}
                if mix else {}),
+            **final_metrics,
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
@@ -1365,6 +1381,9 @@ def main():
                     help="veto MuonBiVote flips that disagree with the fresh raw gradient")
     ap.add_argument("--raw-grad-gate-veto-clamp", choices=("none", "tau"), default="none",
                     help="optionally cap vetoed counters at the flip threshold")
+    ap.add_argument("--final-held-n", type=int, help="mix5-only additional final exam size per task")
+    ap.add_argument("--final-held-seed", type=int, default=888000,
+                    help="seed for the optional mix5 final exam")
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1416,6 +1435,8 @@ def main():
                 continue
             kw.update(raw_grad_gate=True,
                       raw_grad_gate_veto_clamp=args.raw_grad_gate_veto_clamp)
+        if task == "mix5" and args.final_held_n is not None:
+            kw.update(final_held_n=args.final_held_n, final_held_seed=args.final_held_seed)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
