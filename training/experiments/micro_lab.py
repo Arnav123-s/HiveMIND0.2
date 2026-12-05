@@ -85,14 +85,17 @@ def mix_prompt(task, prompt):
     return MIX_MARKERS[task] + prompt
 
 
-def mix_examples(rng, bs):
-    if bs != sum(MIX_COUNTS.values()):
+def mix_examples(rng, bs, *, probe=False):
+    if not probe and bs != sum(MIX_COUNTS.values()):
         raise ValueError("mix5 requires batch size 256")
     tasks = [task for task, count in MIX_COUNTS.items() for _ in range(count)]
-    rng.shuffle(tasks)
-    for task in tasks:
-        prompt, answer = gen_example(task, rng)
-        yield mix_prompt(task, prompt), answer
+    # A verification probe uses the same shuffled task distribution, but
+    # may take a partial batch or span several 256-example strata.
+    for start in range(0, bs, len(tasks)):
+        rng.shuffle(tasks)
+        for task in tasks[:bs - start]:
+            prompt, answer = gen_example(task, rng)
+            yield mix_prompt(task, prompt), answer
 
 
 def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED):
@@ -207,9 +210,9 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, probe=False):
     seqs, masks = [], []
-    examples = mix_examples(rng, bs) if task == "mix5" else (
+    examples = mix_examples(rng, bs, probe=probe) if task == "mix5" else (
         gen_example(task, rng) for _ in range(bs))
     for p, a in examples:
         full = enc(p + "=" + a) + [NL]
@@ -740,7 +743,9 @@ class BiVote:
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
-    def finish(self, model, done=0.0, *, refresh_votes=None):
+    def finish(self, model, done=0.0, *, refresh_votes=None, verify_probe=None, verify_k=64):
+        if verify_probe is not None and (self.flip_schedule != "sync" or self.pwm or self.kawasaki):
+            raise ValueError("verify_flip requires synchronous BiVote without PWM or Kawasaki swaps")
         if self.flip_schedule != "sync" and not (
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
@@ -748,6 +753,7 @@ class BiVote:
         self.t = self.step_n  # next forward uses comparator index = step_n
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
+        pending = []
         with torch.no_grad():
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
@@ -777,43 +783,99 @@ class BiVote:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
                 if self.raw_grad_gate:
                     up, dn, e = self._raw_grad_masks(i, raw_grad, a, up, dn, e, threshold)
-                flip = up | dn
-                # Ordinary flips happen first, then density-preserving swaps.
-                self.state[i] = torch.where(up, torch.ones_like(st), st)
-                self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
-                e = self._reset(i, e, up, dn, threshold)
-                row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
-                nf = int(flip.sum())
-                pairs = 0
-                if self.kawasaki and not frozen:
-                    su, sd = self._kawasaki_masks(self.state[i], e, threshold)
-                    if active is not None:
-                        su, sd = su & active, sd & active
-                    self.state[i] = torch.where(su, torch.ones_like(st), self.state[i])
-                    self.state[i] = torch.where(sd, torch.zeros_like(st), self.state[i])
-                    # Read Kawasaki "partial reset" as the standard signed +/-32
-                    # flip reset, which can raise a counter.
-                    e = torch.where(su, torch.full_like(e, 32),
-                                    torch.where(sd, torch.full_like(e, -32), e))
-                    pairs = int(su.sum())
-                    self.swaps += pairs
-                    self.swap_flips += 2 * pairs
-                    flip |= su | sd
-                    if self.servo:
-                        row_flips += (su | sd).sum(dim=1, keepdim=True)
-                if self.servo and not frozen:
-                    self._servo_update(i, row_flips.float() / st.shape[1])
-                self.flips += nf
-                if self.trace:
-                    self._bflips += nf + 2 * pairs
-                    self._bseen[i] |= flip
-                    self._seen[i] |= flip
-                rho = nf / st.numel()
-                if rho > 0.015: self.eta_mult[i] *= 0.85
-                elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
-                self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
-                self._record_flips(i, st != self.state[i])
+                if verify_probe is None:
+                    self._commit_sync_layer(i, st, e, threshold, up, dn, active, frozen, done)
+                else:
+                    pending.append((i, st, e, threshold, up, dn, active))
+            if verify_probe is not None:
+                self._verify_candidates(pending, verify_probe, verify_k)
+                for i, st, e, threshold, up, dn, active in pending:
+                    self._commit_sync_layer(i, st, e, threshold, up, dn, active, frozen, done)
         self._finish_step()
+
+    def _commit_sync_layer(self, i, st, e, threshold, up, dn, active, frozen, done):
+        flip = up | dn
+        # Ordinary flips happen first, then density-preserving swaps.
+        self.state[i] = torch.where(up, torch.ones_like(st), st)
+        self.state[i] = torch.where(dn, torch.zeros_like(st), self.state[i])
+        e = self._reset(i, e, up, dn, threshold)
+        row_flips = flip.sum(dim=1, keepdim=True) if self.servo else None
+        nf = int(flip.sum())
+        pairs = 0
+        if self.kawasaki and not frozen:
+            su, sd = self._kawasaki_masks(self.state[i], e, threshold)
+            if active is not None:
+                su, sd = su & active, sd & active
+            self.state[i] = torch.where(su, torch.ones_like(st), self.state[i])
+            self.state[i] = torch.where(sd, torch.zeros_like(st), self.state[i])
+            # Read Kawasaki "partial reset" as the standard signed +/-32
+            # flip reset, which can raise a counter.
+            e = torch.where(su, torch.full_like(e, 32),
+                            torch.where(sd, torch.full_like(e, -32), e))
+            pairs = int(su.sum())
+            self.swaps += pairs
+            self.swap_flips += 2 * pairs
+            flip |= su | sd
+            if self.servo:
+                row_flips += (su | sd).sum(dim=1, keepdim=True)
+        if self.servo and not frozen:
+            self._servo_update(i, row_flips.float() / st.shape[1])
+        self.flips += nf
+        if self.trace:
+            self._bflips += nf + 2 * pairs
+            self._bseen[i] |= flip
+            self._seen[i] |= flip
+        rho = nf / st.numel()
+        if rho > 0.015: self.eta_mult[i] *= 0.85
+        elif rho < 1e-5 and done > 0.2: self.eta_mult[i] *= 1.05
+        self.evid[i] = e.clamp(-8, 7) if self.counter_bits == 4 else e
+        self._record_flips(i, st != self.state[i])
+
+    def _verify_candidates(self, pending, verify_probe, verify_k):
+        """Rank the entire step before committing any bits; ties use layer/row/column.
+
+        Probe the exact effective weight for a tentative bit. Accepted probes
+        remain installed for subsequent comparisons; rejected ones restore the
+        weight and clear the corresponding commit mask. Blind flips are only
+        installed after all probes. The normal commit path owns the bit state,
+        evidence resets, flip governor and reversal/trace accounting.
+        """
+        if not hasattr(self, "verify_flip_stats"):
+            self.verify_flip_stats = dict(flips_proposed=0, flips_verified=0,
+                                          flips_kept=0, flips_reverted=0)
+        stats = self.verify_flip_stats
+        candidates = []
+        for i, st, e, threshold, up, dn, _ in pending:
+            overshoot = e.abs() - threshold
+            for row, col in (up | dn).nonzero().tolist():
+                candidates.append((float(overshoot[row, col]), i, row, col,
+                                   st, e, threshold, up, dn))
+        candidates.sort(key=lambda c: (-c[0], c[1], c[2], c[3]))
+        stats["flips_proposed"] += len(candidates)
+        stats["flips_kept"] += len(candidates)
+        # Preserve the step-start states for commit accounting and the original
+        # gradient; candidate probes see the tentative bit state itself.
+        for i in {c[1] for c in candidates[:verify_k]}:
+            self.state[i] = self.state[i].clone()
+        for _, i, row, col, st, e, threshold, up, dn in candidates[:verify_k]:
+            loss = verify_probe()  # fresh training-stream batch, shared by both forwards
+            before = float(loss())
+            weight = self.layers[i].weight.data
+            original = weight[row, col].clone()
+            bit = self.state[i]
+            bit[row, col] = 1 - st[row, col]
+            weight[row, col] = self._alpha(i)[row] * bit[row, col] + self.beta[i][row]
+            after = float(loss())
+            stats["flips_verified"] += 1
+            if not after <= before:
+                bit[row, col] = st[row, col]
+                weight[row, col] = original
+                sign = 1 if up[row, col] else -1
+                limit = float(threshold[row, 0]) if self.servo else threshold
+                e[row, col] = sign * round(limit / 2)
+                up[row, col] = dn[row, col] = False
+                stats["flips_reverted"] += 1
+                stats["flips_kept"] -= 1
 
     def _raw_grad_masks(self, i, raw_grad, alpha, up, dn, e, threshold):
         # W = alpha * bit + beta. The bit-only delta is +alpha for up
@@ -1094,7 +1156,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none"):
+             raw_grad_gate_veto_clamp="none", verify_flip=False, verify_k=64, verify_batch=64):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1111,6 +1173,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     raw_grad_gate_veto_clamp="tau" saturates only vetoed counters at the
     active flip threshold; "none" keeps the ordinary no-flip update.
     The clamp option has no effect when the raw-gradient gate is disabled.
+
+    verify_flip checks the highest-overshoot verify_k ordinary flip proposals
+    per step using fresh verify_batch examples from the training RNG. Each
+    comparison uses the same examples before/after the tentative toggle.
+    Kept counts include blind proposals outside the cap. Only synchronous
+    BiVote and MuonBiVote (no PWM or Kawasaki swaps) are supported.
 
     steps is the absolute schedule horizon (including resumed steps). To split
     a 2000-step run, use steps=2000, checkpoint_step=1000, checkpoint_path=...
@@ -1136,6 +1204,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if verify_flip:
+        if trainer_name not in ("bin-bivote", "bin-muonbivote") or flip_schedule != "sync" or kawasaki:
+            raise ValueError("verify_flip requires synchronous BiVote without PWM or Kawasaki swaps")
+        if not isinstance(verify_k, int) or verify_k < 0 or not isinstance(verify_batch, int) or verify_batch <= 0:
+            raise ValueError("verify_k must be a nonnegative integer and verify_batch a positive integer")
+        if tau <= 0:
+            raise ValueError("verify_flip requires positive tau")
     mix = task == "mix5"
     if eval_every is None:
         eval_every = 500 if mix else 100
@@ -1170,6 +1245,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if verify_flip:
+        config.update(verify_flip=True, verify_k=verify_k, verify_batch=verify_batch)
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1206,6 +1283,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
+    if verify_flip:
+        tr.verify_flip_stats = dict(flips_proposed=0, flips_verified=0,
+                                    flips_kept=0, flips_reverted=0)
     task_index = len(TASKS) if mix else TASKS.index(task)
     rng = random.Random(555 + task_index if seed is None else seed)
     held = mix_held_set(held_n, held_seed) if mix else held_set(
@@ -1233,6 +1313,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
         eta_mult_history, margin_history = history["eta_mult_history"], history["margin_history"]
+        if verify_flip:
+            tr.verify_flip_stats = history["verify_flip"]
         if raw_grad_gate and "raw_grad_gate" in history:
             tr.raw_grad_stats = history["raw_grad_gate"]
         if isinstance(tr, BiVote) and not margin_gate:
@@ -1246,6 +1328,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             history["task_curve"] = task_curve
         if raw_grad_gate:
             history["raw_grad_gate"] = tr.raw_grad_stats
+        if verify_flip:
+            history["verify_flip"] = tr.verify_flip_stats
         # Global Python RNG is not used by training; the data RNG is private.
         return _cell_state(model, tr, rng, config, step, history)
 
@@ -1253,6 +1337,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         if mix:
             return _answer_loss(logits, targets)
         return F.cross_entropy(logits.reshape(-1, VOCAB), targets.reshape(-1))
+
+    def verify_probe():
+        # Use the live training stream, not the held panel or fixed loss probe.
+        vx, vy = make_batch(task, rng, verify_batch, probe=True) if mix else make_batch(task, rng, verify_batch)
+        def loss():
+            logits = model(vx)
+            if margin_gate:
+                return _margin_gated_loss(logits, vy, M_lo=M_lo, M_hi=M_hi,
+                                          eps=eps, rho_0=rho_0, s_min=s_min)[0]
+            return cell_loss(logits, vy)
+        return loss
 
     def evaluate(step):
         if mix:
@@ -1275,7 +1370,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         else:
             loss = cell_loss(model(x), y)
         loss.backward()
-        if flip_schedule == "sync":
+        if verify_flip:
+            tr.finish(model, done=step / steps, verify_probe=verify_probe, verify_k=verify_k)
+        elif flip_schedule == "sync":
             tr.finish(model, done=step / steps)
         else:
             def refresh_votes():
@@ -1341,6 +1438,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             **({"raw_grad_gate_veto_clamp": "tau"}
                if raw_grad_gate and raw_grad_gate_veto_clamp == "tau" else {}),
             **({"margin_history": margin_history} if (margin_gate or margin_history) and (flip_telemetry or trace) else {}),
+            **({"verify_flip": True, "verify_k": verify_k, "verify_batch": verify_batch,
+                **tr.verify_flip_stats} if verify_flip else {}),
             "flips": tr.flips, "bit_balance": tr.balance(),
             "wall_s": round(time.time() - t0, 1)}
 
@@ -1365,6 +1464,9 @@ def main():
                     help="veto MuonBiVote flips that disagree with the fresh raw gradient")
     ap.add_argument("--raw-grad-gate-veto-clamp", choices=("none", "tau"), default="none",
                     help="optionally cap vetoed counters at the flip threshold")
+    ap.add_argument("--verify-flip", action="store_true")
+    ap.add_argument("--verify-k", type=int, default=64)
+    ap.add_argument("--verify-batch", type=int, default=64)
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
@@ -1416,6 +1518,10 @@ def main():
                 continue
             kw.update(raw_grad_gate=True,
                       raw_grad_gate_veto_clamp=args.raw_grad_gate_veto_clamp)
+        if args.verify_flip:
+            if tn not in ("bin-bivote", "bin-muonbivote"):
+                continue
+            kw.update(verify_flip=True, verify_k=args.verify_k, verify_batch=args.verify_batch)
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
