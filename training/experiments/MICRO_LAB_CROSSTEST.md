@@ -85,7 +85,7 @@ Torch 2.15.0+cpu, one thread, 200-step schedule for each specialist. Exit 0.
 The JSON was read back and independently checked: both 5x5 matrices,
 50 cell/task records across the two variants, 91,920 aligned per-prompt
 correctness/flag pairs, calibration false-flag caps, exact marker removal,
-and replay arithmetic. No generated rows or weights are committed.
+and replay arithmetic. No smoke rows or model weights are committed.
 
 | Cell | Locked threshold | Calibration false flags / correct |
 |---|---:|---:|
@@ -116,3 +116,114 @@ All ten single-task state digests (five tasks x raw-gradient gate off/on)
 match the exact parent 481f03b in the same environment. The legacy Stage A
 binary and five-class probabilities were also checked against the parent on
 identical synthetic feature arrays and were bit-identical.
+
+
+## Full 2,000-step receipt
+
+Executed the unchanged entry at implementation commit
+`39f4d4b27ecd8c208d546ec59b285a0d9ad02eb1` with:
+
+```sh
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m training.experiments.micro_lab_crosstest \
+  --steps 2000 --output micro_lab_crosstest_results.json
+```
+
+Torch 2.15.0+cpu, one thread, exit 0, wall time 19m41.471s.
+All five specialists trained for 2,000 steps, froze, then locked their
+calibration thresholds before test evaluation. The exact, unmodified
+output is committed beside this document as
+[`micro_lab_crosstest_results.json`](micro_lab_crosstest_results.json).
+
+SHA-256: `88fa57d9ea228aff1f3f36cd4ea1c396d65167bc59202d5f22485ab7f7f31ce0`.
+Independent validation regenerated both held splits and checked the exact
+test prompts/answers, stripped alignment, all five calibration caps, the
+four matrices, all 91,920 per-prompt records, and all replay arithmetic.
+
+| Cell | Locked threshold | Calibration false flags / correct | Calibration wrong |
+|---|---:|---:|---:|
+| ADD | 0.101670801529 | 196/1965 | 83 |
+| SUB | 0.160671453788 | 190/1902 | 146 |
+| MUL | 0.00226864302936 | 99/996 | 4 |
+| LOGIC | 4.04398053189e-09 | 204/2048 | 0 |
+| COPYREV | 6.7488989067e-09 | 204/2048 | 0 |
+
+Matrix rows are serving cells; columns are true tasks. All entries below
+are percentages, rounded to two decimal places. The JSON preserves full
+precision.
+
+### Ordinary: correctness
+
+| Cell / task | ADD | SUB | MUL | LOGIC | COPYREV |
+|---|---:|---:|---:|---:|---:|
+| ADD | 96.39 | 1.76 | 0.70 | 0.00 | 0.00 |
+| SUB | 1.32 | 92.29 | 0.70 | 0.10 | 0.00 |
+| MUL | 0.10 | 0.83 | 99.60 | 0.05 | 0.00 |
+| LOGIC | 0.00 | 0.49 | 8.30 | 100.00 | 0.00 |
+| COPYREV | 0.63 | 0.24 | 0.80 | 0.00 | 99.95 |
+
+### Ordinary: probe flag rate
+
+| Cell / task | ADD | SUB | MUL | LOGIC | COPYREV |
+|---|---:|---:|---:|---:|---:|
+| ADD | 13.48 | 35.16 | 0.00 | 9.33 | 79.98 |
+| SUB | 10.69 | 12.16 | 0.00 | 1.27 | 41.31 |
+| MUL | 41.11 | 51.81 | 10.30 | 99.95 | 48.83 |
+| LOGIC | 1.71 | 3.66 | 0.80 | 8.01 | 1.07 |
+| COPYREV | 0.63 | 2.00 | 0.00 | 1.51 | 10.89 |
+
+### Marker stripped: correctness
+
+| Cell / task | ADD | SUB | MUL | LOGIC | COPYREV |
+|---|---:|---:|---:|---:|---:|
+| ADD | 0.54 | 0.73 | 0.70 | 0.00 | 0.00 |
+| SUB | 0.54 | 0.15 | 2.00 | 0.00 | 0.00 |
+| MUL | 0.15 | 0.63 | 10.60 | 1.56 | 0.00 |
+| LOGIC | 0.00 | 0.83 | 1.50 | 3.17 | 0.00 |
+| COPYREV | 0.05 | 0.54 | 1.20 | 0.00 | 0.00 |
+
+### Marker stripped: probe flag rate
+
+| Cell / task | ADD | SUB | MUL | LOGIC | COPYREV |
+|---|---:|---:|---:|---:|---:|
+| ADD | 11.57 | 27.98 | 0.00 | 70.26 | 40.87 |
+| SUB | 9.52 | 13.09 | 0.00 | 2.39 | 25.00 |
+| MUL | 21.63 | 29.88 | 0.70 | 98.05 | 34.42 |
+| LOGIC | 4.54 | 4.20 | 6.30 | 2.29 | 1.32 |
+| COPYREV | 0.63 | 1.61 | 0.00 | 0.00 | 3.03 |
+
+### Replay
+
+| Metric | Ordinary | Marker stripped |
+|---|---:|---:|
+| Misrouted evaluations | 36,768 | 36,768 |
+| Escalations / extra evaluations | 8,815 | 7,688 |
+| Rescues | 8,543 | 129 |
+| Spoils | 0 | 11 |
+| Net rescues | 8,543 | 118 |
+| Net / misrouted evaluation | 0.232348782 | 0.003209312 |
+| Net / extra evaluation | 0.969143505 | 0.015348595 |
+| Correct-cell wasted escalation rate | 1015/9192 (11.04%) | 621/9192 (6.76%) |
+| False flags given a correct diagonal answer | 931/8955 (10.40%) | 6/185 (3.24%) |
+
+Correct-cell exact answers were 8,955/9,192 ordinary (97.42%) versus
+185/9,192 stripped (2.01%). The ordinary replay has high conditional
+rescue yield, but it escalates only 8,815/36,768 misrouted evaluations;
+it is not a universal misroute detector. Stripped replay effectiveness
+is severely limited by the true specialists' poor stripped accuracy.
+
+LOGIC and COPYREV had no errors in calibration. Their fitted binary
+probes therefore have no positive error examples and cannot be interpreted
+as validated error discriminators despite meeting the false-flag constraint.
+Calibration/test overlap remains 201, 286, 1000, 390, 1 rows; especially
+MUL is not an independent holdout. The marker deletion also shifts absolute
+positions, confounding task-marker information with a positional shift.
+The replay uses oracle rerouting and unit evaluation cost; it is not
+a deployed router or a real compute benchmark.
+
+Only the full output and documentation were added in this follow-up;
+no source code was changed, and the full test suite was not repeated.
+Previously recorded acceptance results still apply to the unchanged code:
+10/10 matching single-task digests, 200-step smoke exit 0, and
+base 1,174 passed / 91 failed / 21 skipped / 4 collection errors versus
+branch 1,187 passed / 91 failed / 21 skipped / 4 collection errors,
+with identical failure IDs.
