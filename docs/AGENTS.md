@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 22:18 worker: claim micro-lab mix5 benchmark from rawgate 3f9dfa4; build, regression tests and one functionality smoke only.
 
 - 2026-12-05 03:10 worker: claim micro-lab readability probe from mix5 2e5a785; compare unused digest, test calibrated mix and frozen extraction, smoke only.
+
+- 2026-12-05 07:27 worker: micro-lab frozen specialist crosstest from readability 481f03b; compare ten single-task digests and full suite, validate 200-step smoke.

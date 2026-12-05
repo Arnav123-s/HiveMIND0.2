@@ -153,18 +153,17 @@ def split_records(task, wrong, seed=SPLIT_SEED):
     return rng.permutation(train), rng.permutation(test)
 
 
-def linear_probabilities(x, y, train, test, classes):
+def fit_linear_probe(x, y, train, classes):
     """L2 logistic/softmax regression, fitted exclusively on train rows.
 
     Training-only standardization, fixed regularization and deterministic
     full-batch L-BFGS. An unregularized bias models the class priors.
     """
     xtr = torch.from_numpy(x[train]).double()
-    xte = torch.from_numpy(x[test]).double()
     mean = xtr.mean(0)
     std = xtr.std(0, unbiased=False)
     std = torch.where(std > 1e-12, std, 1.)
-    xtr, xte = (xtr - mean) / std, (xte - mean) / std
+    xtr = (xtr - mean) / std
     ytr = torch.from_numpy(y[train]).long()
     weight = torch.zeros(x.shape[1], classes, dtype=torch.float64, requires_grad=True)
     bias = torch.zeros(classes, dtype=torch.float64, requires_grad=True)
@@ -178,8 +177,17 @@ def linear_probabilities(x, y, train, test, classes):
         return loss
 
     optimizer.step(closure)
-    with torch.no_grad():
+    @torch.no_grad()
+    def probabilities(features):
+        xte = (torch.from_numpy(features).double() - mean) / std
         return (xte @ weight + bias).softmax(-1).numpy()
+
+    return probabilities
+
+
+def linear_probabilities(x, y, train, test, classes):
+    """Fit the Stage A probe and return probabilities for the requested rows."""
+    return fit_linear_probe(x, y, train, classes)(x[test])
 
 
 def macro_f1(y, pred, classes):
