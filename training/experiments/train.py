@@ -294,11 +294,18 @@ class BiVote:
         # Binary weights are not owned by AdamW: clear their gradients too (PR #29).
         self.model.zero_grad(set_to_none=True)
 
-    def step(self, loss, done=0.0):
+    def step(self, loss, done=0.0, *, profile_range=None):
         """Runner entry point: one update from this step's loss alone."""
-        self.begin()
-        loss.backward()
-        self.finish(done=done)
+        if profile_range is None:
+            self.begin()
+            loss.backward()
+            self.finish(done=done)
+        else:
+            with profile_range("backward"):
+                self.begin()
+                loss.backward()
+            with profile_range("optimizer"):
+                self.finish(done=done)
 
     def finish(self, model=None, done=0.0):
         self.step_n += 1
