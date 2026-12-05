@@ -85,28 +85,48 @@ def mix_prompt(task, prompt):
     return MIX_MARKERS[task] + prompt
 
 
-def mix_examples(rng, bs):
+def mix_mul_example(rng):
+    """Calibrated (2,1) multiplication: uniform digit length for operand A."""
+    a, b = _num(rng, rng.randint(1, 2)), _num(rng, 1)
+    return f"{a}*{b}", str(a * b)
+
+
+def mix_examples(rng, bs, *, mul_21=False):
     if bs != sum(MIX_COUNTS.values()):
         raise ValueError("mix5 requires batch size 256")
     tasks = [task for task, count in MIX_COUNTS.items() for _ in range(count)]
     rng.shuffle(tasks)
     for task in tasks:
-        prompt, answer = gen_example(task, rng)
+        prompt, answer = (mix_mul_example(rng) if mul_21 and task == "mul"
+                          else gen_example(task, rng))
         yield mix_prompt(task, prompt), answer
 
 
-def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED):
-    return {task: [(mix_prompt(task, p), a) for p, a in held_set(task, n, seed=seed)]
+def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED, *, mul_21=False):
+    if mul_21:
+        # The calibrated support has only 1000 unique examples; enumerate it
+        # rather than asking the rejection sampler for 2048 distinct rows.
+        pairs = [(a, b) for a in range(100) for b in range(10)]
+        random.Random(seed).shuffle(pairs)
+    return {task: ([(mix_prompt(task, f"{a}*{b}"), str(a * b)) for a, b in pairs]
+                   if mul_21 and task == "mul" else
+                   [(mix_prompt(task, p), a) for p, a in held_set(task, n, seed=seed)])
             for task in TASKS}
 
 
-def marker_probe_pairs(n=MIX_PROBE_N, seed=MIX_HELD_SEED + 1):
+def marker_probe_pairs(n=MIX_PROBE_N, seed=MIX_HELD_SEED + 1, *, mul_21=False):
     """Draw distinct pairs in the common arithmetic support (0 <= b <= a <= 99).
 
     Sample from the existing MUL generator, rejecting negative SUB results.
     Use an independent RNG, never the training or held-set RNG object.
+    Calibrated mode caps the panel at its 955 distinct common-support pairs.
     """
     rng = random.Random(seed)
+    if mul_21:
+        # Only 955 pairs satisfy non-negative SUB in calibrated MUL support.
+        pairs = [(a, b) for a in range(100) for b in range(10) if b <= a]
+        rng.shuffle(pairs)
+        return pairs[:n]
     seen, pairs = set(), []
     while len(pairs) < n:
         prompt, _ = gen_example("mul", rng)
@@ -207,10 +227,12 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, mix_mul_21=False):
     seqs, masks = [], []
-    examples = mix_examples(rng, bs) if task == "mix5" else (
-        gen_example(task, rng) for _ in range(bs))
+    if task == "mix5":
+        examples = mix_examples(rng, bs, mul_21=True) if mix_mul_21 else mix_examples(rng, bs)
+    else:
+        examples = (gen_example(task, rng) for _ in range(bs))
     for p, a in examples:
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
@@ -1094,7 +1116,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none"):
+             raw_grad_gate_veto_clamp="none", mix_mul_21=False):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1118,6 +1140,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     Only margin settings (including gamma) and raw-gradient gate options may
     differ on resume. Raw gate telemetry is preserved in checkpoint history
     (not used for training); when enabled from a gate-off checkpoint it starts at zero.
+    mix_mul_21 opts into the calibrated (2,1) MUL distribution only for mix5;
+    its held MUL panel is exhaustive, and the marker panel uses its common
+    arithmetic support. Other training and evaluation paths are unchanged.
+
     Load only checkpoints from trusted sources. state_digest adds a SHA-256
     state hash.
     """
@@ -1137,6 +1163,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     mix = task == "mix5"
+    if mix_mul_21 and not mix:
+        raise ValueError("mix_mul_21 requires mix5")
     if eval_every is None:
         eval_every = 500 if mix else 100
     if mix:
@@ -1170,6 +1198,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    # Keep legacy checkpoint configs/digests unchanged when the option is off.
+    calibration = {"mix_mul_21": True} if mix_mul_21 else {}
+    config.update(calibration)
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
@@ -1208,17 +1239,19 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError(trainer_name)
     task_index = len(TASKS) if mix else TASKS.index(task)
     rng = random.Random(555 + task_index if seed is None else seed)
-    held = mix_held_set(held_n, held_seed) if mix else held_set(
+    held = (mix_held_set(held_n, held_seed, mul_21=True) if mix_mul_21 else
+            mix_held_set(held_n, held_seed)) if mix else held_set(
         task, n=256 if held_n is None else held_n, seed=held_seed)
     if mix:
-        marker_probe = marker_probe_examples(marker_probe_pairs())
+        marker_probe = marker_probe_examples(marker_probe_pairs(mul_21=True) if mix_mul_21
+                                             else marker_probe_pairs())
         task_curve = []
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
     prng = random.Random(31337 + task_index)
-    xp, yp = make_batch(task, prng, 256)
+    xp, yp = make_batch(task, prng, 256, **calibration)
     start = 0
     if resume_from is not None:
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
@@ -1266,7 +1299,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
 
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
-        x, y = make_batch(task, rng, bs)
+        x, y = make_batch(task, rng, bs, **calibration)
         tr.begin()
         if margin_gate:
             loss, _, rho_t, s_t = _margin_gated_loss(

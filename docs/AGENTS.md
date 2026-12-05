@@ -363,3 +363,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-11-26 06:50 F: speed-stack trial g83 (run 45723265418, versus '--packed-dna --vocab-ce --train-batch 4', pairs on) judged: NOT for the line. Flags took (train logs 'four weights per byte', cell json train_batch 4, loss_chunk_tokens 64). Speed: median 33.2 s a row vs 13.1 for the cell arm (10 slices each, 170-min budget, so ~40% as many rows trained); peak memory 10.4 vs 13.5 GB; 5.71 h. Quality: delivered 56 vs 54 of 64 (hard 24 vs 22), member right 56 vs 56, not passed 8 vs 10, regressions vs after 0; fixed held-out 1/28 vs 3/29 (0 vs 1 of 10 kinds). Three switches in one trial (the owner's call), so the slow one is unknown; likeliest packed DNA. Finding 'speedstack'. ORPO trial g84 (run 45768806535) dispatched 06:31.
 
 - 2026-12-04 22:18 worker: claim micro-lab mix5 benchmark from rawgate 3f9dfa4; build, regression tests and one functionality smoke only.
+
+- 2026-12-05 03:10 worker: claim micro-lab readability probe from mix5 2e5a785; compare unused digest, test calibrated mix and frozen extraction, smoke only.
