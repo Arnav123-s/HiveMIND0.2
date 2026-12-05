@@ -367,3 +367,8 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-05 03:10 worker: claim micro-lab readability probe from mix5 2e5a785; compare unused digest, test calibrated mix and frozen extraction, smoke only.
 
 - 2026-12-05 07:27 worker: micro-lab frozen specialist crosstest from readability 481f03b; compare ten single-task digests and full suite, validate 200-step smoke.
+- 2026-12-05 04:36 worker: claim micro-lab grammar benchmark from multitask 2e5a785; generator audit, digest regression and short smoke only.
+
+- 2026-12-05 04:41 worker: completed micro-lab grammar build; 18 new tests passed, 12/12 parent state digests equal, audit 500/500 unique, 200-step smoke only (EM 2139/4096, critical 1882/1899, frequency 995/4096); full-suite collection blocked by four pre-existing missing-file errors.
+
+- 2026-12-07 19:30 worker: claim isolated deciding micro-hive experiment, no generation changes or full grid launch.

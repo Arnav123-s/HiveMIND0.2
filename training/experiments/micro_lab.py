@@ -10,6 +10,7 @@ Tasks (formats FROZEN - shared proving ground with the model-scale builder):
     sub     a-b=c        1-3 digit, non-negative result
     mul     a*b=c        1-2 digit x 1-2 digit
     logic   6-bit AND/OR/XOR ("101010&110011=100010") + parity ("P101101=1")
+    grammar seeded sentence-prefix next-word prediction (opt-in)
     copyrev copy ("C:abc123=abc123") / reverse ("R:abc123=321cba"), 3-8 chars
 
 Trainers (same chassis, same data stream, same budget; dim 64, bs 256):
@@ -32,6 +33,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+if __package__:
+    from . import micro_grammar
+else:
+    import micro_grammar
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 VOCAB, CTX = 256, 48
 NL = 10
@@ -42,6 +48,8 @@ def _num(rng, digits):
     return rng.randint(lo, 10 ** digits - 1)
 
 def gen_example(task, rng):
+    if task == "grammar":
+        return micro_grammar.generate(rng).pair
     if task == "add":
         a, b = _num(rng, rng.randint(1, 3)), _num(rng, rng.randint(1, 3))
         return f"{a}+{b}", str(a + b)
@@ -160,6 +168,9 @@ def marker_obedience(correct):
 
 
 def held_set(task, n=256, *, seed=None):
+    if task == "grammar":
+        return [row.pair for row in micro_grammar.held_examples(
+            n, micro_grammar.HELD_SEED if seed is None else seed)]
     rng = random.Random(9000 + TASKS.index(task) if seed is None else seed)
     seen, out = set(), []
     while len(out) < n:
@@ -1163,6 +1174,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     mix = task == "mix5"
+    grammar = task == "grammar"
     if mix_mul_21 and not mix:
         raise ValueError("mix_mul_21 requires mix5")
     if eval_every is None:
@@ -1174,8 +1186,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             raise ValueError("mix5 requires ordinary per-example answer loss, not margin_gate")
         held_seed = MIX_HELD_SEED if held_seed is None else held_seed
         held_n = MIX_HELD_N if held_n is None else held_n
+    if grammar:
+        held_seed = micro_grammar.HELD_SEED if held_seed is None else held_seed
+        held_n = micro_grammar.HELD_N if held_n is None else held_n
     if gamma is None:
-        gamma = 0.98 if margin_gate or mix else 0.95
+        gamma = 0.98 if margin_gate or mix or grammar else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
                         or tau != 64 or flip_schedule != "sync" or stagger
                         or servo or kawasaki or counter_bits != 8):
@@ -1237,14 +1252,21 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         tr = Vote(model, "binary", offset=trainer_name[4:], votes=votes, gate=gate)
     else:
         raise ValueError(trainer_name)
-    task_index = len(TASKS) if mix else TASKS.index(task)
+    task_index = len(TASKS) + 1 if grammar else len(TASKS) if mix else TASKS.index(task)
     rng = random.Random(555 + task_index if seed is None else seed)
-    held = (mix_held_set(held_n, held_seed, mul_21=True) if mix_mul_21 else
-            mix_held_set(held_n, held_seed)) if mix else held_set(
-        task, n=256 if held_n is None else held_n, seed=held_seed)
+    if grammar:
+        grammar_rows = micro_grammar.held_examples(held_n, held_seed)
+        held = [row.pair for row in grammar_rows]
+        modes = micro_grammar.frequency_modes(micro_grammar.held_examples(
+            micro_grammar.HELD_N, held_seed + 1))
+    else:
+        held = (mix_held_set(held_n, held_seed, mul_21=True) if mix_mul_21 else
+                mix_held_set(held_n, held_seed)) if mix else held_set(
+            task, n=256 if held_n is None else held_n, seed=held_seed)
     if mix:
         marker_probe = marker_probe_examples(marker_probe_pairs(mul_21=True) if mix_mul_21
                                              else marker_probe_pairs())
+    if mix or grammar:
         task_curve = []
     curve, t90, t0 = [], None, time.time()
     loss150 = None
@@ -1261,7 +1283,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             raise ValueError("checkpoint step must precede the next save and not exceed steps")
         history = state["history"]
         curve, t90 = history["curve"], history["t90"]
-        if mix:
+        if mix or grammar:
             task_curve = history["task_curve"]
         loss150, probe100, probe450 = (history[k] for k in ("loss150", "probe100", "probe450"))
         threshold_snapshots = history["threshold_snapshots"]
@@ -1275,7 +1297,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         history = dict(curve=curve, t90=t90, loss150=loss150, probe100=probe100,
                        probe450=probe450, threshold_snapshots=threshold_snapshots,
                        eta_mult_history=eta_mult_history, margin_history=margin_history)
-        if mix:
+        if mix or grammar:
             history["task_curve"] = task_curve
         if raw_grad_gate:
             history["raw_grad_gate"] = tr.raw_grad_stats
@@ -1295,6 +1317,12 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             task_curve.append(record)
             print("MIX5 EVAL " + json.dumps(record), flush=True)
             return em
+        if grammar:
+            record = {"step": step, **micro_grammar.scores(
+                grammar_rows, _mix_exact_match_flags(model, held), modes)}
+            task_curve.append(record)
+            print("GRAMMAR EVAL " + json.dumps(record), flush=True)
+            return record["overall_em"]
         return exact_match(model, held)
 
     end = checkpoint_step if stop_at_checkpoint else steps
@@ -1349,6 +1377,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                 "marker_obedience": task_curve[-1]["marker_obedience"],
                 "task_curve": task_curve, "held_seed": held_seed, "held_n": held_n}
                if mix else {}),
+            **({**task_curve[-1], "grammar_curve": task_curve,
+                "held_seed": held_seed, "held_n": held_n}
+               if grammar else {}),
             "final_train_loss": round(probe, 4), "curve": curve,
             "loss150": loss150, "probe100": probe100, "probe450": probe450,
             "stagger": stagger, "servo": servo, "kawasaki": kawasaki,
@@ -1424,6 +1455,8 @@ def main():
     # Explicit opt-in only: legacy stage sweeps and trainer filters are unchanged.
     if args.only.startswith("mix5"):
         cells = [("mix5", "bin-muonbivote", {"gamma": 0.98})]
+    if args.only.startswith("grammar"):
+        cells = [("grammar", "bin-muonbivote", {"gamma": 0.98})]
     path = os.path.join(HERE, "results.json")
     results = json.load(open(path)) if os.path.exists(path) else []
     for task, tn, kw in cells:
