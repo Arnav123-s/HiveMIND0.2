@@ -128,3 +128,20 @@ def test_no_float_operations_in_recurrent_forward():
     with NoFloat():
         states = p.binary_ticks(x, w, cutoffs, 32)
     assert states.dtype == torch.bool
+
+
+def test_kill_predicates_include_exact_boundaries():
+    scores = {"bin": {"R": 666 / 1024, "M_exc": 17 / 512},
+              "flt": {"M_exc": 20 / 512}}
+    assert p.kill_a(scores)  # equality at 0.85 kills
+    scores["bin"]["M_exc"] = 16 / 512
+    assert not p.kill_a(scores)
+    scores["bin"]["R"] = 665 / 1024
+    assert p.kill_a(scores)
+
+    scores = {"bin": {1: .17, 16: .27, 32: .22}, "flt": {1: .20}}
+    assert p.kill_b(scores)  # equality at float + .02 kills
+    scores["bin"][32] = .222
+    assert not p.kill_b(scores)  # equality at +.10 gain does not kill
+    scores["bin"][16] = .268
+    assert p.kill_b(scores)

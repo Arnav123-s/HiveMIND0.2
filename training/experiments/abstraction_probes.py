@@ -115,6 +115,15 @@ def alu_accuracy(model, data):
     return ((model(x) > 0) == y.bool()).all(dim=1).float().mean().item()
 
 
+def kill_a(scores):
+    # Compare integer hit counts so equality at the stated rational
+    # thresholds is not affected by floating-point representation.
+    r = round(scores["bin"]["R"] * ALU_SIZES["test"])
+    m = round(scores["bin"]["M_exc"] * ALU_SIZES["exc"])
+    f = round(scores["flt"]["M_exc"] * ALU_SIZES["exc"])
+    return 100 * r < 65 * ALU_SIZES["test"] or 100 * m >= 85 * f
+
+
 def probe_a(seed=SEED):
     splits = alu_splits(seed)
     train = alu_tensors(splits["rule"] + splits["exc"] + splits["triv"])
@@ -134,9 +143,7 @@ def probe_a(seed=SEED):
                             M_exc=alu_accuracy(model, held["exc"]),
                             val=alu_accuracy(model, held["val"]))
         print(name, json.dumps(scores[name]), flush=True)
-    r, m = scores["bin"]["R"], scores["bin"]["M_exc"]
-    kill = r < .65 or m >= .85 * scores["flt"]["M_exc"]
-    return {"scores": scores, "kill": kill}
+    return {"scores": scores, "kill": kill_a(scores)}
 
 
 def bfs(walls, start, goal):
@@ -305,6 +312,13 @@ def maze_accuracies(model, data, ticks, trainer=None):
     return {k: n.item() / len(y) for k, n in zip(ticks, correct)}
 
 
+def kill_b(scores):
+    n = MAZE_COUNTS["test"]
+    b = {k: round(acc * n) for k, acc in scores["bin"].items()}
+    f = round(scores["flt"][1] * n)
+    return 100 * (b[32] - f) <= 2 * n or 100 * (b[16] - b[1]) < 10 * n
+
+
 def probe_b(seed=SEED):
     splits = maze_splits(seed)
     train, test = (maze_tensors(splits[name]) for name in ("train", "test"))
@@ -323,9 +337,7 @@ def probe_b(seed=SEED):
             _finish(trainer, model, binary, step / steps)
         scores[name] = maze_accuracies(model, test, (1, 16, 32) if binary else (1,), recurrent_trainer)
         print(name, json.dumps(scores[name]), flush=True)
-    b, f = scores["bin"], scores["flt"]
-    kill = b[32] <= f[1] + .02 or b[16] - b[1] < .10
-    return {"scores": scores, "kill": kill}
+    return {"scores": scores, "kill": kill_b(scores)}
 
 
 def main():
