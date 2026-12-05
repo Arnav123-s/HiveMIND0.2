@@ -20,6 +20,7 @@
 # Fail-closed: an arm that errors is reported FAILED with the exception.
 import argparse, json, math, random, sys, time, traceback
 from pathlib import Path
+from contextlib import nullcontext
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -33,6 +34,8 @@ ap.add_argument("--arm", choices=["layered", "direct", "binary", "bivote"], requ
 ap.add_argument("--minutes", type=float, default=80.0)
 ap.add_argument("--steps", type=int, default=None,
                 help="fixed training steps instead of a wall-clock budget")
+ap.add_argument("--profile-steps", type=int, default=0,
+                help="profile N consecutive training steps after 3 warmup steps (requires --steps)")
 ap.add_argument("--layers", type=int, default=12)
 ap.add_argument("--dim", type=int, default=768)
 ap.add_argument("--ctx", type=int, default=512)
@@ -56,6 +59,12 @@ ap.add_argument("--margin-gate", action="store_true", help="opt-in BiVote margin
 a = ap.parse_args()
 if a.steps is not None and a.steps <= 0:
     ap.error("--steps must be positive")
+if a.profile_steps < 0:
+    ap.error("--profile-steps must be nonnegative")
+if a.profile_steps:
+    from step_profile import StepProfiler, WARMUP_STEPS
+    if a.arm != "bivote" or a.steps is None or a.steps < WARMUP_STEPS + a.profile_steps:
+        ap.error("--profile-steps requires --arm bivote and --steps >= 3 + profile-steps")
 if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
     ap.error("fast flags require --arm bivote")
 a.fast_sync = a.fast or a.fast_sync
@@ -133,6 +142,7 @@ steps, text_bytes, eval_spent, last_eval = 0, 0, 0.0, 0.0
 bpb0 = eval_bpb()
 rec0 = {"arm": a.arm, "seed": a.seed, "t_train_s": 0.0, "steps": 0, "text_bytes": 0, "held_bpb": bpb0}
 with curve.open("a") as f: f.write(json.dumps(rec0) + "\n")
+step_profiler = StepProfiler(a.profile_steps, dev, OUT, a.arm) if a.profile_steps else None
 t0 = time.time()
 try:
     while True:
@@ -146,27 +156,39 @@ try:
                 break
             done = train_elapsed / budget
         CH.EASE[0] = min(1.0, done / 0.5)
-        if batches is not None:  # [BIN] no-shuffle stream
-            x = batches.next().to(dev)
-        else:
-            at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
-            x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
-        text_bytes += int(x.numel())
-        if a.fast_fp16:
-            # Autocast only the forward; backward uses the forward's chosen
-            # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
-            with torch.autocast(device_type=dev, dtype=torch.float16):
-                if a.margin_gate:
+        if step_profiler is not None and steps == WARMUP_STEPS:
+            step_profiler.start()
+        profiling = step_profiler is not None and step_profiler.profile is not None
+        profile_range = torch.profiler.record_function if profiling else nullcontext
+        with profile_range("training_step"):
+            with profile_range("data"):
+                if batches is not None:  # [BIN] no-shuffle stream
+                    x = batches.next().to(dev)
+                else:
+                    at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
+                    x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
+                text_bytes += int(x.numel())
+            with profile_range("forward"):
+                if a.fast_fp16:
+                    # Autocast only the forward; backward uses the forward's chosen
+                    # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
+                    with torch.autocast(device_type=dev, dtype=torch.float16):
+                        if a.margin_gate:
+                            loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
+                            trainer.margin_scale = s_t
+                        else:
+                            loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+                elif a.margin_gate:
                     loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
                     trainer.margin_scale = s_t
                 else:
                     loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
-        elif a.margin_gate:
-            loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
-            trainer.margin_scale = s_t
-        else:
-            loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
-        trainer.step(loss, done)
+            if profiling:
+                trainer.step(loss, done, profile_range=profile_range)
+            else:
+                trainer.step(loss, done)
+        if profiling and steps + 1 == WARMUP_STEPS + a.profile_steps:
+            step_profiler.stop()
         steps += 1
         if a.margin_gate:
             with margin_log.open("a") as f:
@@ -175,7 +197,13 @@ try:
         eval_due = ((steps % 500 == 0 or steps == a.steps) if a.steps is not None
                     else (train_elapsed - last_eval >= 300 or train_elapsed >= budget))
         if eval_due:
-            te = time.time(); bpb = eval_bpb(); eval_spent += time.time() - te
+            te = time.time()
+            if step_profiler is not None and step_profiler.profile is not None:
+                with torch.profiler.record_function("evaluation"):
+                    bpb = eval_bpb()
+            else:
+                bpb = eval_bpb()
+            eval_spent += time.time() - te
             last_eval = train_elapsed
             rec = {"arm": a.arm, "seed": a.seed, "t_train_s": round(train_elapsed, 1),
                    "steps": steps, "text_bytes": text_bytes, "held_bpb": bpb}
@@ -210,6 +238,8 @@ try:
     if a.steps is not None:
         final.update(fast_sync=a.fast_sync, fast_fp16=a.fast_fp16, fast_ns3=a.fast_ns3)
 except Exception:
+    if step_profiler is not None:
+        step_profiler.abort()
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),
              "error": traceback.format_exc()}
