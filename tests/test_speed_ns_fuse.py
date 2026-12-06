@@ -34,12 +34,3 @@ def test_vote_reference_exact(margin):
     w = torch.empty_like(b, dtype=torch.float32)
     fusion.install(w, b, a, beta)
     torch.testing.assert_close(w, a[:, None] * b.float() + beta[:, None], rtol=0, atol=0)
-
-
-@pytest.mark.parametrize('shape', [(19, 37), (37, 19), (32, 32)])
-def test_ns_half_operand_emulation(shape):
-    g = torch.randn(shape, generator=torch.Generator().manual_seed(202))
-    fp32, half = CH.ns3(g), CH.ns3(g, ns_dtype='fp16')
-    assert fp32.dtype == half.dtype == torch.float32
-    assert float(torch.nn.functional.cosine_similarity(fp32.flatten(), half.flatten(), dim=0)) >= .999
-    torch.testing.assert_close(CH.ns3_batched(g[None], ns_dtype='fp16')[0], half, rtol=1e-5, atol=1e-6)

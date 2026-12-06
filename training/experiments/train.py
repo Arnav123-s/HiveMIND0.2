@@ -194,31 +194,7 @@ def chunked_margin_gated_loss(model, x, y, chunk=8192):
 
 
 # ---------------------------------------------------------------- trainer
-def _ns_half_mm(a, b):
-    """FP16 operands, FP32 accumulation AND output; CPU emulates the operand rounding.
-
-    CUDA requires a PyTorch build supporting mm/bmm(out_dtype=torch.float32).
-    No BF16 or reduced-precision intermediate reductions are allowed.
-    """
-    a, b = a.to(torch.float16), b.to(torch.float16)
-    if not a.is_cuda:
-        return a.float() @ b.float()
-    matmul = torch.backends.cuda.matmul
-    old = matmul.allow_fp16_reduced_precision_reduction
-    old_acc = getattr(matmul, "allow_fp16_accumulation", None)
-    try:
-        matmul.allow_fp16_reduced_precision_reduction = False
-        if old_acc is not None:
-            matmul.allow_fp16_accumulation = False
-        mm = torch.mm if a.ndim == 2 else torch.bmm
-        return mm(a, b, out_dtype=torch.float32)
-    finally:
-        matmul.allow_fp16_reduced_precision_reduction = old
-        if old_acc is not None:
-            matmul.allow_fp16_accumulation = old_acc
-
-
-def ns3(g, steps=3, ns_dtype="fp32"):
+def ns3(g, steps=3):
     """Newton-Schulz orthogonalization (Muon NS-3, Keller Jordan coefficients),
     identical to micro_lab.ns3."""
     a, b, c = 3.4445, -4.7750, 2.0315
@@ -227,18 +203,13 @@ def ns3(g, steps=3, ns_dtype="fp32"):
     if transposed:
         x = x.T
     for _ in range(steps):
-        if ns_dtype == "fp16":
-            A = _ns_half_mm(x, x.T)
-            B = b * A + c * _ns_half_mm(A, A)
-            x = a * x + _ns_half_mm(B, x)
-        else:
-            A = x @ x.T
-            B = b * A + c * (A @ A)
-            x = a * x + B @ x
+        A = x @ x.T
+        B = b * A + c * (A @ A)
+        x = a * x + B @ x
     return x.T if transposed else x
 
 
-def ns3_batched(g, steps=3, ns_dtype="fp32"):
+def ns3_batched(g, steps=3):
     """Independent FP32 NS-3 for a stack of same-shape matrices."""
     a, b, c = 3.4445, -4.7750, 2.0315
     x = g / (g.flatten(1).norm(dim=1)[:, None, None] + 1e-8)
@@ -246,14 +217,9 @@ def ns3_batched(g, steps=3, ns_dtype="fp32"):
     if transposed:
         x = x.transpose(-2, -1)
     for _ in range(steps):
-        if ns_dtype == "fp16":
-            A = _ns_half_mm(x, x.transpose(-2, -1))
-            B = b * A + c * _ns_half_mm(A, A)
-            x = a * x + _ns_half_mm(B, x)
-        else:
-            A = x @ x.transpose(-2, -1)
-            B = b * A + c * (A @ A)
-            x = a * x + B @ x
+        A = x @ x.transpose(-2, -1)
+        B = b * A + c * (A @ A)
+        x = a * x + B @ x
     return x.transpose(-2, -1) if transposed else x
 
 
@@ -278,16 +244,13 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False, ns_dtype="fp32", opt_compile=False,
+                 fast_sync=False, fast_ns3=False, opt_compile=False,
                  opt_stage_a=None, opt_stage_b=None):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
         self.fast_sync = fast or fast_sync
         self.fast_ns3 = fast or fast_ns3
-        if ns_dtype not in ("fp32", "fp16"):
-            raise ValueError("ns_dtype must be fp32 or fp16")
-        self.ns_dtype = ns_dtype
         self.opt_stage_a = opt_stage_a or ("compile" if opt_compile else "eager")
         self.opt_stage_b = opt_stage_b or ("compile" if opt_compile else "eager")
         if any(s not in ("eager", "compile", "triton") for s in (self.opt_stage_a, self.opt_stage_b)):
@@ -333,9 +296,15 @@ class BiVote:
                     m.weight.data.copy_(self.alpha[i][:, None] * b + self.beta[i][:, None])
                 else:
                     if self.opt_stage_b == "compile":
-                        from bivote_fusion import compiled_install as install
+                        if __package__:
+                            from .bivote_fusion import compiled_install as install
+                        else:
+                            from bivote_fusion import compiled_install as install
                     else:
-                        from bivote_triton import install
+                        if __package__:
+                            from .bivote_triton import install
+                        else:
+                            from bivote_triton import install
                     install(m.weight.data, self.bits[i], self.alpha[i], self.beta[i])
 
     def begin(self):
@@ -365,10 +334,7 @@ class BiVote:
                 votes = {}
                 for indices in groups.values():
                     stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
-                    ortho = (ns3_batched(stacked, LOCKED["ns_steps"]) if self.ns_dtype == "fp32"
-                             else ns3_batched(stacked, LOCKED["ns_steps"], ns_dtype=self.ns_dtype))
-                    votes.update(zip(indices, ortho.unbind()))
-                    del ortho
+                    votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
                     del stacked
             if self.fast_sync:
                 counts, active = [], []
@@ -380,12 +346,7 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                if self.fast_ns3:
-                    gv = votes.pop(i)
-                elif self.ns_dtype == "fp32":
-                    gv = ns3(g, LOCKED["ns_steps"])
-                else:
-                    gv = ns3(g, LOCKED["ns_steps"], ns_dtype=self.ns_dtype)
+                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 if self.opt_stage_a == "eager":
@@ -415,12 +376,18 @@ class BiVote:
                     gamma = 1 - scale * (1 - self.gamma) if margin else self.gamma
                     amount = eta * self.eta_mult[i]
                     if self.opt_stage_a == "compile":
-                        from bivote_fusion import compiled_vote
+                        if __package__:
+                            from .bivote_fusion import compiled_vote
+                        else:
+                            from bivote_fusion import compiled_vote
                         coeff = torch.tensor([gamma, amount, scale], dtype=torch.float32, device=gt.device)
                         self.bits[i], self.evid[i], flip_count = compiled_vote(
                             st, self.evid[i], gt, rnd, coeff, self.tau, R, margin)
                     else:
-                        from bivote_triton import vote
+                        if __package__:
+                            from .bivote_triton import vote
+                        else:
+                            from bivote_triton import vote
                         self.bits[i], self.evid[i], flip_count = vote(
                             st, self.evid[i], gt, rnd, gamma, amount, scale, self.tau, R, margin)
                 if self.fast_sync:

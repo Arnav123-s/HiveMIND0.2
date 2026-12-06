@@ -16,7 +16,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--data-file', required=True, type=Path)
     p.add_argument('--trace', required=True, type=Path)
-    p.add_argument('--ns-dtype', choices=['fp32', 'fp16'], default='fp32')
     p.add_argument('--stage-a', choices=['eager', 'compile', 'triton'], default='eager')
     p.add_argument('--stage-b', choices=['eager', 'compile', 'triton'], default='eager')
     p.add_argument('--warmup', type=int, default=5)
@@ -30,7 +29,7 @@ def main():
     CH.VOCAB, CH.CTX = 256, 512
     torch.manual_seed(a.seed)
     model = CH.Tiny(layers=12, dim=768, rotary=True).cuda()
-    trainer = CH.BiVote(model, ns_dtype=a.ns_dtype, opt_stage_a=a.stage_a,
+    trainer = CH.BiVote(model, opt_stage_a=a.stage_a,
                         opt_stage_b=a.stage_b, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
     stream = np.memmap(a.data_file, dtype=np.uint8, mode='r')
     batches = CH.SequentialBatches(stream, len(stream) - 2_000_000, 12, 512)
