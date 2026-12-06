@@ -50,13 +50,17 @@ ap.add_argument("--fast", action="store_true", help="enable all three BiVote spe
 ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
+ap.add_argument("--ns-dtype", choices=["fp32", "fp16"], default="fp32")
+ap.add_argument("--opt-compile", action="store_true", help="compile the two pure tensor optimizer stages")
+ap.add_argument("--opt-stage-a", choices=["eager", "compile", "triton"], default=None)
+ap.add_argument("--opt-stage-b", choices=["eager", "compile", "triton"], default=None)
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 ap.add_argument("--margin-gate", action="store_true", help="opt-in BiVote margin gate")
 a = ap.parse_args()
 if a.steps is not None and a.steps <= 0:
     ap.error("--steps must be positive")
-if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
+if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3 or a.ns_dtype != "fp32" or a.opt_compile or a.opt_stage_a or a.opt_stage_b) and a.arm != "bivote":
     ap.error("fast flags require --arm bivote")
 a.fast_sync = a.fast or a.fast_sync
 a.fast_fp16 = a.fast or a.fast_fp16
@@ -105,7 +109,9 @@ elif a.arm == "binary":  # [BIN]
     trainer = CH.BinaryDirect(model, lr=1e-3, votes=a.votes, offset=a.offset)
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
-                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
+                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
+                        ns_dtype=a.ns_dtype, opt_compile=a.opt_compile,
+                        opt_stage_a=a.opt_stage_a, opt_stage_b=a.opt_stage_b)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -205,6 +211,9 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if a.ns_dtype != "fp32" or a.opt_compile or a.opt_stage_a or a.opt_stage_b:
+        final.update(ns_dtype=a.ns_dtype, opt_compile=a.opt_compile,
+                     opt_stage_a=trainer.opt_stage_a, opt_stage_b=trainer.opt_stage_b)
     if a.margin_gate:
         final["margin_gate"] = True
     if a.steps is not None:
