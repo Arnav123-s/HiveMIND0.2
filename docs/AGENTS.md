@@ -367,3 +367,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-06 00:28 UTC worker: claim bit-native Stage 1 on codex/bitnative-stage1 from 2e5a785; isolated integer trainer, paired ladder and one-seed decisive smoke; no generation changes.
 
 - 2026-12-06 06:30 UTC worker: claim bit-native repair1 from bf8bde8; nomination band and accumulating counters, harness-only frozen injection, default digest and one-epoch smoke checks.
+
+- 2026-12-06 22:00 UTC worker: claim bit-native EBCN from 0d67ff5; isolated per-example nomination, control freeze recall and parity checks; no EBCN training run.

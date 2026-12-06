@@ -115,11 +115,14 @@ def clipped(value, bits):
 
 class Network:
     def __init__(self, arch, seed=101, weights=None, bus_bits=2, k=3,
-                 vote_threshold=2, degree_locked=False, nom_band=None, nom_accumulate=False):
+                 vote_threshold=2, degree_locked=False, nom_band=None, nom_accumulate=False, ebcn=False):
         if bus_bits not in (2, 4, 8) or k not in (2, 3, 4) or vote_threshold < 1:
             raise ValueError('invalid trainer configuration')
         if nom_band not in (None, NOM_BAND):
             raise ValueError('nom_band must be None (stage 1) or 2')
+        if ebcn and (nom_band is not None or nom_accumulate or degree_locked):
+            raise ValueError("EBCN requires unlocked single toggles and no repair flags")
+        self.ebcn = ebcn
         self.nom_band, self.nom_accumulate = nom_band, nom_accumulate
         self.arch, self.bus_bits, self.k = arch, bus_bits, k
         self.vote_threshold, self.degree_locked = vote_threshold, degree_locked
@@ -350,6 +353,14 @@ class Network:
 
     def train_example(self, x, target):
         state = self.forward(x)
+        if self.ebcn:
+            from training.bitnative_ebcn import nominate
+            edit = nominate(self, state, target)
+            if edit is not None:
+                self._commit((edit,))
+                state = self.forward(x)
+            self._refresh_trackers(state, target)
+            return
         priorities = self.priorities
         signals = self._propagate(state, target, priorities)
         self.votes, account = self._next_votes(state, signals)
@@ -391,6 +402,9 @@ class Network:
                         self._commit(edits)
                         state = after
                         break
+        self._refresh_trackers(state, target)
+
+    def _refresh_trackers(self, state, target):
         for o, j in enumerate(self.output):
             wrong = int(state.margins[j] >= 0) != target[o]
             self.trackers[o] = min(8, self.trackers[o] + 1) if wrong else max(0, self.trackers[o] - 1)
@@ -420,7 +434,17 @@ class Network:
         for x, target in examples:
             state = self.forward(x)
             priorities = self.priorities
-            _, candidates, selected = self.plan(state, target, priorities)
+            if self.ebcn:
+                from training.bitnative_ebcn import nominate
+                edit = nominate(self, state, target)
+                candidates = {j: [] for j in range(len(self.cells))}
+                selected = []
+                if edit is not None:
+                    j, i = edit
+                    candidates[j] = [(i,)]
+                    selected = [j]
+            else:
+                _, candidates, selected = self.plan(state, target, priorities)
             for j, i, delta in self.single_toggle_deltas(state, target, priorities):
                 c = counts[self.layer_of[j]]
                 c['legal'] += 1

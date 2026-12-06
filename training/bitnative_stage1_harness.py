@@ -358,11 +358,15 @@ def inject_audit_toggles(net, probe):
 
 
 def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=3, degree_locked=False,
-            nom_band=None, nom_accumulate=False, audit_inject=False):
+            nom_band=None, nom_accumulate=False, audit_inject=False, ebcn=False, freeze=False):
     train, test = task.partition(seed)
     bit_arm = arm == 'bit'
+    if freeze and (not bit_arm or ebcn or nom_band is not None or nom_accumulate or audit_inject or degree_locked):
+        raise ValueError('freeze requires the bit CONTROL configuration')
+    if ebcn and audit_inject:
+        raise ValueError('EBCN cannot be combined with audit injection')
     net = Network(task.arch, seed, bus_bits=bus_bits, k=k, degree_locked=degree_locked,
-                  nom_band=nom_band, nom_accumulate=nom_accumulate) if bit_arm else FloatControl(task.arch, seed)
+                  nom_band=nom_band, nom_accumulate=nom_accumulate, ebcn=ebcn) if bit_arm else FloatControl(task.arch, seed)
     predict = (lambda ids, taps=False: bit_predictions(net, task, ids, taps)) if bit_arm else (
         lambda ids, taps=False: net.predictions(task, ids, taps))
     order_rng = Random(seed)
@@ -395,6 +399,12 @@ def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=
         train_preds = predict(train)
         net.unsolved = [any(p[o] != task.examples[i][1][o] for i, p in zip(train, train_preds))
                         for o in range(len(task.arch.names))]
+        if freeze:
+            # Pure reporting/audits are unnecessary for reproducing weights.
+            # The epoch-zero and every subsequent unsolved refresh are kept.
+            if epoch and epoch % 25 == 0:
+                emit(dict(kind='ebcn_freeze_progress', seed=seed, epoch=epoch))
+            continue
         off = metrics(task, test, predict(test))
         on = metrics(task, test, predict(test, True))
         if first_solve is None and solved(task, off):
@@ -408,6 +418,8 @@ def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=
             record['flip_events'] = dict(net.flip_events)
             record['vote_account'] = dict(net.vote_account)
             record['counter_sum'] = sum(map(sum, net.votes))
+            if ebcn:
+                record['ebcn'] = True
             if nom_band is not None or nom_accumulate or injection_enabled:
                 record.update(nom_band=nom_band, nom_accumulate=nom_accumulate,
                               audit_inject=injection_enabled)
@@ -430,7 +442,107 @@ def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=
         records.append(record)
         if first_solve is not None:
             break
-    return records
+    return net if freeze else records
+
+
+def _recall_counts():
+    return dict(legal=0, beneficial=0, beneficial_comp=0, nominations=0,
+                hits=0, hits_comp=0)
+
+
+def _recall_rates(counts):
+    return counts | dict(
+        misses=counts['beneficial'] - counts['hits'],
+        misses_comp=counts['beneficial_comp'] - counts['hits_comp'],
+        nomination_misses=counts['nominations'] - counts['hits'],
+        Recall_all=counts['hits'] / counts['beneficial'] if counts['beneficial'] else None,
+        Recall_comp=counts['hits_comp'] / counts['beneficial_comp'] if counts['beneficial_comp'] else None)
+
+
+def ebcn_recall(net, examples):
+    """Count frozen example/edit opportunities; include enabled taps in oracle."""
+    from training.bitnative_ebcn import nominate
+
+    layers = [_recall_counts() for _ in net.groups]
+    priorities = net.priorities
+    exact = no_nomination = 0
+    for x, target in examples:
+        state = net.forward(x)
+        if net.predict(state) == tuple(target):
+            exact += 1
+            continue
+        good, complete = set(), set()
+        for j, i, delta in net.single_toggle_deltas(state, target, priorities):
+            counts = layers[net.layer_of[j]]
+            counts['legal'] += 1
+            if delta > 0:
+                good.add((j, i))
+                counts['beneficial'] += 1
+                if net.predict(net.partial(state, ((j, i),))) == tuple(target):
+                    complete.add((j, i))
+                    counts['beneficial_comp'] += 1
+        edit = nominate(net, state, target)
+        if edit is None:
+            no_nomination += 1
+        else:
+            counts = layers[net.layer_of[edit[0]]]
+            counts['nominations'] += 1
+            counts['hits'] += int(edit in good)
+            counts['hits_comp'] += int(edit in complete)
+    return _recall_summary(layers, exact, len(examples), no_nomination)
+
+
+def _recall_summary(layers, exact, total, no_nomination):
+    counts = {k: sum(layer[k] for layer in layers) for k in _recall_counts()}
+    wrong = total - exact
+    return _recall_rates(counts) | dict(
+        exact=exact, total=total, wrong_examples=wrong,
+        no_nomination=no_nomination,
+        no_nomination_rate=no_nomination / wrong if wrong else None,
+        recall_by_layer=[_recall_rates(layer) for layer in layers])
+
+
+def _ebcn_recall_seed(seed):
+    task = arithmetic_task(5, 'add')
+    net = run_arm(task, seed, 500, 'bit', 500, 4, freeze=True)
+    weights = [w.copy() for w in net.weights]
+    trackers, unsolved = net.trackers.copy(), net.unsolved.copy()
+    result = ebcn_recall(net, task.examples)
+    if (net.weights, net.trackers, net.unsolved) != (weights, trackers, unsolved):
+        raise AssertionError('frozen state changed during recall')
+    return result | dict(seed=seed, epochs=500, steps=net.steps,
+                         expected_exact={202: 24, 101: 21}[seed],
+                         weights=weights, trackers=trackers, unsolved=unsolved,
+                         weight_sha256=sha256(json.dumps(weights).encode()).hexdigest())
+
+
+def run_ebcn_recall(output):
+    """Reproduce both CONTROL states independently; save after each finishes."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    task = arithmetic_task(5, 'add')
+    layer_names = ([f'hidden_{i+1}' for i in range(len(task.arch.layers)-1)]
+                   + ['output'] + [f'tap_{i+1}' for i in range(len(task.arch.taps))])
+    report = dict(kind='ebcn_recall', task=task.name, epochs=500, seeds=[202, 101],
+                  layer_names=layer_names, states=[], pooled=None)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(_ebcn_recall_seed, seed) for seed in report['seeds']]
+        for future in as_completed(futures):
+            state = future.result()
+            report['states'].append(state)
+            states = report['states']
+            states.sort(key=lambda state: report['seeds'].index(state['seed']))
+            layers = [{k: sum(state['recall_by_layer'][i][k] for state in states)
+                       for k in _recall_counts()} for i in range(len(layer_names))]
+            report['pooled'] = _recall_summary(
+                layers, sum(s['exact'] for s in states), sum(s['total'] for s in states),
+                sum(s['no_nomination'] for s in states))
+            pending = output.with_name(output.name + '.tmp')
+            pending.write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')
+            pending.replace(output)
+            emit({k: v for k, v in state.items() if k != 'weights'})
+    return report
 
 
 def capacity(task):
@@ -492,8 +604,18 @@ def main(argv=None):
                    help='commit threshold-ready nominations without partial-forward gating')
     p.add_argument('--audit-inject', '--audit_inject', action='store_true',
                    help='diagnostic only: inject up to 64 positive frozen toggles every 25 epochs')
+    p.add_argument('--ebcn', action='store_true', help='commit at most one fresh EBCN nomination per bit example')
+    p.add_argument('--ebcn-recall', action='store_true', help='freeze add5 CONTROL at 500 epochs for seeds 202 and 101 and audit full-table recall')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args(argv)
+    if (args.ebcn or args.ebcn_recall) and (args.nom_band is not None or args.nom_accumulate
+                                            or args.audit_inject or args.degree_locked):
+        p.error('EBCN is incompatible with repair flags and degree lock')
+    if args.ebcn_recall:
+        if args.ebcn or args.seed is not None or args.epochs is not None or args.smoke or args.k != 3:
+            p.error('--ebcn-recall uses the fixed add5 CONTROL protocol; supply only --output')
+        run_ebcn_recall(args.output)
+        return
     epochs = args.epochs if args.epochs is not None else (1 if args.smoke else 500)
     if epochs < 1 or args.audit_every < 1 or args.audit_examples < 1:
         p.error('positive epochs and audit parameters required')
@@ -523,6 +645,8 @@ def main(argv=None):
             if args.nom_band is not None or args.nom_accumulate or args.audit_inject:
                 kwargs.update(nom_band=args.nom_band, nom_accumulate=args.nom_accumulate,
                               audit_inject=args.audit_inject)
+            if args.ebcn:
+                kwargs['ebcn'] = True
             b = run_arm(arm='bit', **kwargs)
             f = run_arm(arm='float', **kwargs)
             v = verdict(task, b, f) | {'seed': seed, 'bus_bits': 2, 'smoke': args.smoke}
