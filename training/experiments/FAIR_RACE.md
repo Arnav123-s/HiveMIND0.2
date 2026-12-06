@@ -21,7 +21,9 @@ inspection; to retry, use a fresh root and repeat the smoke.
 The race is locked to 12 layers, context 512, batch 12, sequential stream,
 2 MB held tail, the existing fixed 256-block eval subset, and the unchanged
 BiVote configuration (dim 768, gamma .98, tau 64, no opt-in speed or margin
-flags). Layered (dim 1088) uses median-gated sign votes at threshold 32,
+flags). The ported fixed-step scheduler uses step / budget as its progress
+fraction; the smoke compresses the same anneal shape over its 300-step budget
+and is not a checkpoint at step 300 of a full pair. Layered (dim 1088) uses median-gated sign votes at threshold 32,
 one trit per projection weight, a learned log-row-scale (micro_lab.Vote),
 and fresh gradients every step. The historical comps=2 constructor argument
 is retained only for compatibility. The two models share the decoder and

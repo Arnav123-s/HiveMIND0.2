@@ -3,7 +3,8 @@ locked shipping trainer (imported there as ``import train as CH``).
 
 The original 140 KB ternary chassis (``bitnet-lab/train.py``) was never supplied to
 this repository. This file is the binary variant written to the interface the
-runner calls, and nothing more:
+runner calls. A new single-trit Layered reference shares this chassis; it
+is not the missing historical implementation:
 
     CH.VOCAB, CH.CTX, CH.EASE         module settings the runner writes
     CH.Tiny(layers=, dim=, rotary=)   the decoder; .next_piece(x) -> logits
@@ -389,7 +390,7 @@ def _not_in_binary_chassis(name):
     def make(*_a, **_k):
         raise NotImplementedError(
             f"{name} lives in the ternary chassis, which was not supplied; "
-            "this binary chassis ships only BiVote (run with --arm bivote)")
+            "this chassis ships BiVote and the new Layered reference")
     return make
 
 

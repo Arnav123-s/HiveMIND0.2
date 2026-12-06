@@ -141,3 +141,30 @@ def test_full_pair_requires_smoke(tmp_path):
                        capture_output=True, text=True, timeout=10)
     assert p.returncode == 2 and "full race blocked" in p.stderr
     assert not (tmp_path / "out").exists()
+
+
+def test_packed_votes_match_unpacked_micro_lab_with_fresh_grads():
+    import copy
+    import micro_lab as ML
+
+    torch.manual_seed(4101)
+    m = CH.Tiny(layers=1, dim=16)
+    ref_model = copy.deepcopy(m)
+    tr = CH.Layered(m, votes=4)
+    ref = ML.Vote(ref_model, "ternary", votes=4)
+    for _ in range(12):
+        x = torch.randint(0, 256, (2, 9))
+        tr.step(CH.chunked_ce_loss(m, x[:, :-1], x[:, 1:]))
+        ref.begin()
+        ref_model.zero_grad(set_to_none=True)
+        CH.chunked_ce_loss(ref_model, x[:, :-1], x[:, 1:]).backward()
+        ref.finish(ref_model)
+        for p, t, c, s, rs in zip(tr.packed, ref.state, ref.count, tr.log_s, ref.log_s):
+            dt, dc = tr._decode(p)
+            assert torch.equal(dt, t)
+            assert torch.equal(dc, c)
+            assert torch.equal(s, rs)
+        assert tr.flips == ref.flips
+        for p, r in zip(m.parameters(), ref_model.parameters()):
+            assert torch.equal(p, r)
+    assert tr.flips > 0

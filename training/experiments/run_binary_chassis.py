@@ -12,7 +12,7 @@
 #         no PWM; see train.py).
 # Everything else — data pipeline, held set (fixed 256-block subset of the
 # 2 MB contiguous tail), eval, EASE ramp, loop — is the original, unchanged.
-# Arms (same data, same wall-clock budget each):
+# Arms (same data; fixed steps required for the fair race):
 #   layered — new single-trit vote trainer (votes=32, comps=2 compatibility).
 #   direct  — ternary Direct vote trainer (votes=32).
 #   binary  — {0,1} BinaryDirect vote trainer (votes=32): THIS arm.
@@ -233,7 +233,7 @@ try:
                      data_sha256=data_sha256, data_bytes=n, train_end=train_end,
                      held_sha256=hashlib.sha256(held_blocks.numpy().tobytes()).hexdigest(),
                      held_scored=held_scored, stream_position=batches.pos,
-                     targets=steps * a.batch * CTX, device=dev,
+                     targets=text_bytes - steps * a.batch, device=dev,
                      device_name=torch.cuda.get_device_name() if dev == "cuda" else "cpu",
                      torch_version=str(torch.__version__),
                      loop_wall_s=final["wall_s"],

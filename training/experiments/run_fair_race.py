@@ -44,7 +44,8 @@ def verify_pair(rows, seed, steps, data_sha256):
                         ctx=512, batch=12, layers_n=12, order="stream", votes=32,
                         gamma=.98, tau=64, route_d=False, fast_sync=False,
                         fast_fp16=False, fast_ns3=False, targets=steps * 12 * 512,
-                        data_sha256=data_sha256, held_scored=256 * 512)
+                        data_sha256=data_sha256, held_scored=256 * 512,
+                        text_bytes=steps * 12 * 513, linear_weights=144 * dim * dim)
         for key, value in expected.items():
             if row.get(key) != value:
                 raise ValueError(f"{arm}: {key} expected {value}, got {row.get(key)}")
