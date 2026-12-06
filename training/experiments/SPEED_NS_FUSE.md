@@ -67,10 +67,16 @@ case data). `pytest -q --continue-on-collection-errors tests` full comparison:
   budget 3 s, completed 2 rather than ≥3 steps, while other tests ran). The
   targeted final run likewise had a transient `[flags1]` wall-budget failure.
   Both variants passed on both base and final HEAD on controlled rerun with
-  `OMP_NUM_THREADS=1` (2 passed each, exit 0). No new reproducible failure;
-  the raw full-suite totals are not identical and the suite is not green.
-  Final targeted checks also reproduced the three pre-existing binary golden
-  failures; actual base-vs-final digests were identical as noted above.
+  `OMP_NUM_THREADS=1` (2 passed each, exit 0).
+- Clean final-HEAD rerun, with no competing training jobs: `83 failed, 1081
+  passed, 21 skipped, 45 warnings, 4 errors in 416.44s` (exit 1). The 87
+  failed/error IDs match the base exactly (zero new, zero resolved); the two
+  additional passing tests are the new pure-tensor tests. The suite is not
+  green in this incomplete checkout, but the zero-new-failure gate passes.
+  Final targeted checks reproduced the pre-existing binary golden failures;
+  actual base-vs-final digests were identical as noted above.
+- Final-HEAD paired runs repeated after removal of S1: both seeds again had
+  delta EM 0, all 500 losses identical and identical final digests (exit 0).
 
 ## Colab cells (GPU only, after selecting T4 runtime)
 
