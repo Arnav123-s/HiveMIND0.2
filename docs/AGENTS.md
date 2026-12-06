@@ -369,3 +369,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-06 06:30 UTC worker: claim bit-native repair1 from bf8bde8; nomination band and accumulating counters, harness-only frozen injection, default digest and one-epoch smoke checks.
 
 - 2026-12-06 22:00 UTC worker: claim bit-native EBCN from 0d67ff5; isolated per-example nomination, control freeze recall and parity checks; no EBCN training run.
+
+- 2026-12-06 23:46 UTC worker: claim bit-native discriminator from 6be5089; isolated frozen-control completion retention diagnostic and tests.
