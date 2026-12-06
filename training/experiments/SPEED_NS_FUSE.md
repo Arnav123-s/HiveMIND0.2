@@ -34,6 +34,44 @@ contraction for the stochastic rounding expression. Compile Stage A passes
 three FP32 scalar coefficients in a small tensor to avoid recompilation every
 step; both stage variants require GPU certification.
 
+## CPU verification notes
+
+PyTorch 2.15.0+cpu, no CUDA devices. Fullgraph compilation exercised actual
+Inductor-generated CPU code (matching Debian Python 3.13 headers extracted locally
+and passed via `CPLUS_INCLUDE_PATH` because the system lacked `Python.h`).
+Both stages individually and together passed one-step checks: exact flipped-bit
+sets, int8 evidence, counts/governor and generator state, with float weight
+agreement. The fixed synthetic evidence spans -127..127; reference flip counts
+are 35,950 (normal) and 36,535 (margin compensation). CPU S1 candidate minimum
+per-matrix flip-mask agreement 0.9998168948, minimum flip-set Jaccard 0.99926829,
+minimum NS-direction cosine 0.9999995828. It nevertheless failed the paired EM
+band (deltas -0.015625 and +0.04296875).
+
+Default-state SHA-256 including installed weights was compared at each of 10
+steps for tau=8 and tau=64 against an independent base worktree: **20/20 identical**.
+Final tau=8 hash `79b45a666dd6dc36705a1b5f4c8ac7dde90bc204fb0fe2523e012a32ba8f34b4`;
+tau=64 hash `8b830d4481e35c39ae221ddbec87d1f1d078726b0c0ce6796f48a1450f1c0975`.
+The two new pure-tensor tests pass. Actual runner smoke with `--opt-compile
+--steps 2 --dim 32 --layers 1 --ctx 32 --batch 4`, a deterministic local byte
+file, returned status DONE with 2 steps and 4 flips.
+
+Ordinary `pytest -q tests` exits 2 on both base and final HEAD due to the same
+four collection errors (missing `.github/workflows/grow.yml` or retained-skills
+case data). `pytest -q --continue-on-collection-errors tests` full comparison:
+
+- Base: `83 failed, 1079 passed, 21 skipped, 45 warnings, 4 errors` (exit 1).
+- Branch run begun on the evaluation candidate, with defaults off during the
+  rejection edit: `84 failed, 1078 passed, 21 skipped, 45 warnings, 4 errors`
+  (exit 1).
+- The only additional failure ID was `test_runner_fast_flags[flags0]` (wall
+  budget 3 s, completed 2 rather than ≥3 steps, while other tests ran). The
+  targeted final run likewise had a transient `[flags1]` wall-budget failure.
+  Both variants passed on both base and final HEAD on controlled rerun with
+  `OMP_NUM_THREADS=1` (2 passed each, exit 0). No new reproducible failure;
+  the raw full-suite totals are not identical and the suite is not green.
+  Final targeted checks also reproduced the three pre-existing binary golden
+  failures; actual base-vs-final digests were identical as noted above.
+
 ## Colab cells (GPU only, after selecting T4 runtime)
 
 **Cell 1 — Checkout and environment.** In a Colab notebook with your existing
