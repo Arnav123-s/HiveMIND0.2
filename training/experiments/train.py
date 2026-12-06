@@ -393,7 +393,136 @@ def _not_in_binary_chassis(name):
     return make
 
 
-Layered = _not_in_binary_chassis("Layered")
+class Layered:
+    """New single-trit vote trainer, not a reconstruction of the lost chassis.
+
+    Median-gated sign votes and learned log-row-scales follow micro_lab.Vote.
+    A threshold hit takes one adjacent step, saturating at the endpoints;
+    like Vote, even an outward hit at an endpoint clears the counter.
+    The legacy comps=2 argument is accepted for runner compatibility, not
+    interpreted as two additive trits (which would change the alphabet).
+
+    Persistent native state uses one uint8 tensor per projection: low two bits
+    encode trit + 1, upper six bits encode evidence + 31. With threshold <=32
+    and immediate reset, persisted evidence is in [-31,31]. Decoding is exact;
+    no additional per-weight shadow state is kept. The FP32 QLinear parameter
+    is a derived forward/backward mirror, as with BiVote.
+    """
+
+    def __init__(self, model, lr=1e-3, votes=32, comps=2):
+        if not isinstance(votes, int) or not 1 <= votes <= 32 or comps != 2:
+            raise ValueError("Layered requires integer votes in [1,32] and comps=2")
+        self.model, self.V = model, votes
+        self.layers = model.qlinears()
+        own = {id(m.weight) for m in self.layers}
+        self.packed, self.log_s = [], []
+        self.flips = 0
+        with torch.no_grad():
+            for m in self.layers:
+                w = m.weight
+                s = w.abs().mean(dim=1).clamp(min=1e-3)
+                self.log_s.append(nn.Parameter(s.log()))
+                trit = (w / s[:, None]).round().clamp(-1, 1).to(torch.int8)
+                self.packed.append(self._encode(trit, torch.zeros_like(trit)))
+        shared = [p for p in model.parameters() if id(p) not in own]
+        self.opt = torch.optim.AdamW(shared + self.log_s, lr=lr, betas=(0.9, 0.95))
+        self.install()
+
+    @staticmethod
+    def _encode(trit, count):
+        return ((count + 31).to(torch.uint8) << 2) | (trit + 1).to(torch.uint8)
+
+    @staticmethod
+    def _decode(packed):
+        return (packed & 3).to(torch.int8) - 1, (packed >> 2).to(torch.int8) - 31
+
+    @torch.no_grad()
+    def install(self):
+        for m, packed, log_s in zip(self.layers, self.packed, self.log_s):
+            trit, _ = self._decode(packed)
+            m.weight.copy_(log_s.exp()[:, None] * trit)
+
+    def begin(self):
+        self.opt.zero_grad(set_to_none=True)
+        self.model.zero_grad(set_to_none=True)
+
+    def step(self, loss, done=0.0):
+        self.begin()
+        loss.backward()
+        self.finish(done=done)
+
+    def finish(self, model=None, done=0.0):
+        with torch.no_grad():
+            for i, m in enumerate(self.layers):
+                g = m.weight.grad
+                if g is None:
+                    continue
+                trit, count = self._decode(self.packed[i])
+                pat = self.log_s[i].exp()[:, None] * trit
+                self.log_s[i].grad = (g * pat).sum(dim=1)
+                strong = g.abs() >= g.abs().median()
+                count = count + (-g.sign() * strong).to(torch.int8)
+                over = count.abs() >= self.V
+                want = (trit + count.sign()).clamp(-1, 1)
+                moved = over & (want != trit)
+                self.flips += int(moved.sum())
+                trit = torch.where(moved, want, trit)
+                count.masked_fill_(over, 0)
+                self.packed[i] = self._encode(trit, count)
+        self.opt.step()
+        self.install()
+
+    def state_bytes(self):
+        """Actual compact projection state, including learned log scales."""
+        return sum(t.numel() * t.element_size() for t in self.packed + self.log_s)
+
+
+def trainer_state_inventory(model, trainer):
+    """Bytes of actual persistent tensors, not hypothetical bit packing.
+
+    Native state includes discrete values/evidence, row scales and scale
+    anchors, shared model parameters and all AdamW state tensors. Derived
+    dense projection mirrors are separately counted; gradients and temporary
+    activation/workspace tensors are not persistent trainer state.
+    """
+    def size(tensors):
+        return sum(t.numel() * t.element_size() for t in tensors)
+
+    own = {id(m.weight) for m in trainer.layers}
+    shared = [p for p in model.parameters() if id(p) not in own]
+    if isinstance(trainer, BiVote):
+        fields = {"native_weights": trainer.bits, "evidence": trainer.evid,
+                  "row_scales": trainer.alpha + trainer.beta,
+                  "scale_anchors": trainer.alpha_0,
+                  "rng_state": [trainer.rng.get_state()]}
+    elif isinstance(trainer, Layered):
+        fields = {"packed_weights_and_evidence": trainer.packed,
+                  "row_scales": trainer.log_s}
+    else:
+        raise TypeError("unsupported trainer for actual state inventory")
+    fields["shared_parameters"] = shared
+    fields["optimizer_state"] = [v for state in trainer.opt.state.values()
+                                 for v in state.values() if torch.is_tensor(v)]
+    breakdown = {k: size(v) for k, v in fields.items()}
+    total = sum(breakdown.values())
+    mirrors = size([m.weight for m in trainer.layers])
+    return {"trainer_state_bytes": total, "state_bytes_breakdown": breakdown,
+            "dense_projection_mirror_bytes": mirrors,
+            "trainer_plus_mirror_bytes": total + mirrors}
+
+
+def final_weights(model, trainer):
+    """Save both the installed model and the native discrete representation."""
+    if isinstance(trainer, BiVote):
+        native = {"bits": trainer.bits, "alpha": trainer.alpha, "beta": trainer.beta}
+    elif isinstance(trainer, Layered):
+        native = {"packed_trits_and_evidence": trainer.packed, "log_s": trainer.log_s,
+                  "votes": trainer.V, "encoding": "low2=trit+1, high6=count+31"}
+    else:
+        raise TypeError("unsupported trainer for native checkpoint")
+    return {"model": model.state_dict(), "native": native}
+
+
 Direct = _not_in_binary_chassis("Direct")
 BinaryDirect = _not_in_binary_chassis("BinaryDirect")
 

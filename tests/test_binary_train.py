@@ -65,7 +65,7 @@ def test_locked_defaults_no_pwm_no_route_d():
     assert not any("pwm" in ln.lower() for ln in code if '"' not in ln and "No PWM" not in ln)
     with pytest.raises(ValueError):
         CH.BiVote(ML.Tiny(d=16, layers=1), route_d=True)
-    for arm in (CH.Layered, CH.Direct, CH.BinaryDirect):
+    for arm in (CH.Direct, CH.BinaryDirect):
         with pytest.raises(NotImplementedError):
             arm(None)
 
@@ -299,3 +299,92 @@ def test_margin_gate_runner_logs_each_step(tmp_path):
         assert row["step"] == i
         assert .05 <= row["rho_t"] <= 1
         assert row["s_t"] == pytest.approx(max(.35, min(1., row["rho_t"] / .25)))
+
+
+@pytest.mark.parametrize("steps,flags,eval_steps,active", [
+    (100, ["--fast-sync"], [0, 100], (True, False, False)),
+    (500, [], [0, 500], (False, False, False)),
+    (501, ["--fast"], [0, 500, 501], (True, True, True)),
+])
+def test_runner_fixed_steps(tmp_path, monkeypatch, capsys, steps, flags, eval_steps, active):
+    import runpy
+
+    data = tmp_path / "bytes.u8"
+    data.write_bytes(b"the cell divides and learns bits\n" * 80_000)
+    out = tmp_path / "out"
+    progress = []
+    original_step = CH.BiVote.step
+
+    def trace_step(self, loss, done):
+        progress.append(done)
+        assert self.total is None  # done, not total_steps, drives both schedules
+        assert CH.EASE[0] == min(1.0, done / 0.5)
+        return original_step(self, loss, done)
+
+    monkeypatch.setattr(CH.BiVote, "step", trace_step)
+    monkeypatch.setattr(CH, "CTX", CH.CTX)
+    monkeypatch.setattr(CH, "VOCAB", CH.VOCAB)
+    monkeypatch.setattr(CH, "EASE", CH.EASE.copy())
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "argv", [str(EXP / "run_binary_chassis.py"),
+        "--arm", "bivote", "--steps", str(steps), "--minutes", "0",
+        "--layers", "2", "--dim", "16", "--ctx", "8", "--batch", "1",
+        "--data-file", str(data), "--out", str(out), *flags])
+    threads = torch.get_num_threads()
+    try:
+        torch.set_num_threads(1)
+        with torch.random.fork_rng(devices=[]):
+            runpy.run_path(str(EXP / "run_binary_chassis.py"), run_name="__main__")
+    finally:
+        torch.set_num_threads(threads)
+
+    assert progress == [step / steps for step in range(steps)]
+    rec = json.loads(capsys.readouterr().out.split("RESULT ", 1)[1])
+    assert rec["status"] == "DONE", rec
+    assert rec["steps"] == steps
+    assert 0 < rec["train_s"] <= rec["wall_s"]
+    assert tuple(rec[k] for k in ("fast_sync", "fast_fp16", "fast_ns3")) == active
+    curve = [json.loads(line) for line in (out / "curve_bivote.jsonl").read_text().splitlines()]
+    assert [row["steps"] for row in curve] == eval_steps
+    assert rec["held_bpb"] == curve[-1]["held_bpb"]
+    assert rec["text_bytes"] == steps * 9
+
+
+@pytest.mark.parametrize("steps", ["0", "-1"])
+def test_runner_rejects_nonpositive_steps(steps):
+    p = subprocess.run([sys.executable, str(EXP / "run_binary_chassis.py"),
+                        "--arm", "bivote", "--steps", steps],
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 2
+    assert "--steps must be positive" in p.stderr
+
+
+def test_fast_sync_fixed_progress_equivalence():
+    """Stage A: exercise batching across two blocks, with the locked governor."""
+    threads = torch.get_num_threads()
+    deterministic = torch.are_deterministic_algorithms_enabled()
+    try:
+        torch.set_num_threads(1)
+        torch.use_deterministic_algorithms(True)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(1234)
+            model = CH.Tiny(layers=2, dim=64, rotary=True)
+            base = CH.BiVote(copy.deepcopy(model))
+            fast = CH.BiVote(copy.deepcopy(model), fast_sync=True)
+            for step in range(30):
+                x = torch.randint(0, 256, (2, 33),
+                                  generator=torch.Generator().manual_seed(555 + step))
+                done = step / 30
+                for trainer in (base, fast):
+                    trainer.step(CH.chunked_ce_loss(trainer.model, x[:, :-1], x[:, 1:]), done)
+                for field in ("bits", "evid", "alpha", "beta"):
+                    for i, (a, b) in enumerate(zip(getattr(base, field), getattr(fast, field))):
+                        assert torch.equal(a.detach().contiguous().view(torch.uint8),
+                                           b.detach().contiguous().view(torch.uint8)), (step + 1, field, i)
+                assert base.eta_mult == fast.eta_mult, step + 1
+                assert base.flips == fast.flips, step + 1
+                assert torch.equal(base.rng.get_state(), fast.rng.get_state()), step + 1
+    finally:
+        torch.set_num_threads(threads)
+        torch.use_deterministic_algorithms(deterministic)
