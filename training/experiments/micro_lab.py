@@ -71,6 +71,9 @@ TASKS = ["add", "sub", "mul", "logic", "copyrev"]
 
 # Keep TASKS frozen: its indices are legacy RNG seeds and CLI sweep order.
 MIX_COUNTS = {"mul": 77, "add": 56, "sub": 56, "copyrev": 41, "logic": 26}
+# Explicit requested bench protocol; leave the pinned legacy mix untouched.
+LOCKED_MIX_COUNTS = {"add": 77, "sub": 56, "mul": 56, "logic": 41, "copyrev": 26}
+LOCKED_MUL_N = 90 * 10  # exactly two digits times one digit (including zero)
 MIX_MARKERS = {task: chr(i + 1) for i, task in enumerate(TASKS)}
 MIX_OPERATORS = {"add": "+", "sub": "-", "mul": "*"}
 MIX_HELD_SEED = 777000
@@ -85,31 +88,46 @@ def mix_prompt(task, prompt):
     return MIX_MARKERS[task] + prompt
 
 
-def mix_examples(rng, bs):
-    if bs != sum(MIX_COUNTS.values()):
+def _locked_example(task, rng):
+    if task == "mul":
+        a, b = _num(rng, 2), _num(rng, 1)
+        return f"{a}*{b}", str(a * b)
+    return gen_example(task, rng)
+
+
+def mix_examples(rng, bs, *, locked=False):
+    counts = LOCKED_MIX_COUNTS if locked else MIX_COUNTS
+    if bs != sum(counts.values()):
         raise ValueError("mix5 requires batch size 256")
-    tasks = [task for task, count in MIX_COUNTS.items() for _ in range(count)]
+    tasks = [task for task, count in counts.items() for _ in range(count)]
     rng.shuffle(tasks)
     for task in tasks:
-        prompt, answer = gen_example(task, rng)
+        prompt, answer = (_locked_example if locked else gen_example)(task, rng)
         yield mix_prompt(task, prompt), answer
 
 
-def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED):
+def mix_held_set(n=MIX_HELD_N, seed=MIX_HELD_SEED, *, locked=False):
+    if locked:
+        return {task: [(mix_prompt(task, p), a) for p, a in
+                       held_set(task, min(n, LOCKED_MUL_N) if task == "mul" else n,
+                                seed=seed, locked=True)] for task in TASKS}
     return {task: [(mix_prompt(task, p), a) for p, a in held_set(task, n, seed=seed)]
             for task in TASKS}
 
 
-def marker_probe_pairs(n=MIX_PROBE_N, seed=MIX_HELD_SEED + 1):
+def marker_probe_pairs(n=MIX_PROBE_N, seed=MIX_HELD_SEED + 1, *, locked=False):
     """Draw distinct pairs in the common arithmetic support (0 <= b <= a <= 99).
 
     Sample from the existing MUL generator, rejecting negative SUB results.
     Use an independent RNG, never the training or held-set RNG object.
+    The locked profile has only 900 common pairs; cap the panel accordingly.
     """
+    if locked:
+        n = min(n, LOCKED_MUL_N)
     rng = random.Random(seed)
     seen, pairs = set(), []
     while len(pairs) < n:
-        prompt, _ = gen_example("mul", rng)
+        prompt, _ = (_locked_example if locked else gen_example)("mul", rng)
         a, b = map(int, prompt.split("*"))
         if b <= a and (a, b) not in seen:
             seen.add((a, b))
@@ -139,11 +157,13 @@ def marker_obedience(correct):
             "correct_presentations": hits}
 
 
-def held_set(task, n=256, *, seed=None):
+def held_set(task, n=256, *, seed=None, locked=False):
+    if locked and task == "mul" and n > LOCKED_MUL_N:
+        raise ValueError("locked MUL has only 900 distinct examples")
     rng = random.Random(9000 + TASKS.index(task) if seed is None else seed)
     seen, out = set(), []
     while len(out) < n:
-        p, a = gen_example(task, rng)
+        p, a = (_locked_example if locked else gen_example)(task, rng)
         if (p, a) not in seen:
             seen.add((p, a)); out.append((p, a))
     return out
@@ -171,7 +191,7 @@ class Block(nn.Module):
         self.heads, self.d = heads, d
         self.register_buffer("cmask", torch.triu(
             torch.ones(CTX, CTX, dtype=torch.bool), 1), persistent=False)
-    def forward(self, x, pad_mask=None, pos_off=None):
+    def forward(self, x, pad_mask=None, pos_off=None, doses=None):
         B, T, d = x.shape
         h = self.ln1(x)
         qkv = self.qkv(h).view(B, T, 3, self.heads, d // self.heads)
@@ -182,9 +202,15 @@ class Block(nn.Module):
         if pad_mask is not None:
             att = att.masked_fill(pad_mask[:, None, None, :], float("-inf"))
         h2 = (att.softmax(-1) @ v).transpose(1, 2).reshape(B, T, d)
-        x = x + self.proj(h2)
-        x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
-        return x
+        if doses is None:
+            x = x + self.proj(h2)
+            x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
+            return x
+        # Exact exit actuator from 129313f: FFN sees unscaled attention.
+        attn = self.proj(h2)
+        ff = self.fc2(F.gelu(self.fc1(self.ln2(x + attn))))
+        gains = doses.repeat_interleave(16, dim=-1)[:, None, :]
+        return (x + attn * gains) + ff * gains
 
 class Tiny(nn.Module):
     def __init__(self, d=64, layers=3, heads=4):
@@ -194,23 +220,47 @@ class Tiny(nn.Module):
         self.blocks = nn.ModuleList(Block(d, heads) for _ in range(layers))
         self.lnf = nn.LayerNorm(d)
         self.d = d
+    def enable_constant_gains(self):
+        if self.d != 64:
+            raise ValueError("CONSTANT requires dim=64")
+        # Keep the original redundant parameterization and optimizer dynamics;
+        # do not replace it with four independently optimized scalars.
+        with torch.random.fork_rng(devices=[]):
+            self.dose_head = nn.Linear(self.d, 4)
+        nn.init.zeros_(self.dose_head.weight)
+        nn.init.zeros_(self.dose_head.bias)
+
+    def doses(self, context_embedding):
+        # Same constant arm as 129313f. Shape/dtype only, never token values.
+        context_embedding = torch.ones_like(context_embedding)
+        return (1.0 + self.dose_head(context_embedding)).clamp(0.5, 1.5)
+
     def forward(self, x, pad_mask=None, pos_off=None):
         T = x.shape[1]
         pos = torch.arange(T)[None, :]
         if pos_off is not None:
             pos = (pos - pos_off[:, None]).clamp(min=0)
-        h = self.tok(x) + self.pos(pos)
-        for b in self.blocks:
-            h = b(h, pad_mask, pos_off)
+        if hasattr(self, "dose_head"):
+            embedded = self.tok(x)
+            doses = self.doses(embedded[:, 0])
+            h = embedded + self.pos(pos)
+            for b in self.blocks:
+                h = b(h, pad_mask, pos_off, doses=doses)
+        else:
+            h = self.tok(x) + self.pos(pos)
+            for b in self.blocks:
+                h = b(h, pad_mask, pos_off)
         return F.linear(self.lnf(h), self.tok.weight)
     def qlinears(self):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 # ---------------------------------------------------------------- batching
-def make_batch(task, rng, bs):
+def make_batch(task, rng, bs, *, locked=False):
     seqs, masks = [], []
-    examples = mix_examples(rng, bs) if task == "mix5" else (
-        gen_example(task, rng) for _ in range(bs))
+    if task == "mix5":
+        examples = mix_examples(rng, bs, locked=True) if locked else mix_examples(rng, bs)
+    else:
+        examples = (gen_example(task, rng) for _ in range(bs))
     for p, a in examples:
         full = enc(p + "=" + a) + [NL]
         seqs.append(full)
@@ -1094,12 +1144,17 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
              stop_at_checkpoint=False, state_digest=False, raw_grad_gate=False,
-             raw_grad_gate_veto_clamp="none", final_held_n=None, final_held_seed=888000):
+             raw_grad_gate_veto_clamp="none", final_held_n=None, final_held_seed=888000,
+             arm="PLAIN", mix_profile="legacy"):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
     held_seed and held_n independently override the fixed held exam.
     None preserves each corresponding legacy seed default.
+    arm="CONSTANT" enables the original RGB constant exit gains without
+    carry/context tokens; "PLAIN" leaves the model unchanged.
+    mix_profile="locked" explicitly selects the requested 30/22/22/16/10
+    bench and exactly two-digit by one-digit MUL; legacy preserves 5291ed9.
     For mix5 only, final_held_n opts into a separately seeded final exam
     after the full schedule, capped at 1000 examples for MUL.
     margin_gate is an opt-in synchronous MuonBiVote update (gamma=0.98);
@@ -1139,6 +1194,13 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
     mix = task == "mix5"
+    if arm not in ("PLAIN", "CONSTANT"):
+        raise ValueError("arm must be PLAIN or CONSTANT")
+    if arm == "CONSTANT" and (not mix or trainer_name != "bin-muonbivote" or dim != 64):
+        raise ValueError("CONSTANT requires mix5, bin-muonbivote and dim=64")
+    if mix_profile not in ("legacy", "locked") or (mix_profile == "locked" and not mix):
+        raise ValueError("mix_profile must be legacy, or locked for mix5")
+    locked = mix_profile == "locked"
     if eval_every is None:
         eval_every = 500 if mix else 100
     if mix:
@@ -1175,10 +1237,16 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
                   ternary_dw=ternary_dw, b_filter=b_filter,
                   alpha_beta_adamw=alpha_beta_adamw, flip_schedule=flip_schedule,
                   sync_steps=sync_steps, seed=seed, held_seed=held_seed, held_n=held_n)
+    if arm == "CONSTANT":
+        config["arm"] = arm
+    if locked:
+        config["mix_profile"] = mix_profile
     margin_history = []
     torch.manual_seed(1234 if seed is None else seed)  # same init across trainers
     bivote_seed = {} if seed is None else {"seed": seed}
     model = Tiny(d=dim)
+    if arm == "CONSTANT":
+        model.enable_constant_gains()
     if trainer_name == "ste":
         tr = STE(model)
     elif trainer_name == "ternary":
@@ -1213,17 +1281,22 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError(trainer_name)
     task_index = len(TASKS) if mix else TASKS.index(task)
     rng = random.Random(555 + task_index if seed is None else seed)
-    held = mix_held_set(held_n, held_seed) if mix else held_set(
-        task, n=256 if held_n is None else held_n, seed=held_seed)
     if mix:
-        marker_probe = marker_probe_examples(marker_probe_pairs())
+        held = mix_held_set(held_n, held_seed, locked=True) if locked else mix_held_set(held_n, held_seed)
+    else:
+        held = held_set(task, n=256 if held_n is None else held_n, seed=held_seed)
+    if mix:
+        marker_probe = marker_probe_examples(marker_probe_pairs(locked=True) if locked else marker_probe_pairs())
         task_curve = []
     curve, t90, t0 = [], None, time.time()
     loss150 = None
     probe100 = probe450 = None
     threshold_snapshots, eta_mult_history = {}, []
     prng = random.Random(31337 + task_index)
-    xp, yp = make_batch(task, prng, 256)
+    def batch(data_rng, size):
+        return make_batch(task, data_rng, size, locked=True) if locked else make_batch(task, data_rng, size)
+
+    xp, yp = batch(prng, 256)
     start = 0
     if resume_from is not None:
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
@@ -1271,7 +1344,7 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
 
     end = checkpoint_step if stop_at_checkpoint else steps
     for step in range(start + 1, end + 1):
-        x, y = make_batch(task, rng, bs)
+        x, y = batch(rng, bs)
         tr.begin()
         if margin_gate:
             loss, _, rho_t, s_t = _margin_gated_loss(
@@ -1316,13 +1389,22 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if mix and final_held_n is not None and end == steps:
         per_task_final = {}
         for final_task in TASKS:
-            n = min(final_held_n, 1000) if final_task == "mul" else final_held_n
-            panel = [(mix_prompt(final_task, p), a)
-                     for p, a in held_set(final_task, n, seed=final_held_seed)]
+            n = min(final_held_n, LOCKED_MUL_N if locked else 1000) if final_task == "mul" else final_held_n
+            rows = (held_set(final_task, n, seed=final_held_seed, locked=True) if locked else
+                    held_set(final_task, n, seed=final_held_seed))
+            panel = [(mix_prompt(final_task, p), a) for p, a in rows]
             per_task_final[final_task] = sum(_mix_exact_match_flags(model, panel)) / len(panel)
         final_metrics = {"per_task_em_final": per_task_final,
                          "macro_em_final": sum(per_task_final.values()) / len(per_task_final)}
+    gain_metrics = {}
+    if arm == "CONSTANT":
+        with torch.no_grad():
+            table = model.doses(model.tok.weight[:1])[0]
+            gain_metrics = {"arm": arm, "constant_gains": table.tolist()}
     return {"task": task, "trainer": trainer_name, "dim": dim, "votes": votes,
+            **gain_metrics,
+            **({"arm": arm, "mix_profile": mix_profile, "mix_counts": LOCKED_MIX_COUNTS.copy(),
+                "held_n_by_task": {t: len(rows) for t, rows in held.items()}} if locked else {}),
             "gate": gate, "gamma": gamma, "tau": tau, "steps": end,
             **({"state_digest": digest} if state_digest else {}),
             "exact_match": curve[-1][1], "steps_to_90": t90,
@@ -1384,9 +1466,13 @@ def main():
     ap.add_argument("--final-held-n", type=int, help="mix5-only additional final exam size per task")
     ap.add_argument("--final-held-seed", type=int, default=888000,
                     help="seed for the optional mix5 final exam")
+    ap.add_argument("--arm", choices=("PLAIN", "CONSTANT"), default="PLAIN")
+    ap.add_argument("--mix-profile", choices=("legacy", "locked"), default="legacy")
     ap.add_argument("--margin-gate", action="store_true")
     ap.add_argument("--flip-telemetry", action="store_true")
     args = ap.parse_args()
+    if (args.arm == "CONSTANT" or args.mix_profile == "locked") and not args.only.startswith("mix5"):
+        ap.error("CONSTANT and locked mix profile require --only mix5/bin-muonbivote")
     cells = []
     if args.stage == "A":
         trainers = ["ste", "ternary", "bin-raw", "bin-half", "bin-center",
@@ -1437,6 +1523,10 @@ def main():
                       raw_grad_gate_veto_clamp=args.raw_grad_gate_veto_clamp)
         if task == "mix5" and args.final_held_n is not None:
             kw.update(final_held_n=args.final_held_n, final_held_seed=args.final_held_seed)
+        if args.arm == "CONSTANT":
+            kw["arm"] = args.arm
+        if args.mix_profile == "locked":
+            kw["mix_profile"] = args.mix_profile
         r = run_cell(task, tn, args.steps, **kw)
         r["stage"] = args.stage
         results.append(r)
