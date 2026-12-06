@@ -12,6 +12,7 @@ from itertools import combinations
 
 
 M = 2
+NOM_BAND = 2
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,13 @@ def boundary(margin):
     return margin in (-1, 0)
 
 
+def nomination_eligible(margin, signal, nom_band=None):
+    """Raw popcount gating; the legacy boundary also requires direction."""
+    if nom_band is not None:
+        return abs(margin) <= nom_band
+    return boundary(margin) and (margin == -1) == (signal > 0)
+
+
 def signed_margin(margin, target):
     return margin if target else -margin
 
@@ -107,9 +115,12 @@ def clipped(value, bits):
 
 class Network:
     def __init__(self, arch, seed=101, weights=None, bus_bits=2, k=3,
-                 vote_threshold=2, degree_locked=False):
+                 vote_threshold=2, degree_locked=False, nom_band=None, nom_accumulate=False):
         if bus_bits not in (2, 4, 8) or k not in (2, 3, 4) or vote_threshold < 1:
             raise ValueError('invalid trainer configuration')
+        if nom_band not in (None, NOM_BAND):
+            raise ValueError('nom_band must be None (stage 1) or 2')
+        self.nom_band, self.nom_accumulate = nom_band, nom_accumulate
         self.arch, self.bus_bits, self.k = arch, bus_bits, k
         self.vote_threshold, self.degree_locked = vote_threshold, degree_locked
         self.cells = tuple(c for layer in (*arch.layers, *arch.taps) for c in layer)
@@ -220,6 +231,9 @@ class Network:
         child must be at an exact boundary AND the parent rail change must be
         able to cross it in the requested direction. A parent must itself be
         at an exact boundary with at least one active feasible weight toggle.
+        R1 replaces both directional boundary gates with a raw margin band
+        and additionally gates direct heads; protection and rail direction
+        checks still apply.
         """
         raw = [0] * len(self.cells)
         output_signal = [error(state.margins[j], target[o], priorities[o])
@@ -235,13 +249,15 @@ class Network:
                 continue
             m = state.margins[j]
             q = raw[j] if j in direct else clipped(raw[j], self.bus_bits)
+            if self.nom_band is not None and not nomination_eligible(m, q, self.nom_band):
+                continue
             if j not in direct:
-                if not boundary(m) or (q > 0 and m != -1) or (q < 0 and m != 0):
+                if not nomination_eligible(m, q, self.nom_band):
                     continue
                 if not self._feasible(state, j, q):
                     continue
             signals[j] = q
-            if not q or not boundary(m) or (m == -1) != (q > 0):
+            if not q or not nomination_eligible(m, q, self.nom_band):
                 continue
             # A parent flip may change both rails; use the net contribution.
             deltas = defaultdict(int)
@@ -286,6 +302,11 @@ class Network:
         ready = [i for i, v in enumerate(votes[j]) if v * (1 - 2 * w[i]) >= self.vote_threshold
                  and rail(state.activations, self.cells[j].sources[i]) and v * signal > 0]
         ready.sort(key=lambda i: (-abs(votes[j][i]), i))
+        if self.nom_accumulate:
+            # Every committed bit must independently reach threshold. Degree
+            # lock permits no singles, and same-signal ready bits cannot form
+            # an opposite-weight swap.
+            return [] if self.degree_locked else [(i,) for i in ready]
         # All legal paired swaps with at least one supported active edit. The
         # inactive companion is degree-balancing, not extra backward evidence.
         swaps = [tuple(sorted((i, k))) for i in ready for k in range(len(w)) if w[i] != w[k]]
@@ -297,6 +318,8 @@ class Network:
         if votes is None:
             votes, _ = self._next_votes(state, signals)
         candidates = {j: self._candidates(state, j, signals[j], votes) for j in range(len(self.cells))}
+        if self.nom_accumulate:
+            return signals, candidates, [j for j in range(len(self.cells)) if candidates[j]]
         selected = []
         # Direct heads are all eligible, not budgeted by hidden-layer top K.
         for j in (*self.output, *self.tap_out):
@@ -333,41 +356,64 @@ class Network:
         for key, value in account.items():
             self.vote_account[key] += value
         _, candidates, selected = self.plan(state, target, priorities, self.votes)
-        # Verify each selected neuron before committing; prefer strict gains,
-        # but allow equal utility (including coordinated multi-flips).
-        rejected = defaultdict(list)
-        for j in selected:
-            if j not in self.output and j not in self.tap_out:
-                q = signals[j]
-                if state.margins[j] != (-1 if q > 0 else 0) or not self._feasible(state, j, q):
-                    continue
-            verified = self._verified(state, target, priorities, j, candidates[j])
-            best = max(verified, key=lambda v: (v[0], len(v[1]), v[1]))
-            if best[0] >= 0:
-                self._commit(best[1])
-                state = best[2]
-            else:
-                rejected[self.layer_of[j]].append(best[1])
-        # A pair of individually harmful proposals can jointly be neutral or
-        # beneficial. Test their union by intervention before committing.
-        for group in rejected.values():
-            for a, b in combinations(group, 2):
-                edits = a + b
-                after = self.partial(state, edits)
-                if self.utility(after, target, priorities) >= self.utility(state, target, priorities):
-                    self._commit(edits)
-                    state = after
-                    break
+        if self.nom_accumulate:
+            # Proposals and counters refer to the same pre-update example.
+            # Commit every threshold-ready legal single without ranking or
+            # testing utility; refresh the forward only for error trackers.
+            for j in selected:
+                for indices in candidates[j]:
+                    self._commit(((j, indices[0]),))
+            if selected:
+                state = self.forward(x)
+        else:
+            # Verify each selected neuron before committing; prefer strict gains,
+            # but allow equal utility (including coordinated multi-flips).
+            rejected = defaultdict(list)
+            for j in selected:
+                if j not in self.output and j not in self.tap_out:
+                    q = signals[j]
+                    if not nomination_eligible(state.margins[j], q, self.nom_band) or not self._feasible(state, j, q):
+                        continue
+                verified = self._verified(state, target, priorities, j, candidates[j])
+                best = max(verified, key=lambda v: (v[0], len(v[1]), v[1]))
+                if best[0] >= 0:
+                    self._commit(best[1])
+                    state = best[2]
+                else:
+                    rejected[self.layer_of[j]].append(best[1])
+            # A pair of individually harmful proposals can jointly be neutral or
+            # beneficial. Test their union by intervention before committing.
+            for group in rejected.values():
+                for a, b in combinations(group, 2):
+                    edits = a + b
+                    after = self.partial(state, edits)
+                    if self.utility(after, target, priorities) >= self.utility(state, target, priorities):
+                        self._commit(edits)
+                        state = after
+                        break
         for o, j in enumerate(self.output):
             wrong = int(state.margins[j] >= 0) != target[o]
             self.trackers[o] = min(8, self.trackers[o] + 1) if wrong else max(0, self.trackers[o] - 1)
         self.steps += 1
 
+    def single_toggle_deltas(self, state, target, priorities):
+        """Exact frozen utility deltas for all legal single-weight edits."""
+        if self.degree_locked:
+            return
+        baseline = self.utility(state, target, priorities)
+        for j, w in enumerate(self.weights):
+            if not self._enabled(j):
+                continue
+            for i in range(len(w)):
+                after = self.partial(state, ((j, i),))
+                yield j, i, self.utility(after, target, priorities) - baseline
+
     def audit(self, examples):
         """Frozen exhaustive single-toggle recall, decomposed by group.
 
         Each example/edit pair is an opportunity. Count the beneficial edits,
-        those nominated, and those that reach selected-neuron verification.
+        those nominated, and those that reach selected-neuron verification
+        (or unverified threshold commit selection in R2).
         Degree locking disallows single toggles, so has zero legal examples.
         """
         counts = [dict(legal=0, beneficial=0, nominated=0, verified=0) for _ in self.groups]
@@ -375,22 +421,15 @@ class Network:
             state = self.forward(x)
             priorities = self.priorities
             _, candidates, selected = self.plan(state, target, priorities)
-            baseline = self.utility(state, target, priorities)
-            if self.degree_locked:
-                continue
-            for j, w in enumerate(self.weights):
-                if not self._enabled(j):
-                    continue
+            for j, i, delta in self.single_toggle_deltas(state, target, priorities):
                 c = counts[self.layer_of[j]]
-                for i in range(len(w)):
-                    c['legal'] += 1
-                    after = self.partial(state, ((j, i),))
-                    if self.utility(after, target, priorities) > baseline:
-                        c['beneficial'] += 1
-                        if (i,) in candidates[j]:
-                            c['nominated'] += 1
-                            if j in selected:
-                                c['verified'] += 1
+                c['legal'] += 1
+                if delta > 0:
+                    c['beneficial'] += 1
+                    if (i,) in candidates[j]:
+                        c['nominated'] += 1
+                        if j in selected:
+                            c['verified'] += 1
         return counts
 
     def branching(self, examples):

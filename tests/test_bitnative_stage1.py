@@ -249,3 +249,170 @@ def test_integer_trainer_has_no_float_literals_or_true_division():
     tree = ast.parse(Path(trainer.__file__).read_text())
     assert not any(isinstance(node,ast.Constant) and isinstance(node.value,float) for node in ast.walk(tree))
     assert not any(isinstance(node,ast.Div) for node in ast.walk(tree))
+
+
+@pytest.mark.parametrize('theta', [2, 4])
+def test_repair_band_raw_margin_gate_including_direct_heads(theta):
+    from training.bitnative_stage1 import NOM_BAND, nomination_eligible
+    c = Cell((0,2,4,6),1)
+    out = Cell((8,10,12,14,16,18),theta)
+    arch = Architecture(4, ((c,)*6,(out,)), ((out,),), ('out',))
+    for count in range(7):
+        net = Network(arch, weights=[[1]*4]*6+[[1]*count+[0]*(6-count)]*2,
+                      nom_band=NOM_BAND)
+        state = net.forward((1,1,1,1))
+        m = count-theta
+        target = (int(m < 0),)  # wrong, hence not protected
+        q = 1 if target[0] else -1
+        assert state.margins[-2:] == [m,m]
+        assert nomination_eligible(m,q,NOM_BAND) == (-2 <= m <= 2)
+        assert nomination_eligible(m,-q,NOM_BAND) == (-2 <= m <= 2)
+        assert net._propagate(state,target,[1])[-2:] == ([q,q] if abs(m)<=2 else [0,0])
+
+
+@pytest.mark.parametrize('count, expected', [(0,0), (1,1), (2,1)])
+def test_repair_band_hidden_parent_gate(count, expected):
+    c = Cell((0,2,4,6),3)
+    out = Cell((8,10,12,14),1)
+    arch = Architecture(4, ((c,)*4,(out,)), ((out,),), ('out',))
+    weights = [[1]*count+[0]*(4-count)]*4+[[1]*4]*2
+    net = Network(arch, weights=weights, nom_band=2)
+    state = net.forward((1,1,1,1))
+    assert state.margins == [count-3]*4+[-1,-1]
+    assert net._propagate(state,(1,),[1])[:4] == [expected]*4
+    legacy = Network(arch, weights=weights)
+    assert legacy._propagate(state,(1,),[1])[:4] == [int(count==2)]*4
+
+
+def test_repair_band_child_passes_near_boundary_not_saturated():
+    # Two active included rails would change the margin of a wrong direct
+    # head by +1 if an off parent turned on; m=-2 passes evidence only in R1.
+    c = Cell((0,2,4,6),1)
+    out = Cell((8,10,12,14),3)
+    arch = Architecture(4, ((c,)*4,(out,)), ((out,),), ('out',))
+    weights = [[1,0,0,0], [0]*4, [0]*4, [0]*4]+[[1]*4]*2
+    net = Network(arch, weights=weights, nom_band=2)
+    x = (1,1,1,1)
+    s = net.forward(x)
+    assert s.margins == [0,-1,-1,-1,-2,-2]
+    assert net._propagate(s,(1,),[1])[1:4] == [1]*3
+    legacy = Network(arch, weights=weights)
+    assert legacy._propagate(s,(1,),[1])[1:4] == [0]*3
+    net.weights[0] = [0]*4
+    s = net.forward(x)
+    assert s.margins[-2:] == [-3,-3]
+    assert net._propagate(s,(1,),[1]) == [0]*6
+
+
+def test_repair_accumulates_across_examples_and_bypasses_top_k_and_verifier(monkeypatch):
+    c = Cell((0,2,4,6),1)
+    out = Cell((8,10,12,14),1)
+    arch = Architecture(4, ((c,)*4,(out,)), ((out,),), ('out',))
+    net = Network(arch, weights=[[0]*4]*4+[[1]*4]*2, k=2,
+                  vote_threshold=2, nom_band=2, nom_accumulate=True)
+    x,y = (1,1,1,1),(1,)
+    def no_check(*args, **kwargs):
+        pytest.fail('training must not gate accumulated proposals on partial forwards')
+    monkeypatch.setattr(net, '_verified', no_check)
+    monkeypatch.setattr(net, 'partial', no_check)
+    before = deepcopy(net.weights)
+    net.train_example(x,y)
+    assert net.weights == before
+    assert net.votes[:4] == [[1]*4]*4
+    x2 = (1,1,1,0)
+    signals,candidates,selected = net.plan(net.forward(x2),y,net.priorities)
+    assert selected == [0,1,2,3]  # exceeds K, all threshold-ready singles
+    assert all(candidates[j] == [(0,),(1,),(2,)] for j in selected)
+    net.train_example(x2,y)
+    assert net.weights[:4] == [[1,1,1,0]]*4
+    assert net.votes[:4] == [[0,0,0,1]]*4  # inactive last rail retains its vote
+    assert net.flips == [12,0,0]
+    assert net.flip_events == {1:12}
+    assert sum(map(sum,net.votes)) == sum(net.vote_account.values())
+    assert net.steps == 2
+
+
+def repair_injection_fixture(heads):
+    # Four constant-on units from both complementary rails of two input bits.
+    # All 256 distinct eight-bit examples yield the same hand-computed deltas.
+    c = Cell((0,1,2,3),1)
+    out = Cell((16,18,20,22),1)
+    arch = Architecture(8, ((c,)*4,(out,)*heads), ((out,)*heads,),
+                        tuple('out'+str(i) for i in range(heads)))
+    probe = [(bits(v,8), (1,)*heads) for v in range(256)]
+    return arch, probe
+
+
+def test_repair_injection_strict_positive_frozen_scores_and_bookkeeping():
+    from training.bitnative_stage1_harness import inject_audit_toggles
+    arch,probe = repair_injection_fixture(2)
+    net = Network(arch, weights=[[1]*4]*4+[[1,0,0,0],[1]*4]*2)
+    # Prior training flip and nonzero counters exercise the existing ledger.
+    net._commit(((0,0),))
+    net.votes = [[1]*len(w) for w in net.weights]
+    net.vote_account['evidence'] += sum(map(sum,net.votes))
+    before = deepcopy(net.weights)
+    previous = sum(net.flips)
+    log = inject_audit_toggles(net,probe)
+    # Heads at m=0: three additions each increase score by 1 per row.
+    # Removing their included rail is harmful; saturated m=3 removals
+    # and hidden toggles are neutral (the constant-on cells stay on).
+    expected = [(j,i) for j in (4,6) for i in (1,2,3)]
+    assert log['legal'] == 32
+    assert log['count'] == log['beneficial'] == len(expected)
+    assert log['mean_delta_u'] == 256
+    assert [(e['cell'],e['weight'],e['delta_u']) for e in log['edits']] == [
+        (j,i,256) for j,i in expected]
+    changed = [(j,i) for j,w in enumerate(before) for i,b in enumerate(w) if b!=net.weights[j][i]]
+    assert changed == expected
+    assert sum(net.flips) == previous+log['count'] == sum(k*v for k,v in net.flip_events.items())
+    assert sum(map(sum,net.votes)) == sum(net.vote_account.values())
+    assert net.steps == 0
+    locked = Network(arch,weights=before,degree_locked=True)
+    assert inject_audit_toggles(locked,probe) == dict(count=0,mean_delta_u=None,legal=0,beneficial=0,edits=[])
+
+
+def test_repair_injection_ranked_cap():
+    from training.bitnative_stage1_harness import inject_audit_toggles
+    arch,probe = repair_injection_fixture(17)
+    # Head 4 at m=0 has three +1/row toggles; later heads at m=-1
+    # each have four +6/row toggles and must outrank it.
+    net = Network(arch,weights=[[1]*4]*4+[[1,0,0,0]]+[[0]*4]*33)
+    log = inject_audit_toggles(net,probe)
+    assert log['beneficial'] == 135
+    assert log['count'] == 64 and log['mean_delta_u'] == 6*256
+    assert [(e['cell'],e['weight']) for e in log['edits']] == [
+        (j,i) for j in range(5,21) for i in range(4)]
+    assert sum(net.flips) == net.flip_events[1] == log['count']
+
+
+def test_repair_harness_injection_schedule_and_fixed_probe(monkeypatch):
+    from training import bitnative_stage1_harness as h
+    arch,probe = repair_injection_fixture(1)
+    task = h.Task('schedule_fixture',arch,[],probe)
+    calls = []
+    def inject(net, examples):
+        calls.append(tuple(examples))
+        net._commit(((0,0),))
+        return dict(count=1,mean_delta_u=1,legal=1,beneficial=1,
+                    edits=[dict(cell=0,weight=0,delta_u=1)])
+    monkeypatch.setattr(h,'inject_audit_toggles',inject)
+    def train(net, x, y):
+        net.steps += 1
+        if net.steps % len(probe) == 0:
+            net._commit(((0,1),))
+    monkeypatch.setattr(h.Network,'train_example',train)
+    monkeypatch.setattr(h.Network,'audit',lambda *args: [])
+    monkeypatch.setattr(h.Network,'branching',lambda *args: {})
+    monkeypatch.setattr(h,'solved',lambda *args: False)
+    monkeypatch.setattr(h,'emit',lambda *args: None)
+    records = h.run_arm(task,101,50,'bit',10,4,nom_band=2,nom_accumulate=True,audit_inject=True)
+    assert [r['epoch'] for r in records if 'audit_injection' in r] == [25,50]
+    assert len(calls)==2 and calls[0]==calls[1] and set(calls[0])==set(probe)
+    assert records[24]['injected_flips']==0
+    for epoch,count in [(25,1),(49,1),(50,2)]:
+        r = records[epoch]
+        assert r['injected_flips']==count
+        assert r['training_flips']==epoch
+        assert sum(r['flips_by_layer'])==sum(k*v for k,v in r['flip_events'].items())==epoch+count
+    assert records[25]['audit_injection']['probe_indices']==records[50]['audit_injection']['probe_indices']

@@ -7,9 +7,12 @@ import json
 from pathlib import Path
 from random import Random
 
-from training.bitnative_stage1 import Architecture, Cell, Network
+from training.bitnative_stage1 import Architecture, Cell, Network, NOM_BAND
 
 SEEDS = (101, 202, 303, 404, 505)
+INJECT_EVERY = 25
+INJECT_PROBE_SIZE = 256
+INJECT_LIMIT = 64
 
 
 def bits(n, width):
@@ -329,23 +332,65 @@ def solved(task, result):
     return result['exact'] == result['total'] and ('edges' not in result or result['edges']['hits'] == result['edges']['total'])
 
 
-def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=3, degree_locked=False):
+def inject_audit_toggles(net, probe):
+    """Harness-only intervention: rank exact single-toggle sums at one freeze.
+
+    No update is made until every legal toggle has been scored against the
+    same weights, priorities and active taps. Report frozen (not joint) ΔU.
+    """
+    if len(probe) != INJECT_PROBE_SIZE:
+        raise ValueError('audit injection requires a fixed 256-example training probe')
+    deltas = defaultdict(int)
+    priorities = net.priorities
+    for x, target in probe:
+        state = net.forward(x)
+        for j, i, delta in net.single_toggle_deltas(state, target, priorities):
+            deltas[j, i] += delta
+    ranked = sorted((edit for edit, delta in deltas.items() if delta > 0),
+                    key=lambda edit: (-deltas[edit], edit))
+    chosen = ranked[:INJECT_LIMIT]
+    for edit in chosen:
+        net._commit((edit,))
+    return dict(count=len(chosen),
+                mean_delta_u=sum(deltas[edit] for edit in chosen)/len(chosen) if chosen else None,
+                legal=len(deltas), beneficial=len(ranked),
+                edits=[dict(cell=j, weight=i, delta_u=deltas[j, i]) for j, i in chosen])
+
+
+def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=3, degree_locked=False,
+            nom_band=None, nom_accumulate=False, audit_inject=False):
     train, test = task.partition(seed)
     bit_arm = arm == 'bit'
-    net = Network(task.arch, seed, bus_bits=bus_bits, k=k, degree_locked=degree_locked) if bit_arm else FloatControl(task.arch, seed)
+    net = Network(task.arch, seed, bus_bits=bus_bits, k=k, degree_locked=degree_locked,
+                  nom_band=nom_band, nom_accumulate=nom_accumulate) if bit_arm else FloatControl(task.arch, seed)
     predict = (lambda ids, taps=False: bit_predictions(net, task, ids, taps)) if bit_arm else (
         lambda ids, taps=False: net.predictions(task, ids, taps))
     order_rng = Random(seed)
     probe_ids = Random(seed+1).sample(train, min(audit_examples, len(train)))
     probe = [task.examples[i] for i in probe_ids]
+    injection_enabled = bit_arm and audit_inject
+    injected_flips = training_flips = 0
+    if injection_enabled:
+        if len(train) < INJECT_PROBE_SIZE:
+            raise ValueError('audit injection requires at least 256 training examples')
+        injection_ids = Random(seed+1).sample(train, INJECT_PROBE_SIZE)
+        injection_probe = [task.examples[i] for i in injection_ids]
     records, steps, first_solve = [], 0, None
     for epoch in range(epochs+1):
         if epoch:
+            if injection_enabled:
+                before_training = sum(net.flips)
             order = train.copy()
             order_rng.shuffle(order)
             for i in order:
                 net.train_example(*task.examples[i])
                 steps += 1
+            if injection_enabled:
+                training_flips += sum(net.flips) - before_training
+        injection = None
+        if injection_enabled and epoch and epoch % INJECT_EVERY == 0:
+            injection = inject_audit_toggles(net, injection_probe)
+            injected_flips += injection['count']
         # Refresh tap eligibility on the training table only, never held-out labels.
         train_preds = predict(train)
         net.unsolved = [any(p[o] != task.examples[i][1][o] for i, p in zip(train, train_preds))
@@ -363,6 +408,16 @@ def run_arm(task, seed, epochs, arm, audit_every, audit_examples, bus_bits=2, k=
             record['flip_events'] = dict(net.flip_events)
             record['vote_account'] = dict(net.vote_account)
             record['counter_sum'] = sum(map(sum, net.votes))
+            if nom_band is not None or nom_accumulate or injection_enabled:
+                record.update(nom_band=nom_band, nom_accumulate=nom_accumulate,
+                              audit_inject=injection_enabled)
+            if injection_enabled:
+                record['injected_flips'] = injected_flips
+                record['training_flips'] = training_flips
+                if sum(net.flips) != training_flips + injected_flips:
+                    raise AssertionError('injection flip ledger does not reconcile')
+                if injection is not None:
+                    record['audit_injection'] = injection | {'probe_indices': injection_ids}
             if epoch % audit_every == 0 or epoch == epochs or first_solve is not None:
                 record['audit_example_indices'] = probe_ids
                 record['recall_by_layer'] = net.audit(probe)
@@ -431,6 +486,12 @@ def main(argv=None):
     p.add_argument('--audit-examples', type=int, default=4)
     p.add_argument('--k', type=int, choices=(2,3,4), default=3)
     p.add_argument('--degree-locked', action='store_true')
+    p.add_argument('--nom-band', '--nom_band', type=int, nargs='?', const=NOM_BAND, choices=(NOM_BAND,),
+                   help='widen nomination to |raw margin| <= 2 (default: stage 1)')
+    p.add_argument('--nom-accumulate', '--nom_accumulate', action='store_true',
+                   help='commit threshold-ready nominations without partial-forward gating')
+    p.add_argument('--audit-inject', '--audit_inject', action='store_true',
+                   help='diagnostic only: inject up to 64 positive frozen toggles every 25 epochs')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args(argv)
     epochs = args.epochs if args.epochs is not None else (1 if args.smoke else 500)
@@ -438,6 +499,8 @@ def main(argv=None):
         p.error('positive epochs and audit parameters required')
     if not args.smoke and epochs > 500:
         p.error('Test 0 must be capped at 500 epochs')
+    if args.audit_inject and not args.smoke:
+        p.error('--audit-inject requires a 256-example probe; the ladder includes smaller tables; use --smoke for add5')
     seeds = (args.seed or SEEDS[0],) if args.smoke else ((args.seed,) if args.seed else SEEDS)
     import torch
     torch.set_num_threads(1)
@@ -457,6 +520,9 @@ def main(argv=None):
         for seed in seeds:
             kwargs = dict(task=task, seed=seed, epochs=epochs, audit_every=args.audit_every,
                           audit_examples=args.audit_examples, k=args.k, degree_locked=args.degree_locked)
+            if args.nom_band is not None or args.nom_accumulate or args.audit_inject:
+                kwargs.update(nom_band=args.nom_band, nom_accumulate=args.nom_accumulate,
+                              audit_inject=args.audit_inject)
             b = run_arm(arm='bit', **kwargs)
             f = run_arm(arm='float', **kwargs)
             v = verdict(task, b, f) | {'seed': seed, 'bus_bits': 2, 'smoke': args.smoke}

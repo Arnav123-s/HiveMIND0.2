@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 22:18 worker: claim micro-lab mix5 benchmark from rawgate 3f9dfa4; build, regression tests and one functionality smoke only.
 
 - 2026-12-06 00:28 UTC worker: claim bit-native Stage 1 on codex/bitnative-stage1 from 2e5a785; isolated integer trainer, paired ladder and one-seed decisive smoke; no generation changes.
+
+- 2026-12-06 06:30 UTC worker: claim bit-native repair1 from bf8bde8; nomination band and accumulating counters, harness-only frozen injection, default digest and one-epoch smoke checks.

@@ -1,0 +1,1292 @@
+[
+  {
+    "arm": "hand_wired",
+    "depth": 11,
+    "kind": "capacity",
+    "layer_widths": [
+      15,
+      10,
+      11,
+      9,
+      10,
+      8,
+      9,
+      7,
+      8,
+      6,
+      6
+    ],
+    "mask_sha256": "c6203c9297b86f5002c86740aad1bef11e3c90613e12261d3ad87bd0b3f3cd2d",
+    "tap_off": {
+      "accuracy": 1.0,
+      "carry_chain": {
+        "0": {
+          "errors": 0,
+          "exact": 243,
+          "total": 243
+        },
+        "1": {
+          "errors": 0,
+          "exact": 317,
+          "total": 317
+        },
+        "2": {
+          "errors": 0,
+          "exact": 272,
+          "total": 272
+        },
+        "3": {
+          "errors": 0,
+          "exact": 128,
+          "total": 128
+        },
+        "4": {
+          "errors": 0,
+          "exact": 48,
+          "total": 48
+        },
+        "5": {
+          "errors": 0,
+          "exact": 16,
+          "total": 16
+        }
+      },
+      "exact": 1024,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 1.0,
+          "always_zero": 0.5,
+          "hits": 1024,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 1.0,
+          "always_zero": 0.5,
+          "hits": 1024,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 1.0,
+          "always_zero": 0.5,
+          "hits": 1024,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 1.0,
+          "always_zero": 0.5,
+          "hits": 1024,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 1.0,
+          "always_zero": 0.5,
+          "hits": 1024,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 1.0,
+          "always_zero": 0.515625,
+          "hits": 1024,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "tap_widths": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "task": "add5",
+    "weights": 690,
+    "width": 15
+  },
+  {
+    "arm": "bit",
+    "audit_example_indices": [
+      303,
+      733,
+      347,
+      373
+    ],
+    "audit_inject": false,
+    "bus_bits": 2,
+    "counter_sum": 0,
+    "epoch": 0,
+    "flip_events": {},
+    "flips_by_layer": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "kind": "curve",
+    "lambda_per_output": {
+      "add_bit0": {
+        "flips": 323,
+        "interventions": 396,
+        "lambda": 0.8156565656565656
+      },
+      "add_bit1": {
+        "flips": 339,
+        "interventions": 404,
+        "lambda": 0.8391089108910891
+      },
+      "add_bit2": {
+        "flips": 323,
+        "interventions": 400,
+        "lambda": 0.8075
+      },
+      "add_bit3": {
+        "flips": 319,
+        "interventions": 392,
+        "lambda": 0.8137755102040817
+      },
+      "add_bit4": {
+        "flips": 323,
+        "interventions": 396,
+        "lambda": 0.8156565656565656
+      },
+      "add_bit5": {
+        "flips": 327,
+        "interventions": 400,
+        "lambda": 0.8175
+      }
+    },
+    "layer_names": [
+      "hidden_1",
+      "hidden_2",
+      "hidden_3",
+      "hidden_4",
+      "hidden_5",
+      "hidden_6",
+      "hidden_7",
+      "hidden_8",
+      "hidden_9",
+      "hidden_10",
+      "output",
+      "tap_1",
+      "tap_2",
+      "tap_3",
+      "tap_4",
+      "tap_5",
+      "tap_6",
+      "tap_7",
+      "tap_8",
+      "tap_9",
+      "tap_10"
+    ],
+    "nom_accumulate": true,
+    "nom_band": 2,
+    "recall_by_layer": [
+      {
+        "beneficial": 21,
+        "legal": 320,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 15,
+        "legal": 200,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 12,
+        "legal": 192,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 9,
+        "legal": 152,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 6,
+        "legal": 176,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 11,
+        "legal": 136,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 15,
+        "legal": 160,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 13,
+        "legal": 120,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 8,
+        "legal": 144,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 9,
+        "legal": 104,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 27,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 20,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 28,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 22,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 20,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 20,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 19,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 19,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 23,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 15,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 25,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      }
+    ],
+    "seed": 101,
+    "steps": 0,
+    "steps_to_solve": null,
+    "tap_off": {
+      "accuracy": 0.009765625,
+      "carry_chain": {
+        "0": {
+          "errors": 243,
+          "exact": 0,
+          "total": 243
+        },
+        "1": {
+          "errors": 311,
+          "exact": 6,
+          "total": 317
+        },
+        "2": {
+          "errors": 268,
+          "exact": 4,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 10,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.484375,
+          "always_zero": 0.515625,
+          "hits": 496,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "tap_on": {
+      "accuracy": 0.001953125,
+      "carry_chain": {
+        "0": {
+          "errors": 243,
+          "exact": 0,
+          "total": 243
+        },
+        "1": {
+          "errors": 315,
+          "exact": 2,
+          "total": 317
+        },
+        "2": {
+          "errors": 272,
+          "exact": 0,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 2,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.484375,
+          "always_zero": 0.515625,
+          "hits": 496,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "task": "add5",
+    "unsolved": [
+      "add_bit0",
+      "add_bit1",
+      "add_bit2",
+      "add_bit3",
+      "add_bit4",
+      "add_bit5"
+    ],
+    "vote_account": {}
+  },
+  {
+    "arm": "bit",
+    "audit_example_indices": [
+      303,
+      733,
+      347,
+      373
+    ],
+    "audit_inject": false,
+    "bus_bits": 2,
+    "counter_sum": -5873,
+    "epoch": 1,
+    "flip_events": {
+      "1": 28545
+    },
+    "flips_by_layer": [
+      3377,
+      2520,
+      2770,
+      2458,
+      2237,
+      1892,
+      1805,
+      1901,
+      2225,
+      2060,
+      362,
+      471,
+      465,
+      389,
+      524,
+      585,
+      502,
+      503,
+      434,
+      604,
+      461
+    ],
+    "kind": "curve",
+    "lambda_per_output": {
+      "add_bit0": {
+        "flips": 267,
+        "interventions": 396,
+        "lambda": 0.6742424242424242
+      },
+      "add_bit1": {
+        "flips": 275,
+        "interventions": 404,
+        "lambda": 0.6806930693069307
+      },
+      "add_bit2": {
+        "flips": 267,
+        "interventions": 400,
+        "lambda": 0.6675
+      },
+      "add_bit3": {
+        "flips": 255,
+        "interventions": 392,
+        "lambda": 0.6505102040816326
+      },
+      "add_bit4": {
+        "flips": 263,
+        "interventions": 396,
+        "lambda": 0.6641414141414141
+      },
+      "add_bit5": {
+        "flips": 263,
+        "interventions": 400,
+        "lambda": 0.6575
+      }
+    },
+    "layer_names": [
+      "hidden_1",
+      "hidden_2",
+      "hidden_3",
+      "hidden_4",
+      "hidden_5",
+      "hidden_6",
+      "hidden_7",
+      "hidden_8",
+      "hidden_9",
+      "hidden_10",
+      "output",
+      "tap_1",
+      "tap_2",
+      "tap_3",
+      "tap_4",
+      "tap_5",
+      "tap_6",
+      "tap_7",
+      "tap_8",
+      "tap_9",
+      "tap_10"
+    ],
+    "nom_accumulate": true,
+    "nom_band": 2,
+    "recall_by_layer": [
+      {
+        "beneficial": 26,
+        "legal": 320,
+        "nominated": 7,
+        "recall": 0.2692307692307692,
+        "verified": 7
+      },
+      {
+        "beneficial": 5,
+        "legal": 200,
+        "nominated": 3,
+        "recall": 0.6,
+        "verified": 3
+      },
+      {
+        "beneficial": 10,
+        "legal": 192,
+        "nominated": 5,
+        "recall": 0.5,
+        "verified": 5
+      },
+      {
+        "beneficial": 21,
+        "legal": 152,
+        "nominated": 4,
+        "recall": 0.19047619047619047,
+        "verified": 4
+      },
+      {
+        "beneficial": 10,
+        "legal": 176,
+        "nominated": 3,
+        "recall": 0.3,
+        "verified": 3
+      },
+      {
+        "beneficial": 5,
+        "legal": 136,
+        "nominated": 4,
+        "recall": 0.8,
+        "verified": 4
+      },
+      {
+        "beneficial": 20,
+        "legal": 160,
+        "nominated": 8,
+        "recall": 0.4,
+        "verified": 8
+      },
+      {
+        "beneficial": 12,
+        "legal": 120,
+        "nominated": 4,
+        "recall": 0.3333333333333333,
+        "verified": 4
+      },
+      {
+        "beneficial": 11,
+        "legal": 144,
+        "nominated": 6,
+        "recall": 0.5454545454545454,
+        "verified": 6
+      },
+      {
+        "beneficial": 16,
+        "legal": 104,
+        "nominated": 7,
+        "recall": 0.4375,
+        "verified": 7
+      },
+      {
+        "beneficial": 22,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 15,
+        "legal": 96,
+        "nominated": 4,
+        "recall": 0.26666666666666666,
+        "verified": 4
+      },
+      {
+        "beneficial": 18,
+        "legal": 96,
+        "nominated": 2,
+        "recall": 0.1111111111111111,
+        "verified": 2
+      },
+      {
+        "beneficial": 25,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 20,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 27,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 16,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 20,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 24,
+        "legal": 96,
+        "nominated": 0,
+        "recall": 0.0,
+        "verified": 0
+      },
+      {
+        "beneficial": 25,
+        "legal": 96,
+        "nominated": 1,
+        "recall": 0.04,
+        "verified": 1
+      },
+      {
+        "beneficial": 28,
+        "legal": 96,
+        "nominated": 2,
+        "recall": 0.07142857142857142,
+        "verified": 2
+      }
+    ],
+    "seed": 101,
+    "steps": 1024,
+    "steps_to_solve": null,
+    "tap_off": {
+      "accuracy": 0.01171875,
+      "carry_chain": {
+        "0": {
+          "errors": 235,
+          "exact": 8,
+          "total": 243
+        },
+        "1": {
+          "errors": 313,
+          "exact": 4,
+          "total": 317
+        },
+        "2": {
+          "errors": 272,
+          "exact": 0,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 12,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.515625,
+          "always_zero": 0.515625,
+          "hits": 528,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "tap_on": {
+      "accuracy": 0.0009765625,
+      "carry_chain": {
+        "0": {
+          "errors": 242,
+          "exact": 1,
+          "total": 243
+        },
+        "1": {
+          "errors": 317,
+          "exact": 0,
+          "total": 317
+        },
+        "2": {
+          "errors": 272,
+          "exact": 0,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 1,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.515625,
+          "always_zero": 0.515625,
+          "hits": 528,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "task": "add5",
+    "unsolved": [
+      "add_bit0",
+      "add_bit1",
+      "add_bit2",
+      "add_bit3",
+      "add_bit4",
+      "add_bit5"
+    ],
+    "vote_account": {
+      "evidence": -7981,
+      "leak": 1723,
+      "reset": 248,
+      "saturation": 137
+    }
+  },
+  {
+    "arm": "float",
+    "bus_bits": null,
+    "epoch": 0,
+    "kind": "curve",
+    "seed": 101,
+    "steps": 0,
+    "steps_to_solve": null,
+    "tap_off": {
+      "accuracy": 0.001953125,
+      "carry_chain": {
+        "0": {
+          "errors": 241,
+          "exact": 2,
+          "total": 243
+        },
+        "1": {
+          "errors": 317,
+          "exact": 0,
+          "total": 317
+        },
+        "2": {
+          "errors": 272,
+          "exact": 0,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 2,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.515625,
+          "always_zero": 0.515625,
+          "hits": 528,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "tap_on": {
+      "accuracy": 0.0263671875,
+      "carry_chain": {
+        "0": {
+          "errors": 243,
+          "exact": 0,
+          "total": 243
+        },
+        "1": {
+          "errors": 314,
+          "exact": 3,
+          "total": 317
+        },
+        "2": {
+          "errors": 262,
+          "exact": 10,
+          "total": 272
+        },
+        "3": {
+          "errors": 114,
+          "exact": 14,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 27,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.46875,
+          "always_zero": 0.5,
+          "hits": 480,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.4921875,
+          "always_zero": 0.5,
+          "hits": 504,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.48828125,
+          "always_zero": 0.515625,
+          "hits": 500,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "task": "add5",
+    "unsolved": [
+      "add_bit0",
+      "add_bit1",
+      "add_bit2",
+      "add_bit3",
+      "add_bit4",
+      "add_bit5"
+    ]
+  },
+  {
+    "arm": "float",
+    "bus_bits": null,
+    "epoch": 1,
+    "kind": "curve",
+    "seed": 101,
+    "steps": 1024,
+    "steps_to_solve": null,
+    "tap_off": {
+      "accuracy": 0.01171875,
+      "carry_chain": {
+        "0": {
+          "errors": 235,
+          "exact": 8,
+          "total": 243
+        },
+        "1": {
+          "errors": 313,
+          "exact": 4,
+          "total": 317
+        },
+        "2": {
+          "errors": 272,
+          "exact": 0,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 12,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.515625,
+          "always_zero": 0.515625,
+          "hits": 528,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "tap_on": {
+      "accuracy": 0.025390625,
+      "carry_chain": {
+        "0": {
+          "errors": 235,
+          "exact": 8,
+          "total": 243
+        },
+        "1": {
+          "errors": 311,
+          "exact": 6,
+          "total": 317
+        },
+        "2": {
+          "errors": 260,
+          "exact": 12,
+          "total": 272
+        },
+        "3": {
+          "errors": 128,
+          "exact": 0,
+          "total": 128
+        },
+        "4": {
+          "errors": 48,
+          "exact": 0,
+          "total": 48
+        },
+        "5": {
+          "errors": 16,
+          "exact": 0,
+          "total": 16
+        }
+      },
+      "exact": 26,
+      "per_bit": {
+        "add_bit0": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit1": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit2": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit3": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit4": {
+          "accuracy": 0.5,
+          "always_zero": 0.5,
+          "hits": 512,
+          "total": 1024
+        },
+        "add_bit5": {
+          "accuracy": 0.515625,
+          "always_zero": 0.515625,
+          "hits": 528,
+          "total": 1024
+        }
+      },
+      "total": 1024
+    },
+    "task": "add5",
+    "unsolved": [
+      "add_bit0",
+      "add_bit1",
+      "add_bit2",
+      "add_bit3",
+      "add_bit4",
+      "add_bit5"
+    ]
+  },
+  {
+    "bit_steps_to_solve": null,
+    "bus_bits": 2,
+    "exact_gap": 0.0,
+    "float_steps_to_solve": null,
+    "kill": false,
+    "kind": "verdict",
+    "passed": false,
+    "seed": 101,
+    "smoke": true,
+    "steps_ratio": null,
+    "task": "add5",
+    "width_ratio": 1
+  },
+  {
+    "all_seeds_pass": false,
+    "any_seed_kill": false,
+    "kind": "task_summary",
+    "seeds": [
+      101
+    ],
+    "smoke": true,
+    "task": "add5"
+  }
+]
