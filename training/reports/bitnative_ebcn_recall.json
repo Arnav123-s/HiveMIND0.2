@@ -1,0 +1,2975 @@
+{
+  "epochs": 500,
+  "kind": "ebcn_recall",
+  "layer_names": [
+    "hidden_1",
+    "hidden_2",
+    "hidden_3",
+    "hidden_4",
+    "hidden_5",
+    "hidden_6",
+    "hidden_7",
+    "hidden_8",
+    "hidden_9",
+    "hidden_10",
+    "output",
+    "tap_1",
+    "tap_2",
+    "tap_3",
+    "tap_4",
+    "tap_5",
+    "tap_6",
+    "tap_7",
+    "tap_8",
+    "tap_9",
+    "tap_10"
+  ],
+  "pooled": {
+    "Recall_all": 0.0011698658248861177,
+    "Recall_comp": 0.408675799086758,
+    "beneficial": 153009,
+    "beneficial_comp": 438,
+    "exact": 45,
+    "hits": 179,
+    "hits_comp": 179,
+    "legal": 1382070,
+    "misses": 152830,
+    "misses_comp": 259,
+    "no_nomination": 1824,
+    "no_nomination_rate": 0.91063404892661,
+    "nomination_misses": 0,
+    "nominations": 179,
+    "recall_by_layer": [
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 1608,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 160240,
+        "misses": 1608,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 2037,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 100150,
+        "misses": 2037,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 2003,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 96144,
+        "misses": 2003,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": null,
+        "Recall_comp": null,
+        "beneficial": 0,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 76114,
+        "misses": 0,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": null,
+        "Recall_comp": null,
+        "beneficial": 0,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 88132,
+        "misses": 0,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 2048,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 68102,
+        "misses": 2048,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 512,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 80120,
+        "misses": 512,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 1768,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 60090,
+        "misses": 1768,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 1024,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 72108,
+        "misses": 1024,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.001488095238095238,
+        "Recall_comp": 0.05970149253731343,
+        "beneficial": 2688,
+        "beneficial_comp": 67,
+        "hits": 4,
+        "hits_comp": 4,
+        "legal": 52078,
+        "misses": 2684,
+        "misses_comp": 63,
+        "nomination_misses": 0,
+        "nominations": 4
+      },
+      {
+        "Recall_all": 0.012351778656126482,
+        "Recall_comp": 0.4716981132075472,
+        "beneficial": 14168,
+        "beneficial_comp": 371,
+        "hits": 175,
+        "hits_comp": 175,
+        "legal": 48072,
+        "misses": 13993,
+        "misses_comp": 196,
+        "nomination_misses": 0,
+        "nominations": 175
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 10033,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 10033,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 12969,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 12969,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 14497,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 14497,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 17964,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 17964,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 13924,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 13924,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 11632,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 11632,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 11080,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 11080,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 11035,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 11035,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 11458,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 11458,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      },
+      {
+        "Recall_all": 0.0,
+        "Recall_comp": null,
+        "beneficial": 10561,
+        "beneficial_comp": 0,
+        "hits": 0,
+        "hits_comp": 0,
+        "legal": 48072,
+        "misses": 10561,
+        "misses_comp": 0,
+        "nomination_misses": 0,
+        "nominations": 0
+      }
+    ],
+    "total": 2048,
+    "wrong_examples": 2003
+  },
+  "seeds": [
+    202,
+    101
+  ],
+  "states": [
+    {
+      "Recall_all": 0.001268076840060436,
+      "Recall_comp": 0.5340909090909091,
+      "beneficial": 74128,
+      "beneficial_comp": 176,
+      "epochs": 500,
+      "exact": 24,
+      "expected_exact": 24,
+      "hits": 94,
+      "hits_comp": 94,
+      "legal": 690000,
+      "misses": 74034,
+      "misses_comp": 82,
+      "no_nomination": 906,
+      "no_nomination_rate": 0.906,
+      "nomination_misses": 0,
+      "nominations": 94,
+      "recall_by_layer": [
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1056,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 80000,
+          "misses": 1056,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 728,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 50000,
+          "misses": 728,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1000,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 48000,
+          "misses": 1000,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 38000,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 44000,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 34000,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 512,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 40000,
+          "misses": 512,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 744,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 30000,
+          "misses": 744,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1024,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 36000,
+          "misses": 1024,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.001838235294117647,
+          "Recall_comp": 0.10526315789473684,
+          "beneficial": 2176,
+          "beneficial_comp": 38,
+          "hits": 4,
+          "hits_comp": 4,
+          "legal": 26000,
+          "misses": 2172,
+          "misses_comp": 34,
+          "nomination_misses": 0,
+          "nominations": 4
+        },
+        {
+          "Recall_all": 0.013769889840881273,
+          "Recall_comp": 0.6521739130434783,
+          "beneficial": 6536,
+          "beneficial_comp": 138,
+          "hits": 90,
+          "hits_comp": 90,
+          "legal": 24000,
+          "misses": 6446,
+          "misses_comp": 48,
+          "nomination_misses": 0,
+          "nominations": 90
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 4856,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 4856,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 6408,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 6408,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 6928,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 6928,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 8880,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 8880,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 6872,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 6872,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 4992,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 4992,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5480,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 5480,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5456,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 5456,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5472,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 5472,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5008,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24000,
+          "misses": 5008,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        }
+      ],
+      "seed": 202,
+      "steps": 512000,
+      "total": 1024,
+      "trackers": [
+        7,
+        1,
+        1,
+        0,
+        0,
+        2
+      ],
+      "unsolved": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "weight_sha256": "854228a23266951e146aa1271af4043080f1219ab64af4ca2f890be834b026e8",
+      "weights": [
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ]
+      ],
+      "wrong_examples": 1000
+    },
+    {
+      "Recall_all": 0.001077572545986993,
+      "Recall_comp": 0.3244274809160305,
+      "beneficial": 78881,
+      "beneficial_comp": 262,
+      "epochs": 500,
+      "exact": 21,
+      "expected_exact": 21,
+      "hits": 85,
+      "hits_comp": 85,
+      "legal": 692070,
+      "misses": 78796,
+      "misses_comp": 177,
+      "no_nomination": 918,
+      "no_nomination_rate": 0.9152542372881356,
+      "nomination_misses": 0,
+      "nominations": 85,
+      "recall_by_layer": [
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 552,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 80240,
+          "misses": 552,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1309,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 50150,
+          "misses": 1309,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1003,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 48144,
+          "misses": 1003,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 38114,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 44132,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 2048,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 34102,
+          "misses": 2048,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 40120,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 1024,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 30090,
+          "misses": 1024,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": null,
+          "Recall_comp": null,
+          "beneficial": 0,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 36108,
+          "misses": 0,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": 0.0,
+          "beneficial": 512,
+          "beneficial_comp": 29,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 26078,
+          "misses": 512,
+          "misses_comp": 29,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.011137316561844864,
+          "Recall_comp": 0.3648068669527897,
+          "beneficial": 7632,
+          "beneficial_comp": 233,
+          "hits": 85,
+          "hits_comp": 85,
+          "legal": 24072,
+          "misses": 7547,
+          "misses_comp": 148,
+          "nomination_misses": 0,
+          "nominations": 85
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5177,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 5177,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 6561,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 6561,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 7569,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 7569,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 9084,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 9084,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 7052,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 7052,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 6640,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 6640,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5600,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 5600,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5579,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 5579,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5986,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 5986,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        },
+        {
+          "Recall_all": 0.0,
+          "Recall_comp": null,
+          "beneficial": 5553,
+          "beneficial_comp": 0,
+          "hits": 0,
+          "hits_comp": 0,
+          "legal": 24072,
+          "misses": 5553,
+          "misses_comp": 0,
+          "nomination_misses": 0,
+          "nominations": 0
+        }
+      ],
+      "seed": 101,
+      "steps": 512000,
+      "total": 1024,
+      "trackers": [
+        2,
+        2,
+        8,
+        1,
+        8,
+        8
+      ],
+      "unsolved": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "weight_sha256": "f206c490f3093faa14cb45ecc4dc89c14fe078f467e12e07cd489c749869da5d",
+      "weights": [
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "wrong_examples": 1003
+    }
+  ],
+  "task": "add5"
+}

@@ -58,3 +58,55 @@ calls `_commit` at most once per example for the single emitted edit,
 otherwise makes no weight change; existing tracker/step and flip bookkeeping
 is retained. Combining it with legacy repair flags or degree lock is
 rejected. EBCN-off CLI output retains the existing schema.
+
+## Frozen-state result
+
+Both expected control scores reproduced exactly, after 512,000 control
+examples each. Full per-layer counts and replayable frozen weights are in
+[`reports/bitnative_ebcn_recall.json`](reports/bitnative_ebcn_recall.json).
+
+| State | Exact | G | G_comp | Hits (both) | Recall_all | Recall_comp | No nomination |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 202 | 24/1024 | 74,128 | 176 | 94 | 0.126808% | 53.409091% | 906/1000 |
+| 101 | 21/1024 | 78,881 | 262 | 85 | 0.107757% | 32.442748% | 918/1003 |
+| Pooled | 45/2048 | 153,009 | 438 | 179 | 0.116987% | 40.867580% | 1824/2003 |
+
+Every emitted nomination completed its example and was strictly positive
+under the oracle. On the primary state, 90 hits were in output and 4 in
+hidden_10; on the replicate all 85 were in output. The primary fails the
+pre-registered Recall_all gate and passes the Recall_comp gate. The gate
+is deliberately not adjusted: even perfect single-nomination coverage of
+all 1,000 wrong primary examples would give at most 1.349018% Recall_all
+because the denominator counts every beneficial example/edit opportunity.
+This is a constraint of the specified measure, not a failed oracle check.
+
+An independent direct listener-by-listener transcription agreed on all
+1,024 nominations (including nulls) for each seed; every non-null result
+completed the example under `partial`. No EBCN training run was made.
+
+## Build checks
+
+Worked example: `tests/test_bitnative_ebcn.py::test_worked_example PASSED
+[100%]`; `1 passed in 0.05s`. Final targeted Stage 1 and EBCN suite:
+`39 passed in 4.09s`.
+
+Off smoke: base, new branch, and Stage 1 golden match byte-for-byte:
+`09e641ca6431d257ad14672c8bf168c309cab4bf016da5dd4df485549bf5a8c2`.
+The repair1 and repair1-injection smoke golden digests also match:
+`819d38ec7ee0e207624b9434ba4771603098c28346b3e08c45c388153bed3ffb` and
+`23a1108ed15d9a1e9b0df08683e7b44cf31a0cdfbbc65628af50251a09df7812`.
+
+Raw full pytest in this recovered checkout cannot collect four tests/files
+requiring archived workflows or data: `4 errors in 6.22s` on this branch,
+`4 errors in 6.41s` on the base. The repository's documented lean command
+(`python scripts/lean_tests.py`) leaves the reviewed exclusion list as-is.
+
+- Base: `11 failed, 1196 passed, 21 skipped, 80 deselected, 47 warnings in 668.14s (0:11:08)`.
+- Branch: `11 failed, 1201 passed, 21 skipped, 80 deselected, 47 warnings in 656.82s (0:10:56)`.
+
+The failure IDs are exactly identical (10 micro-lab mix5 digest tests and
+one micro-lab seed golden check), with zero new failures. The lean run
+collected the first five EBCN tests; the four subsequent added tests are
+covered by the final 39-test targeted run. The literal all-green full-suite
+gate is not met on either branch; no unrelated fixtures, tests or golden
+values were changed.
