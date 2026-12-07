@@ -269,7 +269,51 @@ def summarize(events):
     return dict(all=aggregate(events), largest_magnitude=aggregate(top))
 
 
-def measure(task, capture_data, checkpoint, held_n=4096, journal=None):
+def sample_stride(count):
+    """Nearest integer stride targeting 2,000 events per cell."""
+    return max(1, math.floor(count / 2000 + .5))
+
+
+def sample_indices(count, stride):
+    return list(range(0, count, stride))
+
+
+def census_order(count):
+    order = list(range(count))
+    random.Random(93421).shuffle(order)
+    return order
+
+
+def journal_header(task, capture_data, checkpoint, held_n, stride=None):
+    import hashlib
+    result = dict(version=2, task=task, held_n=held_n,
+                  checkpoint_sha256=hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest(),
+                  events_sha256=hashlib.sha256(json.dumps(capture_data["events"]).encode()).hexdigest())
+    if stride is not None:
+        result.update(version=3, stride=stride, selection="zero_based_index_mod_stride")
+    return result
+
+
+def read_journal(path, header, captured, order):
+    """Validate capture identity and each completed event before reuse."""
+    if path is None or not path.exists():
+        return {}
+    out = {}
+    with path.open() as stream:
+        if json.loads(next(stream)) != header:
+            raise ValueError("measurement journal does not match this checkpoint")
+        for i, line in enumerate(stream):
+            if not line.endswith("\n"):
+                break  # interrupted/in-progress append
+            event = json.loads(line)
+            index = order[i]
+            assert all(event[k] == v for k, v in captured[index].items())
+            out[index] = dict(event, capture_index=index)
+    return out
+
+
+def measure(task, capture_data, checkpoint, held_n=4096, journal=None,
+            stride=1, previous_journal=None):
     frozen = Frozen(checkpoint)
     held = lab.held_set(task, n=held_n, seed=STANDARD["held_seed"])
     held_batch = pack_examples(held)
@@ -278,109 +322,145 @@ def measure(task, capture_data, checkpoint, held_n=4096, journal=None):
     assert prefix.baseline == fresh_base
     for layer in range(len(frozen.layers)):
         assert prefix.loss(frozen.model, layer) == fresh_base
-    # Evaluate in a seeded order so intermediate scratch progress is not
-    # systematically biased toward the earliest steps; final events are sorted.
-    order = list(range(len(capture_data["events"])))
-    random.Random(93421).shuffle(order)
+    captured = capture_data["events"]
+    order = sample_indices(len(captured), stride)
+    selected = set(order)
     verified_layers = set()
     bases = {s: frozen.baseline(b) for s, b in capture_data["batches"].items()}
+    previous = read_journal(previous_journal,
+                            journal_header(task, capture_data, checkpoint, held_n),
+                            captured, census_order(len(captured)))
+    header = journal_header(task, capture_data, checkpoint, held_n, stride)
+    completed = read_journal(journal, header, captured, order)
     fresh_cache = {}
+    for e in [*previous.values(), *completed.values()]:
+        coord = coordinate(e)
+        if coord in fresh_cache:
+            assert fresh_cache[coord] == e["fresh_delta"]
+        fresh_cache[coord] = e["fresh_delta"]
+    # Rewrite only the validated, contiguous prefix of the journal, discarding
+    # any interrupted append. Subsequent writes follow sample index order.
+    if journal is not None:
+        with journal.open("w") as stream:
+            stream.write(json.dumps(header) + "\n")
+            for e in completed.values():
+                stream.write(json.dumps(e, allow_nan=False) + "\n")
     events = []
-    # An explicit progress journal is a scratch artifact, not a full result.
-    # Reuse only events belonging to precisely this capture/checkpoint.
-    if journal is not None and journal.exists():
-        with journal.open() as stream:
-            header = json.loads(next(stream))
-            if header != journal_header(task, capture_data, checkpoint, held_n):
-                raise ValueError("measurement journal does not match this checkpoint")
-            for index, line in enumerate(stream):
-                event = json.loads(line)
-                original = capture_data["events"][order[index]]
-                assert all(event[k] == v for k, v in original.items())
-                coord = coordinate(event)
-                if coord in fresh_cache:
-                    assert fresh_cache[coord] == event["fresh_delta"]
-                fresh_cache[coord] = event["fresh_delta"]
-                events.append(event)
-    elif journal is not None:
-        journal.write_text(json.dumps(journal_header(task, capture_data, checkpoint, held_n)) + "\n")
+    reused = 0
     for index, original_index in enumerate(order):
-        if index < len(events):
-            continue
-        event = capture_data["events"][original_index]
-        coord = coordinate(event)
-        step = event["step"]
-        if coord not in fresh_cache:
-            fresh_cache[coord] = frozen.change(coord, held_batch, fresh_base, prefix,
-                                               verify_full=coord[0] not in verified_layers)
-            verified_layers.add(coord[0])
-        nom = frozen.change(coord, capture_data["batches"][step], bases[step])
-        bit = int(frozen.bits[coord[0]][coord[1], coord[2]])
-        events.append(dict(**event, checkpoint_bit=bit,
-                           direction_matches=(1 - bit == event["committed_to"]),
-                           nominated_delta=nom, fresh_delta=fresh_cache[coord]))
-        if journal is not None:
+        if original_index in completed:
+            e = completed[original_index]
+        elif original_index in previous:
+            e = previous[original_index]
+        else:
+            event = captured[original_index]
+            coord = coordinate(event)
+            step = event["step"]
+            if coord not in fresh_cache:
+                fresh_cache[coord] = frozen.change(coord, held_batch, fresh_base, prefix,
+                                                   verify_full=coord[0] not in verified_layers)
+                verified_layers.add(coord[0])
+            nom = frozen.change(coord, capture_data["batches"][step], bases[step])
+            bit = int(frozen.bits[coord[0]][coord[1], coord[2]])
+            e = dict(**event, capture_index=original_index, checkpoint_bit=bit,
+                     direction_matches=(1 - bit == event["committed_to"]),
+                     nominated_delta=nom, fresh_delta=fresh_cache[coord])
+        if original_index in previous:
+            reused += 1
+        events.append(e)
+        if journal is not None and original_index not in completed:
             with journal.open("a") as stream:
-                stream.write(json.dumps(events[-1], allow_nan=False) + "\n")
+                stream.write(json.dumps(e, allow_nan=False) + "\n")
         if (index + 1) % 100 == 0:
-            print(f"{task}: measured {index+1}/{len(capture_data['events'])}", flush=True)
-    events = [e for _, e in sorted(zip(order, events), key=lambda pair: pair[0])]
+            print(f"{task}: measured {index+1}/{len(order)} stride={stride}", flush=True)
+    supplementary = [previous[i] for i in sorted(previous) if i not in selected]
     return dict(events=events, summaries=summarize(events),
                 held_examples=held, held_baseline=fresh_base,
                 nominated_baselines=bases,
                 batches={s: [t.tolist() for t in b] for s, b in capture_data["batches"].items()},
-                exact_agreement=True, unique_fresh_evaluations=len(fresh_cache),
-                recorded_events=len(events), measured_events=len(events), complete=True,
+                exact_agreement=True, unique_sample_fresh_coordinates=len({coordinate(e) for e in events}),
+                stride=stride, recorded_events=len(captured), measured_events=len(events),
+                sample_target=len(order), complete=True, reused_from_census=reused,
+                supplementary=dict(events=supplementary, summaries=summarize(supplementary)),
                 direction_match_fraction=(sum(e["direction_matches"] for e in events) / len(events)
                                           if events else None),
                 run=capture_data["run"])
 
 
-def journal_header(task, capture_data, checkpoint, held_n):
-    import hashlib
-    return dict(version=2, task=task, held_n=held_n,
-                checkpoint_sha256=hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest(),
-                events_sha256=hashlib.sha256(json.dumps(capture_data["events"]).encode()).hexdigest())
-
-
 def write_report(path, cells, proof):
-    """Write human-readable summary of completed cells only."""
+    """Human-readable sample summary, with preceding non-sample results separate."""
     complete = len(cells) == len(TASKS) * len(SEEDS) and all(c.get("complete") for c in cells)
+    sampled = any(c.get("stride", 1) > 1 for c in cells)
     lines = ["# Frozen checkpoint diagnostic", "",
-             "**Complete**" if complete else "**Partial progress — not a full result.**", "",
+             ("**Complete stride sample (not a census).**" if sampled else "**Complete census.**")
+             if complete else "**Partial progress — not a complete sample.**", "",
              f"Base: `{BASE}`.", "",
-             f"Telemetry inert: {proof['identical_step_digests']}; "
-             f"{proof['flips']} observed flips in {proof['steps']} updates.", "",
+             f"Telemetry: all {proof['steps']}/{proof['steps']} post-update digests "
+             f"identical; {proof['flips']} observed flips in the enabled short run.", "",
              "Standard setup: bin-muonbivote; 2,000 steps; batch 256; dim 64; "
              "gamma 0.98; tau 64; held seed 777000; 4,096 fresh examples; "
              "sync; PWM, Kawasaki and other variants off; seeds 101 and 202 "
              "(the API's legacy None seed is not a paired-seed protocol).", "",
-             "| Task | Seed | Recorded flips | Measured flips | Frozen direction matches |",
-             "|---|---:|---:|---:|---:|"]
-    for cell in cells:
-        fraction = cell.get("direction_match_fraction")
-        lines.append(f"| {cell['task']} | {cell['seed']} | {cell['recorded_events']} | "
-                     f"{cell['measured_events']} | "
-                     f"{'—' if fraction is None else f'{fraction:.4%}'} |")
-    lines += ["" ,
-             "Loss changes are after minus before; negative is beneficial. Values "
-             "are token-weighted cross-entropy in nats; totals are sums of negative "
-             "per-flip mean loss changes, not cumulative trajectory improvements. "
-             "Largest = top 10% by absolute nominated delta (ceil, stable ties), "
-             "of measured events only. When partial, neither subset is the full population.", "",
-             "| Task | Seed | Subset | n | Nominated mean | Q1 | Median | Q3 | "
+             "Within each task/seed, capture order is chronological step, then "
+             "layer, row and column. Select zero-based capture indices divisible "
+             "by stride = max(1, round-half-up(recorded/2000)). Selection does not "
+             "consult either loss. Already measured sample members are reused.", "",
+             "| Task | Seed | Recorded | Stride | Target sample | Measured | Reused | Outside-sample prior | Direction matches (sample) |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for c in cells:
+        fraction = c.get("direction_match_fraction")
+        vals = [c["task"], c["seed"], c["recorded_events"], c["stride"],
+                c["sample_target"], c["measured_events"], c["reused_from_census"],
+                len(c["supplementary"]["events"]),
+                "—" if fraction is None else f"{fraction:.4%}"]
+        lines.append("| " + " | ".join(map(str, vals)) + " |")
+    lines += ["", "Loss changes are after minus before; negative is beneficial. Values "
+              "are token-weighted cross-entropy in nats; benefit totals are sums of "
+              "negative per-flip mean deltas, not cumulative trajectory "
+              "improvements. Quartiles use linear interpolation. "
+              "The top decile by absolute nominated delta (ceil, stable ties) is "
+              "selected **within the sample**; this replaces the original "
+              "all-flips largest-magnitude aggregate.", ""]
+    table = ["| Task | Seed | Subset | n | Nominated mean | Q1 | Median | Q3 | "
              "Fresh mean | Q1 | Median | Q3 | Fresh harm | Nominated benefit | Fresh benefit |",
              "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     def fmt(x):
         return "—" if x is None else f"{x:.8g}"
-    for cell in cells:
-        for label, stats in cell["summaries"].items():
-            values = [cell["task"], cell["seed"], label, stats["n"],
-                      *[fmt(stats["nominated"][k]) for k in ("mean", "q1", "median", "q3")],
-                      *[fmt(stats["fresh"][k]) for k in ("mean", "q1", "median", "q3")],
-                      fmt(stats["fresh_harm_fraction"]),
-                      fmt(stats["nominated_total_benefit"]), fmt(stats["fresh_total_benefit"])]
-            lines.append("| " + " | ".join(map(str, values)) + " |")
+    def rows(supplementary=False):
+        result = []
+        for c in cells:
+            summaries = c["supplementary"]["summaries"] if supplementary else c["summaries"]
+            for label, stats in summaries.items():
+                if supplementary and label != "all":
+                    continue
+                label = ("supplementary" if supplementary else
+                         "sample" if label == "all" else "sample top decile")
+                vals = [c["task"], c["seed"], label, stats["n"],
+                        *[fmt(stats["nominated"][k]) for k in ("mean", "q1", "median", "q3")],
+                        *[fmt(stats["fresh"][k]) for k in ("mean", "q1", "median", "q3")],
+                        fmt(stats["fresh_harm_fraction"]),
+                        fmt(stats["nominated_total_benefit"]), fmt(stats["fresh_total_benefit"])]
+                result.append("| " + " | ".join(map(str, vals)) + " |")
+        return result
+    lines += table + rows() + ["", "## Supplementary partial (outside the stride sample)", "",
+                               "Previously completed exact evaluations outside the selection; "
+                               "excluded from every sample aggregate.", ""] + table + rows(True)
+    lines += ["", "## Interpretation", ""]
+    for c in cells:
+        n, f = c["summaries"]["all"]["nominated"], c["summaries"]["all"]["fresh"]
+        if n["q1"] is None:
+            continue
+        overlap = max(n["q1"], f["q1"]) <= min(n["q3"], f["q3"])
+        straddle = f["q1"] <= 0 <= f["q3"]
+        if overlap and straddle:
+            message = ("Ambiguous: the central 50% ranges overlap and the fresh "
+                       "quartiles straddle zero. Do not infer purely private "
+                       "patches or shared learning from this sample alone.")
+        else:
+            message = ("The interquartile ranges do not both overlap and straddle "
+                       "zero on the fresh side; inspect the mean, median and harm "
+                       "fraction rather than treating this as a causal verdict.")
+        lines.append(f"- {c['task']} / {c['seed']}: {message}")
     lines += ["", "## Disclaimer", "",
               "The checkpoint is after step 1000; the inclusive window includes "
               "step 1000. Each event toggles its coordinate at the checkpoint, "
@@ -394,6 +474,8 @@ def write_report(path, cells, proof):
               "Distrust the instrument if the telemetry state digests differ, the "
               "two exact loss paths disagree, the event totals disagree with "
               "telemetry, or the window is dominated by direction mismatches. "
+              "The fixed stride could alias periodic layer/coordinate order; "
+              "compare a different stride phase before making a strong claim. "
               "Two seeds and one window cannot establish universal generalization. "
               "Losses use actual FP32 cross-entropy per answer token, accumulated "
               "in FP64 to avoid float32 sum rounding; held evaluation caches only "
@@ -403,48 +485,35 @@ def write_report(path, cells, proof):
     path.write_text("\n".join(lines) + "\n")
 
 
-def snapshot_progress(scratch):
-    """Read the journals without claiming pending deltas were evaluated."""
+def load_capture(scratch, task, seed):
+    name = f"{task}-{seed}"
+    checkpoint = scratch / f"{name}-checkpoint.pt"
+    captured = scratch / f"{name}-capture.pt"
+    if not (captured.exists() and checkpoint.exists()):
+        return None
+    return torch.load(captured, weights_only=True), checkpoint
+
+
+def capture_export(scratch):
+    """All captures, including original batches and exact frozen-bit direction."""
     cells = []
     for task in TASKS:
         for seed in SEEDS:
-            name = f"{task}-{seed}"
-            checkpoint = scratch / f"{name}-checkpoint.pt"
-            captured = scratch / f"{name}-capture.pt"
-            journal = scratch / f"{name}-deltas.jsonl"
-            if not (captured.exists() and checkpoint.exists()):
+            loaded = load_capture(scratch, task, seed)
+            if loaded is None:
                 continue
-            data = torch.load(captured, weights_only=True)
-            saved = torch.load(checkpoint, weights_only=True)
-            bits = saved["trainer"]["state"]
+            data, checkpoint = loaded
+            bits = torch.load(checkpoint, weights_only=True)["trainer"]["state"]
             events = []
-            for e in data["events"]:
+            for index, e in enumerate(data["events"]):
                 layer, row, col = coordinate(e)
                 bit = int(bits[layer][row, col])
-                events.append(dict(**e, checkpoint_bit=bit,
-                                   direction_matches=(1 - bit == e["committed_to"]),
-                                   nominated_delta=None, fresh_delta=None))
-            if journal.exists():
-                with journal.open() as stream:
-                    header = json.loads(next(stream))
-                    assert header == journal_header(task, data, checkpoint, STANDARD["held_n"])
-                    order = list(range(len(events)))
-                    random.Random(93421).shuffle(order)
-                    for i, line in enumerate(stream):
-                        if not line.endswith("\n"):
-                            break  # an in-progress append
-                        e = json.loads(line)
-                        idx = order[i]
-                        assert all(e[k] == v for k, v in data["events"][idx].items())
-                        events[idx] = e
-            measured = [e for e in events if e["fresh_delta"] is not None]
-            cells.append(dict(task=task, seed=seed, events=events,
-                              summaries=summarize(measured),
-                              recorded_events=len(events), measured_events=len(measured),
-                              complete=len(measured) == len(events),
-                              exact_agreement=True if measured else None,
-                              direction_match_fraction=(sum(e["direction_matches"] for e in events)
-                                                        / len(events) if events else None),
+                events.append(dict(**e, capture_index=index, checkpoint_bit=bit,
+                                   direction_matches=(1 - bit == e["committed_to"])))
+            stride = sample_stride(len(events))
+            cells.append(dict(task=task, seed=seed, events=events, stride=stride,
+                              recorded_events=len(events),
+                              sample_target=len(sample_indices(len(events), stride)),
                               batches={s: [t.tolist() for t in b]
                                        for s, b in data["batches"].items()},
                               held_examples=lab.held_set(task, STANDARD["held_n"],
@@ -453,34 +522,80 @@ def snapshot_progress(scratch):
     return cells
 
 
+def snapshot_progress(scratch):
+    """Read only completed sample and supplementary journal entries."""
+    cells = []
+    for task in TASKS:
+        for seed in SEEDS:
+            loaded = load_capture(scratch, task, seed)
+            if loaded is None:
+                continue
+            data, checkpoint = loaded
+            name = f"{task}-{seed}"
+            captured = data["events"]
+            stride = sample_stride(len(captured))
+            order = sample_indices(len(captured), stride)
+            selected = set(order)
+            previous = read_journal(scratch / f"{name}-deltas.jsonl",
+                                    journal_header(task, data, checkpoint, STANDARD["held_n"]),
+                                    captured, census_order(len(captured)))
+            done = read_journal(scratch / f"{name}-stride-{stride}.jsonl",
+                                journal_header(task, data, checkpoint, STANDARD["held_n"], stride),
+                                captured, order)
+            # Include all earlier census entries already in the chosen sample,
+            # even if their sequential sample journal position isn't reached.
+            done.update({i: e for i, e in previous.items() if i in selected})
+            events = [done[i] for i in sorted(done)]
+            extra = [previous[i] for i in sorted(previous) if i not in selected]
+            cells.append(dict(task=task, seed=seed, events=events, stride=stride,
+                              summaries=summarize(events), recorded_events=len(captured),
+                              measured_events=len(events), sample_target=len(order),
+                              complete=len(events) == len(order),
+                              reused_from_census=len(selected & previous.keys()),
+                              supplementary=dict(events=extra, summaries=summarize(extra)),
+                              direction_match_fraction=(sum(e["direction_matches"] for e in events)
+                                                        / len(events) if events else None),
+                              exact_agreement=True if events else None, run=data["run"]))
+    return cells
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=TASKS)
     parser.add_argument("--seed", type=int, choices=SEEDS)
-    parser.add_argument("--output", type=Path, default=REPORTS / "frozen-checkpoint.json")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--scratch", type=Path, help="retain standard training captures for restart")
     parser.add_argument("--capture-only", action="store_true")
+    parser.add_argument("--census", action="store_true", help="measure every event instead of the sample")
     parser.add_argument("--summary", type=Path, help="optional Markdown summary")
     parser.add_argument("--progress", action="store_true",
-                        help="export current scratch journal, with pending deltas null")
+                        help="export checked sample progress, not a complete result")
+    parser.add_argument("--capture-export", action="store_true",
+                        help="export all captured events and batches from scratch")
     args = parser.parse_args()
+    if args.output is None:
+        label = ("capture" if args.capture_export else "progress" if args.progress
+                 else "census" if args.census else "sample")
+        qualifier = "".join(f"-{v}" for v in (args.task, args.seed) if v is not None)
+        args.output = REPORTS / f"frozen-checkpoint-{label}{qualifier}.json"
     torch.set_num_threads(1)
     proof = check_inert()
     print("Telemetry inert:", proof, flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = args.scratch or Path(tmp)
         scratch.mkdir(parents=True, exist_ok=True)
-        if args.progress:
+        if args.progress or args.capture_export:
             if not args.scratch:
-                parser.error("--progress requires --scratch")
-            results = snapshot_progress(scratch)
+                parser.error("export requires --scratch")
+            results = capture_export(scratch) if args.capture_export else snapshot_progress(scratch)
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(dict(base=BASE, config=STANDARD, window=WINDOW,
                                                    checkpoint=CHECKPOINT, telemetry_inert=proof,
-                                                   complete=all(c["complete"] for c in results)
-                                                   and len(results) == 4,
+                                                   complete=len(results) == 4 and
+                                                   (args.capture_export or all(c["complete"] for c in results)),
                                                    cells=results), allow_nan=False) + "\n")
-            if args.summary:
+            if args.summary and not args.capture_export:
+                args.summary.parent.mkdir(parents=True, exist_ok=True)
                 write_report(args.summary, results, proof)
             return
         results = []
@@ -495,7 +610,11 @@ def main():
                     torch.save(data, captured)
                 print(task, seed, "captured", len(data["events"]), "flips", flush=True)
                 if not args.capture_only:
-                    results.append(dict(task=task, seed=seed, **measure(task, data, checkpoint, journal=scratch / f"{task}-{seed}-deltas.jsonl")))
+                    stride = 1 if args.census else sample_stride(len(data["events"]))
+                    results.append(dict(task=task, seed=seed, **measure(
+                        task, data, checkpoint, stride=stride,
+                        journal=scratch / f"{task}-{seed}-stride-{stride}.jsonl",
+                        previous_journal=scratch / f"{task}-{seed}-deltas.jsonl")))
         if not args.capture_only:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(dict(base=BASE, config=STANDARD, window=WINDOW,
@@ -503,6 +622,12 @@ def main():
                                                  complete=all(c["complete"] for c in results)
                                                  and len(results) == 4,
                                                  cells=results), allow_nan=False) + "\n")
+            if not args.task and not args.seed and not args.census:
+                capture_path = args.output.with_name("frozen-checkpoint-capture.json")
+                capture_path.write_text(json.dumps(dict(base=BASE, config=STANDARD,
+                                                       window=WINDOW, checkpoint=CHECKPOINT,
+                                                       complete=True, cells=capture_export(scratch)),
+                                                  allow_nan=False) + "\n")
             summary = args.summary or (REPORTS / "frozen-checkpoint.md" if not args.task
                                        and not args.seed else None)
             if summary:

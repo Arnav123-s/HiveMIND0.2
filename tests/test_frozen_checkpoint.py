@@ -87,3 +87,32 @@ def test_aggregates():
     assert summary["largest_magnitude"]["fresh_harm_fraction"] == 1.
     assert diag.summarize([])["all"]["n"] == 0
     assert diag.summarize([])["all"]["fresh_harm_fraction"] is None
+
+
+def test_stride_and_prior_reuse(tmp_path):
+    counts = [22347, 22583, 19486, 17916]
+    assert [diag.sample_stride(n) for n in counts] == [11, 11, 10, 9]
+    assert [len(diag.sample_indices(n, diag.sample_stride(n))) for n in counts] == [
+        2032, 2053, 1949, 1991]
+    p = tmp_path / "checkpoint.pt"
+    data = diag.capture("add", 101, p, config=dict(steps=10, bs=8, dim=16,
+                        held_n=8, eval_every=10), window=(5, 6), checkpoint=5)
+    assert len(data["events"]) >= 4
+    data = {**data, "events": data["events"][:4]}
+    all_ = diag.measure("add", data, p, held_n=8)
+    old = tmp_path / "old.jsonl"
+    import json
+    order = diag.census_order(4)
+    with old.open("w") as f:
+        f.write(json.dumps(diag.journal_header("add", data, p, 8)) + "\n")
+        for idx in order:
+            e = dict(all_["events"][idx])
+            e.pop("capture_index")
+            f.write(json.dumps(e) + "\n")
+    sample = diag.measure("add", data, p, held_n=8, stride=2, previous_journal=old)
+    assert sample["events"] == all_["events"][::2]
+    assert sample["supplementary"]["events"] == all_["events"][1::2]
+    assert sample["reused_from_census"] == 2
+    assert sample["recorded_events"] == 4
+    assert sample["sample_target"] == sample["measured_events"] == 2
+    assert sample["summaries"]["all"]["n"] == 2
