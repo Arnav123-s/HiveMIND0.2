@@ -22,6 +22,7 @@ MIN_DISTANCE = 8
 MIN_SUPPORT = 12
 MIN_LIFT = .10
 OUTCOMES = ("flipped", "cap_exceeded", "headroom_rejected", "threshold_noop", "quarantined")
+EXPIRY_OUTCOMES = ("expiry_committed", "expiry_blocked_into_freeze", "expiry_blocked_and_deferred")
 WIRES = tuple(1 << i for i in range(WIDTH))
 MASK64 = (1 << WIDTH) - 1
 
@@ -238,6 +239,7 @@ class Probation:
     minted: int
     event: int
     hits: dict[int, bool] = field(default_factory=dict)
+    next_settlement: int | None = None
 
 
 @dataclass(slots=True)
@@ -363,18 +365,20 @@ def expire_or_freeze(p, t, x, y):
         s = item.switches[0]
         if t.event > item.event and (x ^ item.minted).bit_count() >= MIN_DISTANCE and fires(x, s, p):
             item.hits.setdefault(x, y == s.vote)
-        if t.event - item.event < TTL:
+        if t.event < (item.next_settlement if item.next_settlement is not None else item.event + TTL):
             continue
-        t.pool.remove(item)
         ids = {s.id for s in item.switches}
         remain = tuple(s for s in p.provisional if s.id not in ids)
         # Check against counterfactual margins without the provisional group.
         r = active_reach(ledger, s, p)
+        # Minted groups share an identical scope and vote; their net removal
+        # is a single signed dose on the active reach, just like an addition.
+        removal_safe = ledger.headroom(r, -s.vote) >= len(ids)
+        correct_before = (ledger.margin[:ledger.n] > 0) | (
+            (ledger.margin[:ledger.n] == 0) & (ledger.y[:ledger.n] == -1))
         trial = ledger.margin.copy()
         ledger.delta(r, -s.vote * len(ids), trial)
         good = len(item.hits) >= 2 and sum(item.hits.values()) / len(item.hits) >= .80
-        t.fresh_hits += sum(item.hits.values())
-        t.fresh_trials += len(item.hits)
         freeze = good and ledger.headroom(r, s.vote, trial) >= len(ids)
         new_switches = item.switches
         if freeze and s.link:
@@ -404,6 +408,10 @@ def expire_or_freeze(p, t, x, y):
                     else:
                         freeze = False
                     break
+        if freeze or removal_safe:
+            t.pool.remove(item)
+            t.fresh_hits += sum(item.hits.values())
+            t.fresh_trials += len(item.hits)
         if freeze:
             p = replace(p, provisional=remain, frozen=p.frozen + new_switches)
             t.frozen_fresh_hits += sum(item.hits.values()) * len(ids)
@@ -411,12 +419,26 @@ def expire_or_freeze(p, t, x, y):
             t.frozen_count += len(ids)
             t.admitted_links += sum(a.link is not None for a in new_switches)
             t.bystander_links += sum(a.link is not None and bool(a.link.pair.mask >> 56) for a in new_switches)
-            changes.append({"outcome": "frozen", "ids": sorted(ids), "switches": [asdict(a) for a in new_switches]})
-        else:
+            changes.append({"outcome": "frozen", "ids": sorted(ids), "switches": [asdict(a) for a in new_switches],
+                            "expiry_outcome": None if removal_safe else "expiry_blocked_into_freeze"})
+        elif removal_safe:
             ledger.margin[:] = trial
             p = replace(p, provisional=remain)
             t.expired_count += len(ids)
-            changes.append({"outcome": "expired", "ids": sorted(ids), "switches": []})
+            changes.append({"outcome": "expired", "ids": sorted(ids), "switches": [],
+                            "expiry_outcome": "expiry_committed"})
+        else:
+            # Do not force a permanent admission that failed existing freeze
+            # criteria. Keep votes and hits intact, retry at the next TTL window.
+            item.next_settlement = t.event + TTL
+            changes.append({"outcome": "deferred", "ids": sorted(ids), "switches": [],
+                            "expiry_outcome": "expiry_blocked_and_deferred",
+                            "next_settlement": item.next_settlement})
+        correct_after = (ledger.margin[:ledger.n] > 0) | (
+            (ledger.margin[:ledger.n] == 0) & (ledger.y[:ledger.n] == -1))
+        losses = int((correct_before & ~correct_after).sum())
+        changes[-1]["ledger_correct_to_wrong"] = losses
+        assert losses == 0, "guarded probation settlement damaged a correct ledger record"
     return p, changes
 
 
@@ -442,7 +464,8 @@ def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
     correct_before = correct(live.margin)
     p, lifecycle = expire_or_freeze(p, t, x, y)
     correct_after_lifecycle = correct(live.margin)
-    lifecycle_losses = int((correct_before & ~correct_after_lifecycle).sum())
+    lifecycle_losses = sum(change["ledger_correct_to_wrong"] for change in lifecycle)
+    assert lifecycle_losses == 0 and not (correct_before & ~correct_after_lifecycle).any()
     score = predict(x, p)
     t.error = (score > 0) != (y == 1)
     t.emotion = min(100, t.emotion + 1) if t.error else max(0, t.emotion - 1)
@@ -531,7 +554,9 @@ def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
     return p, {"event": t.event, "phase": phase, "x": f"{x:016x}", "label": y,
                "before": before, "repair_before": score, "after": final,
                "requested_dose": required, "realised_net_votes": realised, "lifecycle_net_votes": y * (score-before), "outcome": outcome,
-               "lifecycle": lifecycle, "committed_switches": [asdict(a) for a in committed_switches],
+               "lifecycle": lifecycle,
+               "expiry_outcomes": {k: sum(c["expiry_outcome"] == k for c in lifecycle) for k in EXPIRY_OUTCOMES},
+               "committed_switches": [asdict(a) for a in committed_switches],
                "committed_mutes": [asdict(a) for a in committed_mutes],
                "ledger_correct_to_wrong_lifecycle": lifecycle_losses,
                "ledger_correct_to_wrong_commit": commit_losses, "frozen": len(p.frozen), "provisional": len(p.provisional),
@@ -692,6 +717,8 @@ def run_arm(seed, arm, events=1000, heldout=1000, probes=800):
             "probe_c2w_curve": c2w, "probe_w2c_curve": w2c,
             "rare_margin_trajectory": trajectory,
             "outcomes_b": counts, "outcomes_a": dict(Counter(row["outcome"] for row in logs[:events])),
+            "expiry_outcomes_a": {k: sum(row["expiry_outcomes"][k] for row in logs[:events]) for k in EXPIRY_OUTCOMES},
+            "expiry_outcomes_b": {k: sum(row["expiry_outcomes"][k] for row in bs) for k in EXPIRY_OUTCOMES},
             "fresh_hits": t.frozen_fresh_hits, "fresh_trials": t.frozen_fresh_trials,
             "frozen_live_hits": t.frozen_live_hits, "frozen_live_trials": t.frozen_live_trials,
             "frozen_live_correct": t.frozen_live_correct,
@@ -763,6 +790,10 @@ def summarize(rows):
             "headroom_rejected": sum(r["outcomes_b"]["headroom_rejected"] for r in rs),
             "cap_exceeded_fraction_all": sum(r["outcomes_b"]["cap_exceeded"]+r["outcomes_a"].get("cap_exceeded", 0) for r in rs)/(2*n),
             "headroom_rejected_all": sum(r["outcomes_b"]["headroom_rejected"]+r["outcomes_a"].get("headroom_rejected", 0) for r in rs),
+            "expiry_outcomes_a": {k: sum(r["expiry_outcomes_a"][k] for r in rs) for k in EXPIRY_OUTCOMES},
+            "expiry_outcomes_b": {k: sum(r["expiry_outcomes_b"][k] for r in rs) for k in EXPIRY_OUTCOMES},
+            "ledger_guarded_losses_all": sum(e["ledger_correct_to_wrong_commit"] + e["ledger_correct_to_wrong_lifecycle"]
+                                             for r in rs for e in r["event_log"]),
             "ledger_lifecycle_losses_b": sum(e["ledger_correct_to_wrong_lifecycle"] for r in rs for e in r["event_log"] if e["phase"] == 1),
             "ledger_commit_losses_b": sum(e["ledger_correct_to_wrong_commit"] for r in rs for e in r["event_log"] if e["phase"] == 1),
             "heldout_b_median": float(np.median([r["heldout_b"]/r["heldout_n"] for r in rs])),
@@ -843,6 +874,7 @@ def main():
                              "ledger_capacity": 20_000, "events_per_phase": 1000, "heldout_per_phase": 1000,
                              "probe_n": 800, "seeds": args.seeds, "diagnostic_seeds": args.diagnostic_seeds,
                              "numpy_version": np.__version__, "phase_visible_to_predictor": False,
+                             "expiry_policy": "guard_removal_defer_until_next_ttl_unless_existing_freeze_passes",
                              "diagnostic_bystander_bits": list(range(56,64)), "diagnostic_bystander_probability": .90},
             "summary": summary, "runs": rows}
     args.output.parent.mkdir(parents=True, exist_ok=True)
