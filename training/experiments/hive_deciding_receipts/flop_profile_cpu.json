@@ -1,0 +1,102 @@
+{
+  "torch": "2.15.0+cpu",
+  "device": "cpu",
+  "hardware": {
+    "device": "cpu",
+    "torch": "2.15.0+cpu",
+    "cuda": null,
+    "name": "x86_64"
+  },
+  "batch": 256,
+  "gamma": 0.98,
+  "tau": 64,
+  "measurements": {
+    "32": {
+      "steps_flops": [
+        1122383565,
+        1122383565,
+        1122383565
+      ],
+      "mean_step_flops": 1122383565,
+      "widths": [
+        15,
+        15,
+        15
+      ]
+    },
+    "64": {
+      "steps_flops": [
+        5681696141,
+        5681696141,
+        5681696141
+      ],
+      "mean_step_flops": 5681696141,
+      "widths": [
+        21,
+        21,
+        21
+      ]
+    },
+    "160": {
+      "steps_flops": [
+        33782895053,
+        33782895053,
+        33782895053
+      ],
+      "mean_step_flops": 33782895053,
+      "widths": [
+        21,
+        21,
+        21
+      ]
+    },
+    "child32": {
+      "steps_flops": [
+        2802562765,
+        2802562765,
+        2802562765
+      ],
+      "mean_step_flops": 2802562765,
+      "widths": [
+        35,
+        35,
+        35
+      ]
+    },
+    "grammar64": {
+      "steps_flops": [
+        11448536461,
+        11148987789,
+        11148987789
+      ],
+      "mean_step_flops": 11248837346.333334,
+      "widths": [
+        41,
+        40,
+        40
+      ]
+    },
+    "adapt160": {
+      "steps_flops": [
+        61993439693,
+        65186927053,
+        65186927053
+      ],
+      "mean_step_flops": 64122431266.333336,
+      "widths": [
+        39,
+        41,
+        41
+      ]
+    }
+  },
+  "ratio_160_to_64": 5.945917242778506,
+  "ratio_router_to_64": 0.19754375051856543,
+  "ratio_child_to_64": 0.49326164149755786,
+  "ratio_grammar_to_64": 1.9798378982571736,
+  "ratio_adapt_to_64": 11.285790312441373,
+  "b1_steps": 1933,
+  "a_matched_steps": 1681,
+  "b1_target_64_steps": 11498.771875259283,
+  "flop_convention": "torch profiler attributed arithmetic FLOPs; excludes unsupported operators and calibration fitting"
+}

@@ -1,0 +1,59 @@
+USDT:2026-12-07 11:43:25 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:26 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:26 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:26 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:27 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:27 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:28 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:28 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:29 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:29 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:30 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:30 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:31 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:31 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:32 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:33 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:34 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:34 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:35 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:35 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:35 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:36 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:36 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:36 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:37 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:37 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:38 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:38 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:39 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:39 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:40 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:41 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:41 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:42 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-07 11:43:43 4660:4660 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:43:44 4660:4660 SyncActivityProfilerHandler.cpp:46] profiler_stop
+PROFILE {"torch": "2.15.0+cpu", "device": "cpu", "hardware": {"device": "cpu", "torch": "2.15.0+cpu", "cuda": null, "name": "x86_64"}, "batch": 256, "gamma": 0.98, "tau": 64, "measurements": {"32": {"steps_flops": [1122383565, 1122383565, 1122383565], "mean_step_flops": 1122383565, "widths": [15, 15, 15]}, "64": {"steps_flops": [5681696141, 5681696141, 5681696141], "mean_step_flops": 5681696141, "widths": [21, 21, 21]}, "160": {"steps_flops": [33782895053, 33782895053, 33782895053], "mean_step_flops": 33782895053, "widths": [21, 21, 21]}, "child32": {"steps_flops": [2802562765, 2802562765, 2802562765], "mean_step_flops": 2802562765, "widths": [35, 35, 35]}, "grammar64": {"steps_flops": [11448536461, 11148987789, 11148987789], "mean_step_flops": 11248837346.333334, "widths": [41, 40, 40]}, "adapt160": {"steps_flops": [61993439693, 65186927053, 65186927053], "mean_step_flops": 64122431266.333336, "widths": [39, 41, 41]}}, "ratio_160_to_64": 5.945917242778506, "ratio_router_to_64": 0.19754375051856543, "ratio_child_to_64": 0.49326164149755786, "ratio_grammar_to_64": 1.9798378982571736, "ratio_adapt_to_64": 11.285790312441373, "b1_steps": 1933, "a_matched_steps": 1681, "b1_target_64_steps": 11498.771875259283, "flop_convention": "torch profiler attributed arithmetic FLOPs; excludes unsupported operators and calibration fitting"}
+A: 20 steps loss=2.594604253768921
+B2: 20 steps loss=2.318558692932129
+G0: 10 steps loss=6.689990997314453
+root: 10 steps loss=0.001343371463008225
+add-prefix: 9 steps loss=5.614272117614746
+add-disjoint: 10 steps loss=5.197649002075195
+add-overlap: 10 steps loss=6.165229320526123
+sub-prefix: 9 steps loss=4.307306289672852
+sub-disjoint: 10 steps loss=3.915149688720703
+sub-overlap: 10 steps loss=5.434898376464844
+mul-prefix: 9 steps loss=3.589553117752075
+mul-disjoint: 10 steps loss=3.1123929023742676
+mul-overlap: 10 steps loss=6.031933307647705
+logic-prefix: 9 steps loss=0.9311021566390991
+logic-disjoint: 10 steps loss=0.5599543452262878
+logic-overlap: 10 steps loss=7.388760566711426
+copyrev-prefix: 9 steps loss=10.80046558380127
+copyrev-disjoint: 10 steps loss=10.657648086547852
+copyrev-overlap: 10 steps loss=10.749932289123535
+child: 5 steps loss=0.07353018969297409
+grammar: 8 steps loss=8.181757926940918
+B2-adapt: 21 steps loss=7.1591668128967285

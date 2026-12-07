@@ -1,0 +1,113 @@
+{
+  "environment": "cpu",
+  "torch": "2.15.0+cpu",
+  "operating_points": {
+    "add": {
+      "threshold": 0.05261043625723452,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "sub": {
+      "threshold": 0.03812958916278117,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "mul": {
+      "threshold": 0.06688712170979622,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "logic": {
+      "threshold": 0.15311155929851708,
+      "positives": 117,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 21,
+      "flags": 117,
+      "n": 120,
+      "correct_anchor_n": 3
+    },
+    "copyrev": {
+      "threshold": 0.04022435329112704,
+      "positives": 96,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 2,
+      "flags": 98,
+      "n": 120,
+      "correct_anchor_n": 0
+    },
+    "root_temperature": 4.0
+  },
+  "control": {
+    "add": {
+      "threshold": 0.04929956989917104,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "sub": {
+      "threshold": 0.03162448958269236,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "mul": {
+      "threshold": 0.06901587822380466,
+      "positives": 119,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 23,
+      "flags": 119,
+      "n": 120,
+      "correct_anchor_n": 1
+    },
+    "logic": {
+      "threshold": 0.06391794377756266,
+      "positives": 116,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 20,
+      "flags": 116,
+      "n": 120,
+      "correct_anchor_n": 4
+    },
+    "copyrev": {
+      "threshold": 0.036297291581068016,
+      "positives": 96,
+      "deliberate_misroutes": 96,
+      "anchor_n": 24,
+      "anchor_flags": 2,
+      "flags": 98,
+      "n": 120,
+      "correct_anchor_n": 0
+    },
+    "root_temperature": 4.0
+  },
+  "fast_dispatch_confidence_min": 0.85,
+  "router_birth_error_max": 0.15,
+  "split": "sha256 canonical prompt buckets 0,1"
+}

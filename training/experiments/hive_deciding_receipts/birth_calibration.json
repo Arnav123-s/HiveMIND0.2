@@ -1,0 +1,18 @@
+{
+  "child_error": 0.0,
+  "temperature": 0.5,
+  "admitted": true,
+  "self_verification_error": 0.0,
+  "probe": {
+    "threshold": 0.0005978039907544577,
+    "positives": 60,
+    "deliberate_misroutes": 60,
+    "anchor_n": 12,
+    "anchor_flags": 1,
+    "flags": 61,
+    "n": 72,
+    "correct_anchor_n": 0
+  },
+  "step": 5,
+  "router_birth_error_max": 0.15
+}

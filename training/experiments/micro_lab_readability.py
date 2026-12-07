@@ -170,7 +170,10 @@ def fit_linear_probe(x, y, train, classes):
     optimizer = torch.optim.LBFGS([weight, bias], max_iter=150,
                                   line_search_fn="strong_wolfe")
 
+    calls = 0
     def closure():
+        nonlocal calls
+        calls += 1
         optimizer.zero_grad()
         loss = F.cross_entropy(xtr @ weight + bias, ytr) + .0005 * weight.square().sum()
         loss.backward()
@@ -182,6 +185,7 @@ def fit_linear_probe(x, y, train, classes):
         xte = (torch.from_numpy(features).double() - mean) / std
         return (xte @ weight + bias).softmax(-1).numpy()
 
+    probabilities.frozen_state = dict(mean=mean.detach(), std=std.detach(), weight=weight.detach(), bias=bias.detach(), closure_calls=calls, n=len(train))
     return probabilities
 
 

@@ -227,7 +227,7 @@ class Tiny(nn.Module):
         self.d = d
     def forward(self, x, pad_mask=None, pos_off=None):
         T = x.shape[1]
-        pos = torch.arange(T)[None, :]
+        pos = torch.arange(T, device=x.device)[None, :]
         if pos_off is not None:
             pos = (pos - pos_off[:, None]).clamp(min=0)
         h = self.tok(x) + self.pos(pos)
@@ -596,12 +596,13 @@ class BiVote:
         self._bseen = []      # per-bucket unique-flip mask per layer (trace)
         self._bflips = 0
         self.buckets = []     # [step, bucket_flips, bucket_unique, cum_U, cum_F]
-        gen = torch.Generator().manual_seed(seed)
+        device = self.layers[0].weight.device
+        gen = torch.Generator(device=device).manual_seed(seed)
         with torch.no_grad():
             for li, m in enumerate(self.layers):
                 w0 = m.weight.data
                 n = w0.shape[1]
-                log_a0 = torch.full((w0.shape[0],), math.log(2.0 / math.sqrt(n)))
+                log_a0 = torch.full((w0.shape[0],), math.log(2.0 / math.sqrt(n)), device=device)
                 if alpha_beta_adamw:
                     a0 = log_a0.exp()
                     self.alpha_0.append(a0)
@@ -609,11 +610,11 @@ class BiVote:
                 else:
                     self.log_a.append(nn.Parameter(log_a0))
                 self.beta.append(nn.Parameter(
-                    torch.full((w0.shape[0],), -1.0 / math.sqrt(n))))
+                    torch.full((w0.shape[0],), -1.0 / math.sqrt(n), device=device)))
                 self.state.append((w0 > 0).float())
                 self._last_flip.append(torch.full_like(w0, -4, dtype=torch.int32))
                 self.evid.append(torch.randint(
-                    -32, 33, w0.shape, dtype=torch.int16, generator=gen))
+                    -32, 33, w0.shape, dtype=torch.int16, generator=gen, device=device))
                 if counter_bits == 4:
                     self.evid[-1] = (self.evid[-1].float() * self.tau_scale).round().clamp(-8, 7).to(torch.int16)
                 if servo:
@@ -641,7 +642,7 @@ class BiVote:
             self.opt = torch.optim.AdamW(
                 [{"params": shared, "lr": lr_shared},
                  {"params": self.log_a + self.beta, "lr": lr_ab}], betas=(0.9, 0.95))
-        self.rng = torch.Generator().manual_seed(seed + 1)
+        self.rng = torch.Generator(device=device).manual_seed(seed + 1)
         self.install()
         if lowbit_dw or ternary_dw or b_filter:
             for i, m in enumerate(self.layers):
@@ -891,7 +892,7 @@ class BiVote:
                 + eta * self.eta_mult[i] * gt * self.tau_scale
         fl = torch.floor(val)
         frac = val - fl
-        sr = fl + (torch.rand(val.shape, generator=self.rng) < frac).float()
+        sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device) < frac).float()
         e = sr.clamp(-8, 7).to(torch.int16) if self.counter_bits == 4 else sr.clamp(-127, 127).to(torch.int16)
         return e
 

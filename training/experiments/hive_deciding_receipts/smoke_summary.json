@@ -1,0 +1,1727 @@
+{
+  "profile": {
+    "torch": "2.15.0+cpu",
+    "device": "cpu",
+    "hardware": {
+      "device": "cpu",
+      "torch": "2.15.0+cpu",
+      "cuda": null,
+      "name": "x86_64"
+    },
+    "batch": 256,
+    "gamma": 0.98,
+    "tau": 64,
+    "measurements": {
+      "32": {
+        "steps_flops": [
+          1122383565,
+          1122383565,
+          1122383565
+        ],
+        "mean_step_flops": 1122383565,
+        "widths": [
+          15,
+          15,
+          15
+        ]
+      },
+      "64": {
+        "steps_flops": [
+          5681696141,
+          5681696141,
+          5681696141
+        ],
+        "mean_step_flops": 5681696141,
+        "widths": [
+          21,
+          21,
+          21
+        ]
+      },
+      "160": {
+        "steps_flops": [
+          33782895053,
+          33782895053,
+          33782895053
+        ],
+        "mean_step_flops": 33782895053,
+        "widths": [
+          21,
+          21,
+          21
+        ]
+      },
+      "child32": {
+        "steps_flops": [
+          2802562765,
+          2802562765,
+          2802562765
+        ],
+        "mean_step_flops": 2802562765,
+        "widths": [
+          35,
+          35,
+          35
+        ]
+      },
+      "grammar64": {
+        "steps_flops": [
+          11448536461,
+          11148987789,
+          11148987789
+        ],
+        "mean_step_flops": 11248837346.333334,
+        "widths": [
+          41,
+          40,
+          40
+        ]
+      },
+      "adapt160": {
+        "steps_flops": [
+          61993439693,
+          65186927053,
+          65186927053
+        ],
+        "mean_step_flops": 64122431266.333336,
+        "widths": [
+          39,
+          41,
+          41
+        ]
+      }
+    },
+    "ratio_160_to_64": 5.945917242778506,
+    "ratio_router_to_64": 0.19754375051856543,
+    "ratio_child_to_64": 0.49326164149755786,
+    "ratio_grammar_to_64": 1.9798378982571736,
+    "ratio_adapt_to_64": 11.285790312441373,
+    "b1_steps": 1933,
+    "a_matched_steps": 1681,
+    "b1_target_64_steps": 11498.771875259283,
+    "flop_convention": "torch profiler attributed arithmetic FLOPs; excludes unsupported operators and calibration fitting"
+  },
+  "results": [
+    {
+      "seed": 101,
+      "smoke": true,
+      "decision_status": "illustrative only",
+      "b1_checkpoint": 3,
+      "suite1": {
+        "A": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "mul": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "logic": {
+              "hits": 2,
+              "N": 12,
+              "em": 16.666666666666668
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 6.666666666666667,
+          "hits": 4,
+          "N": 60,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 842405632.0
+        },
+        "B1": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 2,
+              "N": 12,
+              "em": 16.666666666666668
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 3.3333333333333335,
+          "hits": 2,
+          "N": 60,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 20309911680.0
+        },
+        "B2": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "logic": {
+              "hits": 3,
+              "N": 12,
+              "em": 25.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 6.666666666666667,
+          "hits": 4,
+          "N": 60,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 7047704960.0
+        },
+        "C": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 1.6666666666666667,
+          "hits": 1,
+          "N": 60,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "R": 0,
+          "H": 6,
+          "net_gain": -10.0,
+          "harm": 10.0,
+          "routing_errors": 8,
+          "routing_error": 0.13333333333333333,
+          "escalations": 53,
+          "wasted_escalations": 45,
+          "correct_cell_traffic": 52,
+          "fallback_n": 53,
+          "fallback_rate": 0.8833333333333333,
+          "g0_delivery_rate": 0.03333333333333333,
+          "novelty_n": 53,
+          "inference_flops": 6808181744.0,
+          "inference_components": {
+            "root": 47601792.0,
+            "G0_scout": 116548608.0,
+            "specialist": 1987020032.0,
+            "runner_up": 2474406400.0,
+            "G0_witness": 2182499072.0,
+            "child": 0.0,
+            "probe_matmul": 105840.0
+          },
+          "inference_ratio": 8.081833128105202,
+          "literal_prefill_ratio": 40.056663273943734,
+          "old_to_new_misroutes": 0,
+          "margin_B1": -1.6666666666666667,
+          "margin_B2": -5.0
+        }
+      },
+      "suite2a": {
+        "A": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 0.0,
+          "hits": 0,
+          "N": 96,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 1087152640.0
+        },
+        "B1": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 0.0,
+          "hits": 0,
+          "N": 96,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 27237479680.0
+        },
+        "B2": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 0.0,
+          "hits": 0,
+          "N": 96,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "inference_flops": 4737175680.0
+        },
+        "C": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 0.0,
+          "hits": 0,
+          "N": 96,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "R": 0,
+          "H": 0,
+          "net_gain": 0.0,
+          "harm": 0.0,
+          "routing_errors": 51,
+          "routing_error": 0.53125,
+          "escalations": 93,
+          "wasted_escalations": 42,
+          "correct_cell_traffic": 45,
+          "fallback_n": 93,
+          "fallback_rate": 0.96875,
+          "g0_delivery_rate": 0.0,
+          "novelty_n": 92,
+          "inference_flops": 9280200656.0,
+          "inference_components": {
+            "root": 58394496.0,
+            "G0_scout": 199866112.0,
+            "specialist": 2935902208.0,
+            "runner_up": 3105809152.0,
+            "G0_witness": 2980026368.0,
+            "child": 0.0,
+            "probe_matmul": 202320.0
+          },
+          "inference_ratio": 8.53624441918294,
+          "literal_prefill_ratio": 44.351115987589296,
+          "old_to_new_misroutes": 0
+        },
+        "disjoint": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 24,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 0.0,
+          "hits": 0,
+          "N": 96,
+          "critical_hits": 0,
+          "critical_N": 0,
+          "R": 0,
+          "H": 0,
+          "net_gain": 0.0,
+          "harm": 0.0,
+          "routing_errors": 51,
+          "routing_error": 0.53125,
+          "escalations": 91,
+          "wasted_escalations": 40,
+          "correct_cell_traffic": 45,
+          "fallback_n": 91,
+          "fallback_rate": 0.9479166666666666,
+          "g0_delivery_rate": 0.0,
+          "novelty_n": 91,
+          "inference_flops": 9393505296.0,
+          "inference_components": {
+            "root": 58394496.0,
+            "G0_scout": 199866112.0,
+            "specialist": 3181939200.0,
+            "runner_up": 3106778112.0,
+            "G0_witness": 2846326016.0,
+            "child": 0.0,
+            "probe_matmul": 201360.0
+          },
+          "inference_ratio": 8.640465883429211,
+          "literal_prefill_ratio": 44.89261152382246,
+          "old_to_new_misroutes": 0
+        },
+        "overlap_gain": 0.0,
+        "overlap_macro_gain": 0.0,
+        "overlap_revoked": 0,
+        "overlap": {
+          "add": {
+            "pilot_accuracy": {
+              "add": 0.0,
+              "sub": 0.0,
+              "mul": 0.0,
+              "logic": 0.0,
+              "copyrev": 0.0
+            },
+            "earned": [
+              "sub",
+              "mul"
+            ],
+            "fraction": 0.05,
+            "disjoint_anchor": 0.0,
+            "overlap_anchor": 0.0,
+            "revoked": false,
+            "fresh_retained_accuracy": 0.0,
+            "deployed_fresh_accuracy": 0.0
+          },
+          "sub": {
+            "pilot_accuracy": {
+              "add": 0.0,
+              "sub": 0.0,
+              "mul": 0.0,
+              "logic": 0.0,
+              "copyrev": 0.0
+            },
+            "earned": [
+              "add",
+              "mul"
+            ],
+            "fraction": 0.05,
+            "disjoint_anchor": 0.0,
+            "overlap_anchor": 0.0,
+            "revoked": false,
+            "fresh_retained_accuracy": 0.0,
+            "deployed_fresh_accuracy": 0.0
+          },
+          "mul": {
+            "pilot_accuracy": {
+              "add": 0.0,
+              "sub": 0.0,
+              "mul": 0.0,
+              "logic": 0.0,
+              "copyrev": 0.0
+            },
+            "earned": [
+              "add",
+              "sub"
+            ],
+            "fraction": 0.05,
+            "disjoint_anchor": 8.333333333333332,
+            "overlap_anchor": 8.333333333333332,
+            "revoked": false,
+            "fresh_retained_accuracy": 0.0,
+            "deployed_fresh_accuracy": 0.0
+          },
+          "logic": {
+            "pilot_accuracy": {
+              "add": 0.0,
+              "sub": 0.0,
+              "mul": 0.0,
+              "logic": 0.0,
+              "copyrev": 0.0
+            },
+            "earned": [
+              "add",
+              "sub"
+            ],
+            "fraction": 0.05,
+            "disjoint_anchor": 33.33333333333333,
+            "overlap_anchor": 33.33333333333333,
+            "revoked": false,
+            "fresh_retained_accuracy": 25.0,
+            "deployed_fresh_accuracy": 25.0
+          },
+          "copyrev": {
+            "pilot_accuracy": {
+              "add": 0.0,
+              "sub": 0.0,
+              "mul": 0.0,
+              "logic": 0.0,
+              "copyrev": 0.0
+            },
+            "earned": [
+              "add",
+              "sub"
+            ],
+            "fraction": 0.05,
+            "disjoint_anchor": 0.0,
+            "overlap_anchor": 0.0,
+            "revoked": false,
+            "fresh_retained_accuracy": 0.0,
+            "deployed_fresh_accuracy": 0.0
+          }
+        }
+      },
+      "suite2b": {
+        "A": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "mul": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "logic": {
+              "hits": 2,
+              "N": 12,
+              "em": 16.666666666666668
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "grammar": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 5.555555555555556,
+          "hits": 4,
+          "N": 72,
+          "critical_hits": 0,
+          "critical_N": 4,
+          "inference_flops": 1724091136.0
+        },
+        "B1": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 2,
+              "N": 12,
+              "em": 16.666666666666668
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "grammar": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 2.777777777777778,
+          "hits": 2,
+          "N": 72,
+          "critical_hits": 0,
+          "critical_N": 4,
+          "inference_flops": 31977892480.0
+        },
+        "B2": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "logic": {
+              "hits": 3,
+              "N": 12,
+              "em": 25.0
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "grammar": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 5.555555555555555,
+          "hits": 4,
+          "N": 72,
+          "critical_hits": 0,
+          "critical_N": 4,
+          "inference_flops": 9182441600.0
+        },
+        "C": {
+          "by_family": {
+            "add": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "sub": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "mul": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "logic": {
+              "hits": 1,
+              "N": 12,
+              "em": 8.333333333333334
+            },
+            "copyrev": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            },
+            "grammar": {
+              "hits": 0,
+              "N": 12,
+              "em": 0.0
+            }
+          },
+          "macro_em": 1.388888888888889,
+          "hits": 1,
+          "N": 72,
+          "critical_hits": 0,
+          "critical_N": 4,
+          "R": 0,
+          "H": 6,
+          "net_gain": -8.333333333333334,
+          "harm": 8.333333333333334,
+          "routing_errors": 8,
+          "routing_error": 0.1111111111111111,
+          "escalations": 58,
+          "wasted_escalations": 50,
+          "correct_cell_traffic": 64,
+          "fallback_n": 58,
+          "fallback_rate": 0.8055555555555556,
+          "g0_delivery_rate": 0.027777777777777776,
+          "novelty_n": 58,
+          "inference_flops": 8868876176.0,
+          "inference_components": {
+            "root": 82018432.0,
+            "G0_scout": 235516928.0,
+            "specialist": 3294893056.0,
+            "runner_up": 2608962304.0,
+            "G0_witness": 2565338624.0,
+            "child": 82018432.0,
+            "probe_matmul": 128400.0
+          },
+          "inference_ratio": 5.144087798384226,
+          "literal_prefill_ratio": 30.695365100594433,
+          "old_to_new_misroutes": 0
+        },
+        "child_unlabeled_test_error": 0.0,
+        "child_unlabeled_old_to_new": 0,
+        "child_error": 0.0,
+        "self_verification_error": 0.0,
+        "child_certification_n": 24,
+        "child_admitted": true,
+        "child_step": 5,
+        "C_retention_drop": 0.0,
+        "B2_retention_drop": 0.0,
+        "retention_advantage": 0.0,
+        "rollback_identical": true,
+        "index_versions": [
+          [
+            [
+              "add",
+              1
+            ],
+            [
+              "sub",
+              1
+            ],
+            [
+              "mul",
+              1
+            ],
+            [
+              "logic",
+              1
+            ],
+            [
+              "copyrev",
+              1
+            ]
+          ],
+          [
+            [
+              "add",
+              1
+            ],
+            [
+              "sub",
+              1
+            ],
+            [
+              "mul",
+              1
+            ],
+            [
+              "logic",
+              1
+            ],
+            [
+              "copyrev",
+              1
+            ],
+            [
+              "grammar",
+              2
+            ]
+          ]
+        ]
+      },
+      "decisions": {
+        "overall": "kill",
+        "subtraction": "kill",
+        "margin_B1": "kill",
+        "margin_B2": "kill",
+        "depth1_compute": "kill",
+        "overlap": "kill",
+        "escalation": "kill",
+        "child_router": "pass",
+        "retention": "kill",
+        "depth2_compute": "kill"
+      },
+      "training_ledger": [
+        {
+          "name": "A",
+          "steps": 20,
+          "dim64_step_equivalents": 20,
+          "units": 0.002,
+          "group": "suite1"
+        },
+        {
+          "name": "B2",
+          "steps": 20,
+          "dim64_step_equivalents": 118.91834485557013,
+          "units": 0.011891834485557013,
+          "group": "suite1"
+        },
+        {
+          "name": "B1 checkpoint within B2 (not additional)",
+          "steps": 3,
+          "dim64_step_equivalents": 17.83775172833552,
+          "units": 0.001783775172833552,
+          "group": "checkpoint only"
+        },
+        {
+          "name": "C G0",
+          "steps": 10,
+          "dim64_step_equivalents": 10,
+          "units": 0.001,
+          "group": "suite1"
+        },
+        {
+          "name": "C fast/root router",
+          "steps": 10,
+          "dim64_step_equivalents": 1.9754375051856543,
+          "units": 0.00019754375051856543,
+          "group": "suite1"
+        },
+        {
+          "name": "C add common prefix",
+          "steps": 9,
+          "dim64_step_equivalents": 9,
+          "units": 0.0009,
+          "group": "suite1"
+        },
+        {
+          "name": "paired disjoint add suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "overlap control"
+        },
+        {
+          "name": "C add overlap suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "suite1"
+        },
+        {
+          "name": "C sub common prefix",
+          "steps": 9,
+          "dim64_step_equivalents": 9,
+          "units": 0.0009,
+          "group": "suite1"
+        },
+        {
+          "name": "paired disjoint sub suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "overlap control"
+        },
+        {
+          "name": "C sub overlap suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "suite1"
+        },
+        {
+          "name": "C mul common prefix",
+          "steps": 9,
+          "dim64_step_equivalents": 9,
+          "units": 0.0009,
+          "group": "suite1"
+        },
+        {
+          "name": "paired disjoint mul suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "overlap control"
+        },
+        {
+          "name": "C mul overlap suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "suite1"
+        },
+        {
+          "name": "C logic common prefix",
+          "steps": 9,
+          "dim64_step_equivalents": 9,
+          "units": 0.0009,
+          "group": "suite1"
+        },
+        {
+          "name": "paired disjoint logic suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "overlap control"
+        },
+        {
+          "name": "C logic overlap suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "suite1"
+        },
+        {
+          "name": "C copyrev common prefix",
+          "steps": 9,
+          "dim64_step_equivalents": 9,
+          "units": 0.0009,
+          "group": "suite1"
+        },
+        {
+          "name": "paired disjoint copyrev suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "overlap control"
+        },
+        {
+          "name": "C copyrev overlap suffix",
+          "steps": 1,
+          "dim64_step_equivalents": 1,
+          "units": 0.0001,
+          "group": "suite1"
+        },
+        {
+          "name": "C child router (reserved allocation)",
+          "steps": 2.4663082074877893,
+          "dim64_step_equivalents": 2.4663082074877893,
+          "units": 0.00024663082074877896,
+          "group": "suite2b",
+          "actual_steps": 5,
+          "actual_dim64_step_equivalents": 2.4663082074877893
+        },
+        {
+          "name": "C grammar birth",
+          "steps": 8,
+          "dim64_step_equivalents": 15.838703186057389,
+          "units": 0.0015838703186057388,
+          "group": "suite2b"
+        },
+        {
+          "name": "B2 incremental replay adaptation",
+          "steps": 1,
+          "dim64_step_equivalents": 11.285790312441373,
+          "units": 0.0011285790312441373,
+          "group": "suite2b"
+        },
+        {
+          "name": "C add probe",
+          "group": "calibration",
+          "steps": 38,
+          "estimated_matmul_flops": 6566400,
+          "dim64_step_equivalents": 0.0011557112237340255,
+          "units": 1.1557112237340255e-07
+        },
+        {
+          "name": "C sub probe",
+          "group": "calibration",
+          "steps": 38,
+          "estimated_matmul_flops": 6566400,
+          "dim64_step_equivalents": 0.0011557112237340255,
+          "units": 1.1557112237340255e-07
+        },
+        {
+          "name": "C mul probe",
+          "group": "calibration",
+          "steps": 38,
+          "estimated_matmul_flops": 6566400,
+          "dim64_step_equivalents": 0.0011557112237340255,
+          "units": 1.1557112237340255e-07
+        },
+        {
+          "name": "C logic probe",
+          "group": "calibration",
+          "steps": 77,
+          "estimated_matmul_flops": 13305600,
+          "dim64_step_equivalents": 0.0023418359007242096,
+          "units": 2.3418359007242097e-07
+        },
+        {
+          "name": "C copyrev probe",
+          "group": "calibration",
+          "steps": 43,
+          "estimated_matmul_flops": 7430400,
+          "dim64_step_equivalents": 0.0013077784900148183,
+          "units": 1.3077784900148182e-07
+        },
+        {
+          "name": "C grammar probe",
+          "group": "calibration",
+          "steps": 33,
+          "estimated_matmul_flops": 3421440,
+          "dim64_step_equivalents": 0.0006021863744719396,
+          "units": 6.021863744719395e-08
+        },
+        {
+          "name": "disjoint add probe",
+          "group": "calibration",
+          "steps": 40,
+          "estimated_matmul_flops": 6912000,
+          "dim64_step_equivalents": 0.0012165381302463427,
+          "units": 1.2165381302463425e-07
+        },
+        {
+          "name": "disjoint sub probe",
+          "group": "calibration",
+          "steps": 38,
+          "estimated_matmul_flops": 6566400,
+          "dim64_step_equivalents": 0.0011557112237340255,
+          "units": 1.1557112237340255e-07
+        },
+        {
+          "name": "disjoint mul probe",
+          "group": "calibration",
+          "steps": 36,
+          "estimated_matmul_flops": 6220800,
+          "dim64_step_equivalents": 0.0010948843172217083,
+          "units": 1.0948843172217082e-07
+        },
+        {
+          "name": "disjoint logic probe",
+          "group": "calibration",
+          "steps": 52,
+          "estimated_matmul_flops": 8985600,
+          "dim64_step_equivalents": 0.0015814995693202453,
+          "units": 1.5814995693202455e-07
+        },
+        {
+          "name": "disjoint copyrev probe",
+          "group": "calibration",
+          "steps": 43,
+          "estimated_matmul_flops": 7430400,
+          "dim64_step_equivalents": 0.0013077784900148183,
+          "units": 1.3077784900148182e-07
+        },
+        {
+          "name": "C scout",
+          "group": "calibration",
+          "steps": 139,
+          "estimated_matmul_flops": 60048000,
+          "dim64_step_equivalents": 0.0105686750065151,
+          "units": 1.05686750065151e-06
+        },
+        {
+          "name": "disjoint scout",
+          "group": "calibration",
+          "steps": 139,
+          "estimated_matmul_flops": 60048000,
+          "dim64_step_equivalents": 0.0105686750065151,
+          "units": 1.05686750065151e-06
+        }
+      ],
+      "resident_inventory": [
+        {
+          "name": "A",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "B1",
+          "dim": 160,
+          "body_weights": 921600,
+          "packed_body_bytes": 115200,
+          "route_a_scale_bias_bytes": 34560,
+          "token_embedding_bytes": 163840,
+          "position_embedding_bytes": 30720,
+          "embedding_bytes": 194560,
+          "norm_bytes": 8960,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 3896832,
+          "packed_total_bytes": 353280
+        },
+        {
+          "name": "B2",
+          "dim": 160,
+          "body_weights": 921600,
+          "packed_body_bytes": 115200,
+          "route_a_scale_bias_bytes": 34560,
+          "token_embedding_bytes": 163840,
+          "position_embedding_bytes": 30720,
+          "embedding_bytes": 194560,
+          "norm_bytes": 8960,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 3896832,
+          "packed_total_bytes": 353280
+        },
+        {
+          "name": "B2-adapt",
+          "dim": 160,
+          "body_weights": 921600,
+          "packed_body_bytes": 115200,
+          "route_a_scale_bias_bytes": 34560,
+          "token_embedding_bytes": 163840,
+          "position_embedding_bytes": 30720,
+          "embedding_bytes": 194560,
+          "norm_bytes": 8960,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 3896832,
+          "packed_total_bytes": 353280
+        },
+        {
+          "name": "G0",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "fast/root",
+          "dim": 32,
+          "body_weights": 36864,
+          "packed_body_bytes": 4608,
+          "route_a_scale_bias_bytes": 6912,
+          "token_embedding_bytes": 32768,
+          "position_embedding_bytes": 6144,
+          "embedding_bytes": 38912,
+          "norm_bytes": 1792,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 195072,
+          "packed_total_bytes": 52224
+        },
+        {
+          "name": "child",
+          "dim": 32,
+          "body_weights": 36864,
+          "packed_body_bytes": 4608,
+          "route_a_scale_bias_bytes": 6912,
+          "token_embedding_bytes": 32768,
+          "position_embedding_bytes": 6144,
+          "embedding_bytes": 38912,
+          "norm_bytes": 1792,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 195072,
+          "packed_total_bytes": 52224
+        },
+        {
+          "name": "add",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "sub",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "mul",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "logic",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "copyrev",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "grammar",
+          "dim": 64,
+          "body_weights": 147456,
+          "packed_body_bytes": 18432,
+          "route_a_scale_bias_bytes": 13824,
+          "token_embedding_bytes": 65536,
+          "position_embedding_bytes": 12288,
+          "embedding_bytes": 77824,
+          "norm_bytes": 3584,
+          "head_bytes": 0,
+          "head": "tied token embedding; routers select logits",
+          "materialized_model_bytes": 678144,
+          "packed_total_bytes": 113664
+        },
+        {
+          "name": "add probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "sub probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "mul probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "logic probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "copyrev probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "grammar probe",
+          "resident_bytes": 3856,
+          "features": 120
+        },
+        {
+          "name": "G0 scout probe",
+          "resident_bytes": 6760
+        },
+        {
+          "name": "frozen coordinate projector",
+          "resident_bytes": 65536
+        },
+        {
+          "name": "index",
+          "versions": [
+            [
+              [
+                "add",
+                1
+              ],
+              [
+                "sub",
+                1
+              ],
+              [
+                "mul",
+                1
+              ],
+              [
+                "logic",
+                1
+              ],
+              [
+                "copyrev",
+                1
+              ]
+            ],
+            [
+              [
+                "add",
+                1
+              ],
+              [
+                "sub",
+                1
+              ],
+              [
+                "mul",
+                1
+              ],
+              [
+                "logic",
+                1
+              ],
+              [
+                "copyrev",
+                1
+              ],
+              [
+                "grammar",
+                2
+              ]
+            ]
+          ],
+          "coordinate_bytes": 1536
+        }
+      ],
+      "resident_totals": {
+        "A": {
+          "bodies_and_routers": [
+            "A"
+          ],
+          "packed_payload_bytes": 113664,
+          "materialized_payload_bytes": 678144,
+          "probe_and_index_numeric_payload_bytes": 0
+        },
+        "B1": {
+          "bodies_and_routers": [
+            "B1"
+          ],
+          "packed_payload_bytes": 353280,
+          "materialized_payload_bytes": 3896832,
+          "probe_and_index_numeric_payload_bytes": 0
+        },
+        "B2": {
+          "bodies_and_routers": [
+            "B2"
+          ],
+          "packed_payload_bytes": 353280,
+          "materialized_payload_bytes": 3896832,
+          "probe_and_index_numeric_payload_bytes": 0
+        },
+        "B2-adapt": {
+          "bodies_and_routers": [
+            "B2-adapt"
+          ],
+          "packed_payload_bytes": 353280,
+          "materialized_payload_bytes": 3896832,
+          "probe_and_index_numeric_payload_bytes": 0
+        },
+        "C_depth1": {
+          "bodies_and_routers": [
+            "G0",
+            "fast/root",
+            "add",
+            "sub",
+            "mul",
+            "logic",
+            "copyrev"
+          ],
+          "packed_payload_bytes": 827064,
+          "materialized_payload_bytes": 4356792,
+          "probe_and_index_numeric_payload_bytes": 92856
+        },
+        "C_depth2": {
+          "bodies_and_routers": [
+            "G0",
+            "fast/root",
+            "add",
+            "sub",
+            "mul",
+            "logic",
+            "copyrev",
+            "grammar",
+            "child"
+          ],
+          "packed_payload_bytes": 997064,
+          "materialized_payload_bytes": 5234120,
+          "probe_and_index_numeric_payload_bytes": 96968
+        }
+      },
+      "inference_ledger": {
+        "suite1": {
+          "A": {
+            "flops": 842405632.0,
+            "components": {
+              "body": 842405632.0
+            }
+          },
+          "B1": {
+            "flops": 20309911680.0,
+            "components": {
+              "body": 20309911680.0
+            }
+          },
+          "B2": {
+            "flops": 7047704960.0,
+            "components": {
+              "body": 7047704960.0
+            }
+          },
+          "C": {
+            "flops": 6808181744.0,
+            "components": {
+              "root": 47601792.0,
+              "G0_scout": 116548608.0,
+              "specialist": 1987020032.0,
+              "runner_up": 2474406400.0,
+              "G0_witness": 2182499072.0,
+              "child": 0.0,
+              "probe_matmul": 105840.0
+            }
+          }
+        },
+        "suite2a": {
+          "A": {
+            "flops": 1087152640.0,
+            "components": {
+              "body": 1087152640.0
+            }
+          },
+          "B1": {
+            "flops": 27237479680.0,
+            "components": {
+              "body": 27237479680.0
+            }
+          },
+          "B2": {
+            "flops": 4737175680.0,
+            "components": {
+              "body": 4737175680.0
+            }
+          },
+          "C": {
+            "flops": 9280200656.0,
+            "components": {
+              "root": 58394496.0,
+              "G0_scout": 199866112.0,
+              "specialist": 2935902208.0,
+              "runner_up": 3105809152.0,
+              "G0_witness": 2980026368.0,
+              "child": 0.0,
+              "probe_matmul": 202320.0
+            }
+          },
+          "disjoint": {
+            "flops": 9393505296.0,
+            "components": {
+              "root": 58394496.0,
+              "G0_scout": 199866112.0,
+              "specialist": 3181939200.0,
+              "runner_up": 3106778112.0,
+              "G0_witness": 2846326016.0,
+              "child": 0.0,
+              "probe_matmul": 201360.0
+            }
+          }
+        },
+        "suite2b": {
+          "A": {
+            "flops": 1724091136.0,
+            "components": {
+              "body": 1724091136.0
+            }
+          },
+          "B1": {
+            "flops": 31977892480.0,
+            "components": {
+              "body": 31977892480.0
+            }
+          },
+          "B2": {
+            "flops": 9182441600.0,
+            "components": {
+              "body": 9182441600.0
+            }
+          },
+          "C": {
+            "flops": 8868876176.0,
+            "components": {
+              "root": 82018432.0,
+              "G0_scout": 235516928.0,
+              "specialist": 3294893056.0,
+              "runner_up": 2608962304.0,
+              "G0_witness": 2565338624.0,
+              "child": 82018432.0,
+              "probe_matmul": 128400.0
+            }
+          }
+        }
+      },
+      "calibration_counts": {
+        "add": 12,
+        "sub": 12,
+        "mul": 12,
+        "logic": 12,
+        "copyrev": 12
+      },
+      "threshold_sweep_units": 0,
+      "escalation_budget_58pct": {
+        "extra_specialist_forwards_per_100": 58,
+        "max_third_witness_forwards_per_100": 58,
+        "wasted_correct_cell_per_100": [
+          11,
+          13.4
+        ],
+        "projected_incremental_solve_equivalents": [
+          0.58,
+          1.16
+        ]
+      }
+    }
+  ],
+  "paired": {
+    "C_minus_A": {
+      "per_seed": [
+        -5.0
+      ],
+      "mean": -5.0,
+      "sd": null,
+      "ci95": null
+    },
+    "subtraction_C_minus_B1": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "subtraction_C_minus_B2": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "C_minus_B1": {
+      "per_seed": [
+        -1.6666666666666667
+      ],
+      "mean": -1.6666666666666667,
+      "sd": null,
+      "ci95": null
+    },
+    "C_minus_B2": {
+      "per_seed": [
+        -5.0
+      ],
+      "mean": -5.0,
+      "sd": null,
+      "ci95": null
+    },
+    "overlap_gain": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "retention_advantage": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "net_escalation": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "escalation_harm": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "C_retention_drop": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "B2_retention_drop": {
+      "per_seed": [
+        0.0
+      ],
+      "mean": 0.0,
+      "sd": null,
+      "ci95": null
+    },
+    "depth1_compute_minus_one": {
+      "per_seed": [
+        7.0818331281052025
+      ],
+      "mean": 7.0818331281052025,
+      "sd": null,
+      "ci95": null
+    },
+    "depth2_compute_minus_one": {
+      "per_seed": [
+        4.144087798384226
+      ],
+      "mean": 4.144087798384226,
+      "sd": null,
+      "ci95": null
+    }
+  },
+  "aggregate_decisions": null
+}
