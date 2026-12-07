@@ -256,5 +256,9 @@
     ]
   },
   "active": 1,
+  "parents_by_version": [
+    [],
+    []
+  ],
   "projector_sha256": "7e3995925ef3e1f486b51fc258323e95b20d0ffb6f42f7d165d6600b348c8cde"
 }

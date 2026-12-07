@@ -849,6 +849,233 @@
               2
             ]
           ]
+        ],
+        "subsumes": {
+          "status": "failed_rolled_back",
+          "parent": "parent-add-sub",
+          "children": [
+            "add",
+            "sub"
+          ],
+          "siblings": [
+            "mul",
+            "logic",
+            "copyrev",
+            "grammar"
+          ],
+          "eligible_overlap": true,
+          "prior_index": 1,
+          "candidate_index": 2,
+          "active_index": 1,
+          "committed": false,
+          "rollback_identical": true,
+          "parent_steps": 5,
+          "parent_fit_rows": 993,
+          "parent_fit_replay_rows": 528,
+          "stored_replay_audit_rows": 166,
+          "matched_surface_rows": 36,
+          "parent_training_flops": 17006592,
+          "parent_training_64_equivalents": 0.0029932244840194457,
+          "parent_resident_bytes": 1304,
+          "routing_error_max": 0.15,
+          "anchor_drop_max_pp": 2.0,
+          "certificate": {
+            "add": {
+              "N": 24,
+              "errors": 0,
+              "error": 0.0,
+              "passed": true
+            },
+            "sub": {
+              "N": 24,
+              "errors": 0,
+              "error": 0.0,
+              "passed": true
+            },
+            "reject": {
+              "N": 106,
+              "errors": 37,
+              "error": 0.3490566037735849,
+              "passed": false
+            }
+          },
+          "anchor_remeasure": {
+            "add": {
+              "N": 12,
+              "before_hits": 0,
+              "after_hits": 0,
+              "drop_pp": 0.0,
+              "before_route_errors": 1,
+              "after_route_errors": 0,
+              "passed": true
+            },
+            "sub": {
+              "N": 12,
+              "before_hits": 0,
+              "after_hits": 0,
+              "drop_pp": 0.0,
+              "before_route_errors": 2,
+              "after_route_errors": 1,
+              "passed": true
+            },
+            "mul": {
+              "N": 12,
+              "before_hits": 0,
+              "after_hits": 0,
+              "drop_pp": 0.0,
+              "before_route_errors": 4,
+              "after_route_errors": 2,
+              "passed": true
+            },
+            "logic": {
+              "N": 12,
+              "before_hits": 2,
+              "after_hits": 2,
+              "drop_pp": 0.0,
+              "before_route_errors": 0,
+              "after_route_errors": 0,
+              "passed": true
+            },
+            "copyrev": {
+              "N": 12,
+              "before_hits": 0,
+              "after_hits": 0,
+              "drop_pp": 0.0,
+              "before_route_errors": 0,
+              "after_route_errors": 0,
+              "passed": true
+            },
+            "grammar": {
+              "N": 12,
+              "before_hits": 0,
+              "after_hits": 0,
+              "drop_pp": 0.0,
+              "before_route_errors": 0,
+              "after_route_errors": 0,
+              "passed": true
+            }
+          },
+          "root_replay": {
+            "add": {
+              "N": 68,
+              "root_paths": 68,
+              "evaluated_leaf_paths": 66,
+              "parent_paths": 66,
+              "evaluated_child_paths": 66,
+              "stored_replay_N": 46,
+              "stored_replay_root_paths": 46,
+              "stored_replay_leaf_paths": 45,
+              "passed": true
+            },
+            "sub": {
+              "N": 50,
+              "root_paths": 50,
+              "evaluated_leaf_paths": 50,
+              "parent_paths": 50,
+              "evaluated_child_paths": 50,
+              "stored_replay_N": 26,
+              "stored_replay_root_paths": 26,
+              "stored_replay_leaf_paths": 26,
+              "passed": true
+            },
+            "mul": {
+              "N": 57,
+              "root_paths": 57,
+              "evaluated_leaf_paths": 55,
+              "parent_paths": 57,
+              "evaluated_child_paths": 0,
+              "stored_replay_N": 15,
+              "stored_replay_root_paths": 15,
+              "stored_replay_leaf_paths": 15,
+              "passed": true
+            },
+            "logic": {
+              "N": 53,
+              "root_paths": 53,
+              "evaluated_leaf_paths": 49,
+              "parent_paths": 45,
+              "evaluated_child_paths": 0,
+              "stored_replay_N": 34,
+              "stored_replay_root_paths": 34,
+              "stored_replay_leaf_paths": 34,
+              "passed": true
+            },
+            "copyrev": {
+              "N": 69,
+              "root_paths": 69,
+              "evaluated_leaf_paths": 68,
+              "parent_paths": 35,
+              "evaluated_child_paths": 0,
+              "stored_replay_N": 45,
+              "stored_replay_root_paths": 45,
+              "stored_replay_leaf_paths": 45,
+              "passed": true
+            },
+            "grammar": {
+              "N": 12,
+              "root_paths": 12,
+              "evaluated_leaf_paths": 12,
+              "parent_paths": 0,
+              "evaluated_child_paths": 0,
+              "stored_replay_N": 0,
+              "stored_replay_root_paths": 0,
+              "stored_replay_leaf_paths": 0,
+              "passed": true
+            }
+          },
+          "hard_negatives": {
+            "copyrev": {
+              "N": 24,
+              "false_accepts": 5,
+              "error": 0.20833333333333334,
+              "root_N": 24,
+              "root_false_before": 1,
+              "root_false_after": 1,
+              "passed": false
+            },
+            "grammar": {
+              "N": 12,
+              "false_accepts": 0,
+              "error": 0.0,
+              "root_N": 12,
+              "root_false_before": 0,
+              "root_false_after": 0,
+              "passed": true
+            },
+            "logic": {
+              "N": 24,
+              "false_accepts": 0,
+              "error": 0.0,
+              "root_N": 24,
+              "root_false_before": 4,
+              "root_false_after": 0,
+              "passed": true
+            },
+            "mul": {
+              "N": 46,
+              "false_accepts": 32,
+              "error": 0.6956521739130435,
+              "root_N": 46,
+              "root_false_before": 16,
+              "root_false_after": 10,
+              "passed": false
+            }
+          },
+          "failed_checks": [
+            "parent certificate:reject",
+            "hard negative:copyrev",
+            "hard negative:mul"
+          ],
+          "audit_N": 309,
+          "audit_inference_flops": 117905381088.0,
+          "prior_trace_sha256": "efb451cb63390af7cd9b8a3632612181967d287a5ee03037e9140678b97d24ca",
+          "candidate_trace_sha256": "c3b2c752743a6eef5d7f99635142d98dbff0050d115734bece7198d8a75c622b",
+          "rollback_trace_sha256": "efb451cb63390af7cd9b8a3632612181967d287a5ee03037e9140678b97d24ca",
+          "active_trace_sha256": "efb451cb63390af7cd9b8a3632612181967d287a5ee03037e9140678b97d24ca"
+        },
+        "parents_by_version": [
+          [],
+          []
         ]
       },
       "decisions": {
@@ -1019,6 +1246,15 @@
           "dim64_step_equivalents": 15.838703186057389,
           "units": 0.0015838703186057388,
           "group": "suite2b"
+        },
+        {
+          "name": "C subsumes parent router",
+          "group": "suite2b",
+          "steps": 5,
+          "estimated_matmul_flops": 17006592,
+          "dim64_step_equivalents": 0.0029932244840194457,
+          "units": 2.9932244840194455e-07,
+          "additional_units": 2.9932244840194455e-07
         },
         {
           "name": "B2 incremental replay adaptation",
@@ -1591,6 +1827,12 @@
               "G0_witness": 2565338624.0,
               "child": 82018432.0,
               "probe_matmul": 128400.0
+            }
+          },
+          "subsumes_audit": {
+            "flops": 117905381088.0,
+            "components": {
+              "parent_certificate_root_replay_and_rollback": 117905381088.0
             }
           }
         }

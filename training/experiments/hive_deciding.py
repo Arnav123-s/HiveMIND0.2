@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import copy
+from itertools import combinations
 from collections import defaultdict
 from dataclasses import dataclass
 import hashlib
@@ -29,6 +31,10 @@ BATCH, GAMMA, TAU = 256, .98, 64
 SEEDS = (101, 102, 103)
 DEPTH_CAP = 3
 REPLAY_N = 500
+# Conservative allowance for the small projected parent-router birth,
+# inside (not in addition to) the existing .02-unit router reserve.
+SUBSUMES_FLOP_CAP = 200_000_000
+SUBSUMES_ANCHOR_DROP_MAX = 2.0
 
 
 def atomic_json(path, obj):
@@ -310,7 +316,7 @@ class Index:
     def __init__(self, seed):
         self.projector=np.random.default_rng(seed).choice([-1.,1.],size=(256,32))/math.sqrt(32)
         self.projector.flags.writeable=False; self.versions=[tuple((t,1) for t in TASKS)]
-        self.active=0; self.incubating=False; self.coordinates={}
+        self.active=0; self.incubating=False; self.coordinates={}; self.parents=[()]
     def coordinate(self,prompts):
         return np.array([np.bincount(list(p.encode()),minlength=256) for p in prompts])@self.projector
     def birth(self, family, certified, verified, anchors=()):
@@ -323,18 +329,35 @@ class Index:
             if anchors:
                 center=self.coordinate(anchors).mean(axis=0); center.flags.writeable=False
                 self.coordinates[family]=center
-            self.versions.append(leaves); self.active=len(self.versions)-1; return True
+            self.versions.append(leaves); self.parents.append(self.parents[self.active]); self.active=len(self.versions)-1; return True
         finally: self.incubating=False
     def rollback(self, version):
         if not 0<=version<len(self.versions): raise ValueError('invalid version')
         self.active=version
-    def subsumes(self, leaves, remeasure, replay):
-        # Transaction: all affected anchors and leaves pass before publication.
+    def subsumes(self, leaves, remeasure, replay, *, parent=None, certify=lambda: True):
+        """Publish one immutable hierarchy snapshot only after *all* checks.
+
+        The active index remains unchanged during callbacks; a staged Hive
+        runs the candidate routing separately. Do not short-circuit audits.
+        """
         candidate=tuple(leaves); old=self.versions[self.active]
-        if set(t for t,_ in candidate)!=set(t for t,_ in old) or any(not 1<=d<=DEPTH_CAP for _,d in candidate): return False
+        if tuple(t for t,_ in candidate)!=tuple(t for t,_ in old) or any(not 1<=d<=DEPTH_CAP for _,d in candidate): return False
         affected=[t for t,d in candidate if (t,d) not in old]
-        if not all(remeasure(t) and replay(t,candidate) for t in affected): return False
-        self.versions.append(candidate); self.active=len(self.versions)-1; return True
+        groups=self.parents[self.active]
+        if parent is not None:
+            name,children=parent; children=tuple(children)
+            if len(children)!=2 or set(children)!=set(affected) or any(t in c for _,c in groups for t in children): return False
+            if any(dict(candidate)[t]!=dict(old)[t]+1 for t in children): return False
+            groups=groups+((name,children),)
+        checks=[bool(remeasure(t)) for t in affected]+[bool(replay(t,candidate)) for t in affected]
+        checks.append(bool(certify()))
+        if not affected or not all(checks): return False
+        self.versions.append(candidate); self.parents.append(groups); self.active=len(self.versions)-1; return True
+
+    def staged(self):
+        """Private copy; neither append nor coordinate writes touch live index."""
+        shadow=copy.copy(self); shadow.versions=list(self.versions); shadow.parents=list(self.parents); shadow.coordinates=dict(self.coordinates)
+        return shadow
 
 
 def inverse_valid(family,p,a):
@@ -357,7 +380,7 @@ def inverse_valid(family,p,a):
 
 class Hive:
     def __init__(self,cells,g0,root,cal,seed, frozen=None):
-        self.cells=cells; self.g0=g0; self.root=root; self.index=Index(seed); self.child=None; self.novelty=[]
+        self.cells=cells; self.g0=g0; self.root=root; self.index=Index(seed); self.child=None; self.novelty=[]; self.parent_routers={}
         rows=cal+[Row(r.family,strip(r.prompt),r.answer,r.critical) for r in cal]
         self.probes={}; self.calibration={}
         for t in TASKS:
@@ -378,11 +401,12 @@ class Hive:
         # Only prompts enter this method. No label/answer parameter exists.
         n=len(prompts); p=list(prompts); _,_,logits,cost=solve(self.root,p,decode=False,classes=5)
         parts={'root':float(cost.sum()),'G0_scout':0.,'specialist':0.,'runner_up':0.,'G0_witness':0.,'child':0.,'probe_matmul':0.}
+        if self.index.parents[self.index.active]: parts['subsumes_parent']=0.
         prob=softmax(logits/self.temp); order=np.argsort(-prob,axis=1); first=order[:,0].copy(); second=order[:,1].copy()
         low=np.flatnonzero(prob.max(axis=1)<fast_dispatch_confidence_min); trace=[['root'] for _ in p]
         if len(low):
             _,feat,_,c=solve(self.g0,[p[i] for i in low],decode=False,activity=True); cost[low]+=c+2*120*5; parts['G0_scout']+=float(c.sum()); parts['probe_matmul']+=len(low)*2*120*5
-            rank=np.argsort(-self.scout(feat),axis=1); first[low]=rank[:,0]; second[low]=rank[:,1]
+            rank=np.argsort(-self.scout(feat),axis=1); first[low]=rank[:,0]; second[low]=rank[:,1]; order[low]=rank
             for i in low: trace[i].append('G0:scout')
         if self.child is not None and ('grammar',2) in self.index.versions[self.index.active]:
             _,_,l,c=solve(self.child,p,decode=False,classes=2); cost+=c; parts['child']+=float(c.sum())
@@ -390,6 +414,18 @@ class Hive:
             for i in range(n): trace[i].append('child:new' if new[i] else 'child:old')
         table=[t for t,_ in self.index.versions[self.index.active]]
         chosen=[table[i] for i in first]; runner=[table[i] for i in second]
+        # The frozen root still produces its original slots. Only the active
+        # index can map two slots into a parent which genuinely re-ranks or
+        # rejects the child routes. Both primary and runner-up traverse it.
+        for parent,leaves in self.index.parents[self.index.active]:
+            ids=[i for i in range(n) if chosen[i] in leaves or runner[i] in leaves]
+            if not ids: continue
+            predictions=self.parent_routers[parent].predict(self.index,[p[i] for i in ids])
+            amount=ProjectedParent.forward_flops()*len(ids); cost[ids]+=ProjectedParent.forward_flops(); parts['subsumes_parent']+=amount
+            for i,decision in zip(ids,predictions):
+                original=(chosen[i],runner[i]); ranked=[table[j] for j in order[i]]
+                chosen[i],runner[i]=parent_dispatch(original,ranked,leaves,int(decision))
+                trace[i].append(f'subsumes:{parent}:{leaves[decision] if decision<2 else "reject"}')
         initial=['']*n; final=['']*n; rejected=np.zeros(n,dtype=bool); ranswer={}; rreject={}
         for family in set(chosen):
             ids=[i for i,t in enumerate(chosen) if t==family]; ans,feat,_,c=solve(self.cells[family],[p[i] for i in ids],activity=True); cost[ids]+=c+2*120*2; parts['probe_matmul']+=len(ids)*2*120*2
@@ -423,8 +459,212 @@ class Hive:
                 else: final[i]=ranswer[i]  # accepted runner-up wins unresolved tie
         assert math.isclose(sum(parts.values()),float(cost.sum()),rel_tol=1e-12)
 
-        return dict(initial=initial,final=final,chosen=chosen,trace=trace,rejected=rejected,cost=cost,parts=parts,fallback=fallback,g0_delivery=g0_delivery,novelty=[p[i] for i in novelty])
+        return dict(initial=initial,final=final,chosen=chosen,runner=runner,trace=trace,rejected=rejected,cost=cost,parts=parts,fallback=fallback,g0_delivery=g0_delivery,novelty=[p[i] for i in novelty])
 
+
+
+class ProjectedParent:
+    """Born once in the already frozen 32-coordinate prompt space.
+
+    The three-way head is two child leaves plus hard-negative rejection.
+    No specialist/old router weight is updated. A learned lightweight head
+    (rather than a fourth Tiny body) fits the shared router reservation.
+    """
+    def __init__(self,state):
+        self.state=state
+    @staticmethod
+    def forward_flops(): return 2*256*32+2*32*3
+    def predict(self,index,prompts):
+        x=torch.from_numpy(index.coordinate(prompts)).double()
+        with torch.no_grad():
+            return (((x-self.state['mean'])/self.state['std'])@self.state['weight']+self.state['bias']).argmax(1).numpy()
+    @classmethod
+    def fit(cls,index,rows,leaves,seed,steps):
+        x=torch.from_numpy(index.coordinate([r.prompt for r in rows])).double()
+        y=torch.tensor([leaves.index(r.family) if r.family in leaves else 2 for r in rows])
+        mean=x.mean(0); std=x.std(0,unbiased=False).clamp_min(1e-8); x=(x-mean)/std
+        w=torch.zeros(32,3,dtype=torch.float64,requires_grad=True); b=torch.zeros(3,dtype=torch.float64,requires_grad=True)
+        opt=torch.optim.Adam([w,b],lr=.05); rng=np.random.default_rng(seed)
+        groups=[np.flatnonzero(y.numpy()==c) for c in range(3)]
+        if any(not len(g) for g in groups): raise ValueError('parent requires both children and hard negatives')
+        for _ in range(steps):
+            ids=np.concatenate([rng.choice(g,BATCH//3+(c==2),replace=True) for c,g in enumerate(groups)]); rng.shuffle(ids)
+            opt.zero_grad(); loss=F.cross_entropy(x[ids]@w+b,y[ids]); loss.backward(); opt.step()
+        state=dict(mean=mean.detach(),std=std.detach(),weight=w.detach(),bias=b.detach(),steps=steps,n=len(rows),
+                   estimated_flops=2*len(rows)*256*32+steps*BATCH*6*32*3)
+        if state['estimated_flops']>SUBSUMES_FLOP_CAP: raise RuntimeError('Projected parent exceeded reserved training cap')
+        return cls(state)
+    def resident_bytes(self): return sum(v.numel()*v.element_size() for v in self.state.values() if isinstance(v,torch.Tensor))
+
+
+def parent_dispatch(original,ranked,leaves,decision):
+    """Route two ordered root proposals through a real parent without labels.
+
+    A rejection substitutes the next outside-root candidate, never an oracle
+    leaf. If both root proposals collapse into the same parent, the other
+    child is the genuine runner-up. Primary/runner-up must remain distinct.
+    """
+    result=[]
+    for t in original:
+        if t not in leaves:
+            choices=[t]
+        elif decision<2:
+            choices=[leaves[decision],leaves[1-decision]]
+        else:
+            choices=[u for u in ranked if u not in leaves]
+        choices += [u for u in ranked if u not in leaves]
+        result.append(next(u for u in choices if u not in result))
+    return tuple(result)
+
+
+def choose_overlap_pair(overlap):
+    """Deterministically prefer a live earned edge on shared arithmetic support.
+
+    If overlap was retired, still stage a real candidate, but eligibility
+    must fail so it cannot silently revive a killed feature.
+    """
+    def priority(pair):
+        a,b=pair; edges=int(b in overlap[a]['earned'])+int(a in overlap[b]['earned'])
+        live=not(overlap[a]['revoked'] or overlap[b]['revoked']) and sum(v['revoked'] for v in overlap.values())<3
+        return (bool(edges and live),bool(edges),a in ('add','sub','mul') and b in ('add','sub','mul'),edges)
+    pair=max(combinations(TASKS,2),key=priority)
+    return pair,priority(pair)[0]
+
+
+def common_hard_rows(split,n):
+    """Matched arithmetic surfaces under distinct markers, including the
+    non-group arithmetic sibling as a near-identical hard negative.
+    """
+    bins={'cal':{0,1},'anchor':{2},'fresh':{3}}[split]
+    pairs=[(a,b) for a in range(10,100) for b in range(1,10)
+           if bucket(f'{a}|{b}') in bins and len({a+b,a-b,a*b})==3]
+    random.Random(HELD_SEED+41).shuffle(pairs)
+    return [Row(t,lab.mix_prompt(t,f'{a}{dict(add="+",sub="-",mul="*")[t]}{b}'),str(ans))
+            for a,b in pairs[:n] for t,ans in [('add',a+b),('sub',a-b),('mul',a*b)]]
+
+
+def same_routes(a,b):
+    return all(a[k]==b[k] for k in ('trace','chosen','runner','initial','final')) and np.array_equal(a['cost'],b['cost'])
+
+
+def trace_digest(route):
+    return hashlib.sha256(json.dumps({k:route[k] for k in ('trace','chosen','runner','initial','final')},sort_keys=True).encode()).hexdigest()
+
+
+def subsumes_event(hive,overlap,cal,cn,seed,steps,out,profile,replay=None):
+    if hive.index.incubating: raise RuntimeError('only one incubation slot')
+    hive.index.incubating=True
+    try:
+        return _subsumes_event(hive,overlap,cal,cn,seed,steps,out,profile,replay)
+    finally:
+        hive.index.incubating=False
+
+
+def _subsumes_event(hive,overlap,cal,cn,seed,steps,out,profile,replay):
+    """Real gated Suite 2b transaction; no deciding label enters dispatch.
+
+    Fit in calibration, audit marked child anchors and hard near-neighbor
+    negatives, replay *every* live leaf through the actual frozen root.
+    The candidate is reachable only in a private index until all gates pass.
+    """
+    leaves,eligible=choose_overlap_pair(overlap); name='parent-'+'-'.join(leaves)
+    ix=hive.index; prior=ix.active; old=ix.versions[prior]; siblings=[t for t,_ in old if t not in leaves]
+    # Reuse the exact stored specialist replay reservoir, but respect the
+    # non-deciding hash partitions: fit only 0/1, audit only 3.
+    fit_replay=[r for r in (replay or []) if bucket(r.prompt) in (0,1)]
+    audit_replay=list(dict.fromkeys(r for r in (replay or []) if bucket(r.prompt)==3))
+    fitrows=cal+common_hard_rows('cal',cn)+fit_replay
+    fitrows+= [Row(r.family,strip(r.prompt),r.answer,r.critical) for r in fitrows if r.family not in leaves and strip(r.prompt)!=r.prompt]
+    path=out/'subsumes_router.pt'
+    if path.exists():
+        saved=torch.load(path,map_location='cpu',weights_only=True)
+        if saved['leaves']!=list(leaves) or saved['state']['steps']!=steps or saved.get('fit_digest')!=hashlib.sha256(repr(fitrows).encode()).hexdigest(): raise ValueError('subsumes checkpoint mismatch')
+        parent=ProjectedParent(saved['state'])
+    else:
+        parent=ProjectedParent.fit(ix,fitrows,leaves,seed,steps)
+        atomic_save(path,dict(leaves=list(leaves),state=parent.state,fit_digest=hashlib.sha256(repr(fitrows).encode()).hexdigest()))
+    equiv=parent.state['estimated_flops']/profile['measurements']['64']['mean_step_flops']
+    # Distinct non-deciding partitions. The audit includes every live sibling,
+    # matched arithmetic positives/negatives, and stripped outsider negatives.
+    anchors=panel('fresh',cn,families=tuple(t for t,_ in old))
+    hard=common_hard_rows('fresh',cn)
+    negatives=[r for r in anchors+hard if r.family not in leaves]
+    negatives += [Row(r.family,strip(r.prompt),r.answer,r.critical) for r in negatives if strip(r.prompt)!=r.prompt]
+    targets=[r for r in anchors+hard if r.family in leaves]
+    direct=list(dict.fromkeys(targets+negatives))
+    assert not {strip(r.prompt) for r in fitrows}&{strip(r.prompt) for r in direct}
+    labels=np.array([leaves.index(r.family) if r.family in leaves else 2 for r in direct]); pred=parent.predict(ix,[r.prompt for r in direct]); errs=pred!=labels
+    class_checks={}
+    for c,label in enumerate((*leaves,'reject')):
+        mask=labels==c; errors=int(errs[mask].sum()); count=int(mask.sum()); class_checks[label]=dict(N=count,errors=errors,error=errors/count,passed=errors/count<=router_birth_error_max)
+    # Every sibling (including the new Grammar branch if admitted) is replayed
+    # on its own anchors plus marked shared-surface and stripped hard negatives.
+    audit=list(dict.fromkeys(anchors+hard+negatives+audit_replay))
+    audit_lookup={r:i for i,r in enumerate(audit)}
+    assert not {strip(r.prompt) for r in fitrows}&{strip(r.prompt) for r in audit}
+    prompts=[r.prompt for r in audit]; baseline=hive.route(prompts)
+    candidate=tuple((t,d+int(t in leaves)) for t,d in old)
+    shadow=copy.copy(hive); shadow.index=ix.staged(); shadow.parent_routers=dict(hive.parent_routers); shadow.parent_routers[name]=parent
+    assert shadow.index.subsumes(candidate,lambda _:True,lambda *_:True,parent=(name,leaves))
+    staged=shadow.route(prompts); anchor_checks={}; replay_checks={}
+    for t,_ in old:
+        ids=[i for i,r in enumerate(anchors) if r.family==t]
+        base_hits=sum(baseline['final'][i]==audit[i].answer for i in ids); cand_hits=sum(staged['final'][i]==audit[i].answer for i in ids)
+        drop=100*(base_hits-cand_hits)/len(ids)
+        before_errors=sum(baseline['chosen'][i]!=t for i in ids); after_errors=sum(staged['chosen'][i]!=t for i in ids)
+        anchor_checks[t]=dict(N=len(ids),before_hits=base_hits,after_hits=cand_hits,drop_pp=drop,before_route_errors=before_errors,after_route_errors=after_errors,
+            passed=drop<=SUBSUMES_ANCHOR_DROP_MAX and 100*(after_errors-before_errors)/len(ids)<=SUBSUMES_ANCHOR_DROP_MAX and (t not in leaves or after_errors/len(ids)<=router_birth_error_max))
+        replay_ids=[i for i,r in enumerate(audit) if r.family==t]
+        root_paths=sum(staged['trace'][i][0]=='root' for i in replay_ids)
+        leaf_paths=int(sum(bool(staged['chosen'][i]==t or (staged['runner'][i]==t and staged['rejected'][i])) for i in replay_ids))
+        # Count only actually evaluated leaf paths, not merely a proposed runner.
+        parent_paths=sum(any(x.startswith(f'subsumes:{name}:') for x in staged['trace'][i]) for i in replay_ids)
+        child_paths=int(sum(bool(any(x.startswith(f'subsumes:{name}:') for x in staged['trace'][i]) and (staged['chosen'][i]==t or (staged['runner'][i]==t and staged['rejected'][i]))) for i in replay_ids))
+        rehearsal_ids=[audit_lookup[r] for r in audit_replay if r.family==t]
+        rehearsal_root=sum(staged['trace'][i][0]=='root' for i in rehearsal_ids)
+        rehearsal_leaf=sum(bool(staged['chosen'][i]==t or (staged['runner'][i]==t and staged['rejected'][i])) for i in rehearsal_ids)
+        stored_ok=(replay is None or t=='grammar' or (len(rehearsal_ids)>0 and rehearsal_root==len(rehearsal_ids) and rehearsal_leaf>0))
+        passed=root_paths==len(replay_ids) and leaf_paths>0 and (t not in leaves or child_paths>0) and stored_ok
+        replay_checks[t]=dict(N=len(replay_ids),root_paths=root_paths,evaluated_leaf_paths=leaf_paths,parent_paths=parent_paths,evaluated_child_paths=child_paths if t in leaves else 0,stored_replay_N=len(rehearsal_ids),stored_replay_root_paths=rehearsal_root,stored_replay_leaf_paths=rehearsal_leaf,passed=bool(passed))
+    # Hard negatives must not be falsely accepted by the parent; check each
+    # outsider separately, rather than allowing easy negatives to mask one.
+    hard_checks={}
+    for t in sorted({r.family for r in negatives}):
+        ids=[i for i,r in enumerate(direct) if r.family==t]; wrong=int(errs[ids].sum()); count=len(ids)
+        audit_ids=[audit_lookup[r] for r in dict.fromkeys(negatives) if r.family==t]
+        before_false=sum(baseline['chosen'][i] in leaves for i in audit_ids); after_false=sum(staged['chosen'][i] in leaves for i in audit_ids)
+        hard_checks[t]=dict(N=count,false_accepts=wrong,error=wrong/count,root_N=len(audit_ids),root_false_before=before_false,root_false_after=after_false,
+            passed=wrong/count<=router_birth_error_max and 100*(after_false-before_false)/len(audit_ids)<=SUBSUMES_ANCHOR_DROP_MAX and after_false/len(audit_ids)<=router_birth_error_max)
+    reasons=[]
+    if not eligible: reasons.append('no live earned overlap edge')
+    for group,checks in [('parent certificate',class_checks),('anchor',anchor_checks),('root replay',replay_checks),('hard negative',hard_checks)]:
+        reasons.extend(f'{group}:{t}' for t,v in checks.items() if not v['passed'])
+    complete=ix.subsumes(candidate,lambda t:anchor_checks[t]['passed'],lambda t,_:replay_checks[t]['passed'],
+                        parent=(name,leaves),certify=lambda:not reasons)
+    if complete:
+        hive.parent_routers[name]=parent
+        center=np.mean([ix.coordinates[t] for t in leaves],axis=0); center.flags.writeable=False; ix.coordinates[name]=center
+    active=ix.active
+    # Rollback proof is actual full-route re-execution. Failed candidate
+    # never becomes live; successful candidate is restored after proof.
+    ix.rollback(prior); rolled=hive.route(prompts); identical=same_routes(baseline,rolled)
+    if not identical: raise AssertionError('subsumes rollback changed prior route/answer/cost')
+    ix.rollback(active)
+    if complete:
+        live=hive.route(prompts); assert same_routes(staged,live), 'published candidate differs from certified shadow'
+    else:
+        live=rolled; assert active==prior
+    audit_cost=float(sum(baseline['cost'])+sum(staged['cost'])+sum(rolled['cost'])+(sum(live['cost']) if complete else 0)+len(direct)*parent.forward_flops())
+    event=dict(status='completed_cleanly' if complete else 'failed_rolled_back',parent=name,children=list(leaves),siblings=siblings,eligible_overlap=bool(eligible),
+        prior_index=prior,candidate_index=prior+1,active_index=ix.active,committed=complete,rollback_identical=identical,
+        parent_steps=steps,parent_fit_rows=len(fitrows),parent_fit_replay_rows=len(fit_replay),stored_replay_audit_rows=len(audit_replay),matched_surface_rows=len(hard),parent_training_flops=parent.state['estimated_flops'],parent_training_64_equivalents=equiv,parent_resident_bytes=parent.resident_bytes(),
+        routing_error_max=router_birth_error_max,anchor_drop_max_pp=SUBSUMES_ANCHOR_DROP_MAX,certificate=class_checks,anchor_remeasure=anchor_checks,
+        root_replay=replay_checks,hard_negatives=hard_checks,failed_checks=reasons,audit_N=len(audit),audit_inference_flops=audit_cost,
+        prior_trace_sha256=trace_digest(baseline),candidate_trace_sha256=trace_digest(staged),rollback_trace_sha256=trace_digest(rolled),active_trace_sha256=trace_digest(live))
+    atomic_json(out/'subsumes_event.json',event)
+    atomic_json(out/'subsumes_traces.json',dict(rows=[r.__dict__ for r in audit],prior=baseline['trace'],candidate=staged['trace'],rollback=rolled['trace'],active=live['trace']))
+    print('SUITE 2b SUBSUMES:',json.dumps({k:event[k] for k in ('status','children','prior_index','active_index','failed_checks','rollback_identical')}),flush=True)
+    return event
 
 def score(rows,answers):
     ok=np.array([a==r.answer for r,a in zip(rows,answers)]); by={}
@@ -556,7 +796,11 @@ def run_seed(root,seed,device,prof,smoke):
     atomic_json(out/'birth_calibration.json',dict(child_error=child_error,temperature=ct,admitted=admitted,self_verification_error=self_verification_error,probe=gramrec,step=child_steps,router_birth_error_max=router_birth_error_max))
     # Compare immutable version 0 before and after publication, on fixed prompts.
     active=hive.index.active; hive.index.rollback(0); roll=hive.route([r.prompt for r in test])['trace']; assert roll==r1['trace']; hive.index.rollback(active)
-    adapt_steps=max(1,math.floor((birth_steps*grammar_mult+(200 if not smoke else child_steps*child_mult))/adapt_mult))
+    event=subsumes_event(hive,overlap_info,childcal,cn,seed,5 if smoke else 300,out,prof,replay=replay)
+    parent_equiv=event['parent_training_64_equivalents']
+    if not smoke and child_steps*child_mult+parent_equiv>200: raise RuntimeError('Combined child and regroup parent exceeded the .02 router reserve')
+    ledger.append(dict(name='C subsumes parent router (within .02 reservation)' if not smoke else 'C subsumes parent router',group='suite2b reservation detail' if not smoke else 'suite2b',steps=event['parent_steps'],estimated_matmul_flops=event['parent_training_flops'],dim64_step_equivalents=parent_equiv,units=parent_equiv/10000,additional_units=parent_equiv/10000 if smoke else 0.))
+    adapt_steps=max(1,math.floor((birth_steps*grammar_mult+(200 if not smoke else child_steps*child_mult+parent_equiv))/adapt_mult))
     adapted,_=train(out,'B2-adapt','adapt',160,seed,total+adapt_steps,device,initial=bpath,start_at=total,replay=replay); charge('B2 incremental replay adaptation',adapt_steps,adapt_mult,'suite2b')
     allrows=test+new; _,ref3=evaluate_plain(A,allrows); s3={'A':evaluate_plain(A,allrows)[0],'B1':evaluate_plain(B1,allrows)[0],'B2':evaluate_plain(adapted,allrows)[0]}; s3['C'],r3=routed_metrics(hive,allrows,ref3)
     # End-to-end unlabeled test: both old/new birth discrimination and
@@ -566,12 +810,13 @@ def run_seed(root,seed,device,prof,smoke):
     s3['child_unlabeled_test_error']=float((test_pred!=test_labels).mean()); s3['child_unlabeled_old_to_new']=int(((test_labels==0)&(test_pred==1)).sum())
     def old_macro(m): return statistics.mean(m['by_family'][t]['em'] for t in TASKS)
     cdrop=s1['C']['macro_em']-old_macro(s3['C']); bdrop=s1['B2']['macro_em']-old_macro(s3['B2']); s3.update(child_error=child_error,self_verification_error=self_verification_error,child_certification_n=len(ids),child_admitted=admitted,child_step=child_steps,
-        C_retention_drop=cdrop,B2_retention_drop=bdrop,retention_advantage=bdrop-cdrop,rollback_identical=True,index_versions=[list(v) for v in hive.index.versions])
+        C_retention_drop=cdrop,B2_retention_drop=bdrop,retention_advantage=bdrop-cdrop,rollback_identical=True,index_versions=[list(v) for v in hive.index.versions],subsumes=event,parents_by_version=hive.index.parents)
     atomic_json(out/'route_traces.json',{'suite1':r1['trace'],'suite2a':r2['trace'],'suite2b':r3['trace']})
-    atomic_json(out/'index.json',{'versions':[list(v) for v in hive.index.versions],'coordinates':{k:v.tolist() for k,v in hive.index.coordinates.items()},'active':hive.index.active,'projector_sha256':hashlib.sha256(hive.index.projector.tobytes()).hexdigest()})
+    atomic_json(out/'index.json',{'versions':[list(v) for v in hive.index.versions],'coordinates':{k:v.tolist() for k,v in hive.index.coordinates.items()},'active':hive.index.active,'parents_by_version':hive.index.parents,'projector_sha256':hashlib.sha256(hive.index.projector.tobytes()).hexdigest()})
     atomic_json(out/'novelty.json',{'suite1':r1['novelty'],'suite2a':r2['novelty'],'suite2b':r3['novelty']})
     objects=[inventory(m,name) for name,m in [('A',A),('B1',B1),('B2',B),('B2-adapt',adapted),('G0',G),('fast/root',rootrouter),('child',child)]+[(t,m) for t,m in cells.items()]]
     objects += [dict(name=f'{t} probe',resident_bytes=(120*2+2+240)*8,features=120) for t in hive.cells] + [dict(name='G0 scout probe',resident_bytes=(120*5+5+240)*8),dict(name='frozen coordinate projector',resident_bytes=hive.index.projector.nbytes),dict(name='index',versions=s3['index_versions'],coordinate_bytes=sum(c.nbytes for c in hive.index.coordinates.values()))]
+    if event['committed']: objects.append(dict(name=event['parent'],resident_bytes=event['parent_resident_bytes'],dim=32,head='projected 3-way parent router',body_weights=0))
     for name,fit in [(f'C {t} probe',f) for t,(f,_) in hive.probes.items()]+[(f'disjoint {t} probe',f) for t,(f,_) in control.probes.items()]+[('C scout',hive.scout),('disjoint scout',control.scout)]:
         fs=fit.frozen_state; est=6*fs['n']*fs['weight'].numel()*fs['closure_calls']; ledger.append(dict(name=name,group='calibration',steps=fs['closure_calls'],estimated_matmul_flops=est,dim64_step_equivalents=est/prof['measurements']['64']['mean_step_flops'],units=est/prof['measurements']['64']['mean_step_flops']/10000))
     residents={}
@@ -582,11 +827,13 @@ def run_seed(root,seed,device,prof,smoke):
             probes=[byname[f'{t} probe'] for t in TASKS]+[byname['G0 scout probe'],byname['frozen coordinate projector']]
             if key=='C_depth2' and admitted: probes.append(byname['grammar probe'])
         extra=sum(v['resident_bytes'] for v in probes)+(32*8*(6 if key=='C_depth2' and admitted else 5) if key.startswith('C_') else 0)
-        residents[key]=dict(bodies_and_routers=names,packed_payload_bytes=sum(v['packed_total_bytes'] for v in body)+extra,materialized_payload_bytes=sum(v['materialized_model_bytes'] for v in body)+extra,probe_and_index_numeric_payload_bytes=extra)
+        if key=='C_depth2' and event['committed']: extra+=event['parent_resident_bytes']+32*8
+        residents[key]=dict(bodies_and_routers=names+([event['parent']] if key=='C_depth2' and event['committed'] else []),packed_payload_bytes=sum(v['packed_total_bytes'] for v in body)+extra,materialized_payload_bytes=sum(v['materialized_model_bytes'] for v in body)+extra,probe_and_index_numeric_payload_bytes=extra)
     data=dict(seed=seed,smoke=smoke,decision_status='illustrative only' if smoke else 'per-seed diagnostics',b1_checkpoint=b1,suite1=s1,suite2a=s2,suite2b=s3,decisions=decisions(s1,s2,s3),training_ledger=ledger,resident_inventory=objects,resident_totals=residents,
         inference_ledger={name:{arm:{'flops':v['inference_flops'],'components':v.get('inference_components',{'body':v['inference_flops']})} for arm,v in suite.items() if isinstance(v,dict) and 'inference_flops' in v} for name,suite in [('suite1',s1),('suite2a',s2),('suite2b',s3)]},
         calibration_counts={t:sum(r.family==t for r in cal) for t in TASKS},threshold_sweep_units=0,
         escalation_budget_58pct={'extra_specialist_forwards_per_100':58,'max_third_witness_forwards_per_100':58,'wasted_correct_cell_per_100':[11,13.4],'projected_incremental_solve_equivalents':[.58,1.16]})
+    data['inference_ledger']['suite2b']['subsumes_audit']={'flops':event['audit_inference_flops'],'components':{'parent_certificate_root_replay_and_rollback':event['audit_inference_flops']}}
     atomic_json(result,data); return data
 
 
@@ -635,8 +882,8 @@ def main():
     else: prof=profile(device); atomic_json(path,prof)
     print('PROFILE',json.dumps(prof),flush=True)
     if args.profile_only:return
-    if args.deciding and 300*prof['ratio_child_to_64']>200: raise RuntimeError('Profiled child step-300 budget exceeds .02 units; stop before deciding training')
-    config=dict(smoke=args.smoke,seeds=[SEEDS[0]] if args.smoke else list(SEEDS),device=str(device),torch=torch.__version__,hardware=hardware(device),fast_dispatch_confidence_min=fast_dispatch_confidence_min,router_birth_error_max=router_birth_error_max)
+    if args.deciding and 300*prof['ratio_child_to_64']+SUBSUMES_FLOP_CAP/prof['measurements']['64']['mean_step_flops']>200: raise RuntimeError('Profiled step-300 child and projected-parent cap exceed .02 units; stop before deciding training')
+    config=dict(protocol_version=2,smoke=args.smoke,seeds=[SEEDS[0]] if args.smoke else list(SEEDS),device=str(device),torch=torch.__version__,hardware=hardware(device),fast_dispatch_confidence_min=fast_dispatch_confidence_min,router_birth_error_max=router_birth_error_max)
     cp=root/'run_config.json'
     if cp.exists() and json.loads(cp.read_text())!=config: raise ValueError('run configuration mismatch; use separate output dirs')
     atomic_json(cp,config)

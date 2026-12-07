@@ -70,3 +70,83 @@ def test_probe_has_deliberate_misroute_positive():
 def test_kill_precedes_pass():
     assert h.classify(1,lambda x: True,lambda x: True)=='kill'
     assert h.fast_dispatch_confidence_min==.85 and h.router_birth_error_max==.15
+
+
+def test_parent_dispatch_changes_actual_primary_and_runner():
+    rank=['add','sub','mul','logic','copyrev']; leaves=('add','sub')
+    assert h.parent_dispatch(('add','sub'),rank,leaves,1)==('sub','add')
+    assert h.parent_dispatch(('add','sub'),rank,leaves,2)==('mul','logic')
+    assert h.parent_dispatch(('add','mul'),rank,leaves,2)==('mul','logic')
+    assert h.parent_dispatch(('grammar','add'),rank,leaves,2)==('grammar','mul')
+
+
+def test_matched_hard_negatives_are_genuine_and_split_disjoint():
+    train=h.common_hard_rows('cal',12); audit=h.common_hard_rows('fresh',12)
+    assert len(train)==len(audit)==36
+    assert not {h.strip(r.prompt) for r in train}&{h.strip(r.prompt) for r in audit}
+    for i in range(0,len(audit),3):
+        group=audit[i:i+3]
+        assert {r.family for r in group}=={'add','sub','mul'}
+        assert len({h.strip(r.prompt) for r in group})==1
+        assert len({r.answer for r in group})==3
+
+
+def test_index_parent_gate_runs_every_callback_before_publication():
+    ix=h.Index(1); old=ix.versions[0]; seen=[]
+    candidate=tuple((t,d+int(t in ('add','sub'))) for t,d in old)
+    def check(t):
+        assert ix.active==0 and len(ix.versions)==1
+        seen.append(('anchor',t)); return t!='add'
+    def replay(t,table):
+        assert ix.active==0 and table==candidate
+        seen.append(('replay',t)); return True
+    assert not ix.subsumes(candidate,check,replay,parent=('p',('add','sub')))
+    assert seen==[('anchor','add'),('anchor','sub'),('replay','add'),('replay','sub')]
+    assert ix.parents==[()] and ix.versions==[old]
+    assert ix.subsumes(candidate,lambda _:True,lambda *_:True,parent=('p',('add','sub')))
+    assert ix.parents[ix.active]==(('p',('add','sub')),)
+    ix.rollback(0); assert ix.parents[ix.active]==()
+    ix.rollback(1); assert ix.parents[ix.active]==(('p',('add','sub')),)
+
+
+def test_real_cascade_subsumes_success_and_failure(tmp_path,monkeypatch):
+    """Use controlled model outputs, but real Hive.route and event gates.
+
+    Smoke separately runs actual trained weights. Here an intentionally bad
+    parent must fail and an accurately classifying parent must commit.
+    """
+    def rows(split,n,families=h.TASKS):
+        return [h.Row(t,h.lab.MIX_MARKERS[t]+f'{t}:{split}{i}','ok') for t in families for i in range(n)]
+    monkeypatch.setattr(h,'panel',rows)
+    monkeypatch.setattr(h,'common_hard_rows',lambda *args:[])
+    def family(p): return h.strip(p).split(':')[0]
+    root=object()
+    def solve(model,prompts,**kwargs):
+        n=len(prompts); logits=np.zeros((n,kwargs.get('classes') or 1))
+        if model is root:
+            for i,p in enumerate(prompts):
+                j=h.TASKS.index(family(p)); logits[i,j]=20; logits[i,(j+1)%5]=5
+        return ['ok']*n,np.zeros((n,120)),logits,np.ones(n)
+    monkeypatch.setattr(h,'solve',solve)
+    overlap={t:{'earned':('sub',) if t=='add' else ('add',),'revoked':False} for t in h.TASKS}
+    profile={'measurements':{'64':{'mean_step_flops':5e9}}}
+    for good in (False,True):
+        class ControlledParent(h.ProjectedParent):
+            def predict(self,index,prompts):
+                return np.array([('add','sub').index(family(p)) if family(p) in ('add','sub') else 2 for p in prompts]) if good else np.zeros(len(prompts),dtype=int)
+        monkeypatch.setattr(h.ProjectedParent,'fit',classmethod(lambda cls,*args:ControlledParent({'estimated_flops':1,'steps':5})))
+        hive=h.Hive.__new__(h.Hive); hive.index=h.Index(7); hive.root=root; hive.g0=object(); hive.child=None; hive.temp=1.
+        hive.parent_routers={}; hive.cells={t:object() for t in h.TASKS}; hive.probes={t:(lambda x:np.zeros((len(x),2)),.5) for t in h.TASKS}
+        hive.index.coordinates={t:np.zeros(32) for t in h.TASKS}
+        dest=tmp_path/str(good); dest.mkdir()
+        event=h.subsumes_event(hive,overlap,rows('cal',4),4,7,5,dest,profile)
+        assert event['committed']==good and event['rollback_identical']
+        assert event['prior_trace_sha256']==event['rollback_trace_sha256']
+        assert event['candidate_trace_sha256']!=event['prior_trace_sha256']
+        assert set(event['root_replay'])==set(h.TASKS)
+        assert all(r['root_paths']==r['N'] for r in event['root_replay'].values())
+        assert hive.index.active==int(good) and len(hive.index.versions)==1+int(good)
+        assert bool(hive.parent_routers)==good and not hive.index.incubating
+        assert bool(event['failed_checks'])!=good
+        route=hive.route([rows('fresh',1)[0].prompt])
+        assert any(t.startswith('subsumes:') for t in route['trace'][0])==good

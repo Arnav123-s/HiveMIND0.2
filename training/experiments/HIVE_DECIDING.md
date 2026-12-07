@@ -74,16 +74,21 @@ gamma .98, tau 64 are fixed. Seeds are paired 101/102/103; holdout base seed
 | **C base gross** | | **1.149877** |
 | Equal-allocation zero-overlap comparison (shared prefixes, additional suffixes) | 5 × 190 | .095000 extra |
 | C grammar birth (longer sequence charged by measured FLOP ratio) | 909 | .179967 |
-| C child reserved allocation | 300 | .020000 reserved (.014798 measured step-equivalent cost) |
+| C child + subsumes parent shared router reserve | 300 child + 300 parent | .020000 reserved (.014798 measured child step-equivalent cost; parent charged from balance) |
 | B2 grammar/replay adaptation | 177 | .199758 |
 | Optional dim160 threshold sweep | 0 | 0 |
 
 B2 base costs ~5.171× C base. Standard specialist line charges use the specified
 per-cell step allocation, not a different per-family token-length budget;
 actual training FLOPs are profiled on the standard mixed configuration.
-Grammar and child profiles account for longer sequences; the .02 child
-reservation plus .18 specialist reservation fits +.20. If the GPU profile
-requires over .02 for step-300 certification, halt before deciding training.
+Grammar and child profiles account for longer sequences; the .02 router
+reservation plus .18 specialist reservation fits +.20. The subsumes parent
+uses a three-way learned head in the frozen 32-coordinate space, not a
+new Tiny body. Its fixed conservative training cap is 200 million attributed
+matmul FLOPs; actual projection and 300-update head costs are reported inside
+the existing .02 reservation, not double-charged. If the GPU profile leaves
+insufficient room for both step-300 child certification and this cap, halt
+before deciding training.
 Separate calibration fit lines give analytic matmul estimates for final probes;
 profiling, data generation, anchor audits, pilot fitting, calibration and eval
 are not disguised as body training updates. The exact empirical experiment
@@ -110,6 +115,11 @@ packed numerical bytes; 4,356,792 materialized numerical bytes. Depth2 if
 admitted = + one grammar body and probe, one child router, one coordinate:
 997,064 theoretical packed bytes, 5,234,120 materialized numerical bytes.
 A = 113,664/678,144; B1 or B2 = 353,280/3,896,832 packed/materialized.
+A successfully regrouped parent adds a 1,304-byte FP64 projected head (including
+feature normalization) and a 256-byte parent coordinate, only to the active
+Suite 2b resident payload. Its projection and head inference FLOPs are charged
+on each actual traversal. Failed candidates are excluded from deployed
+residency but their training and gate-audit costs are recorded.
 No duplicated LM head. Retained candidates/control checkpoints and replay
 buffer are storage, not deployed resident bodies; version table metadata,
 Python object overhead, temporary activations, CUDA allocator and optimizer
@@ -190,13 +200,43 @@ correct-cell traffic, not retrospective threshold tuning.
   >25% certificate error kills child. Never retrain a frozen router. Index
   versions contain immutable dispatch tuples with frozen hashed coordinates,
   depth cap 3, single birth slot. Selecting earlier version must reproduce
-  **all** Suite1 route traces; tested in every seed. `Index.subsumes` provides
-  an atomic transaction with caller-provided affected-leaf anchor remeasure
-  and root-replay callbacks, both required before publication. No additional
-  regrouping or new router is allocated by these suites. The unit tests cover
-  successful and aborted regroup transactions; real multi-leaf subsumes
-  regrouping beyond this experiment would need a concrete hierarchy/routing
-  candidate and corresponding real replay callbacks.
+  **all** Suite1 route traces; tested in every seed.
+- **Concrete Suite 2b subsumes event:** after the Grammar birth attempt and
+  before the deciding Suite 2b panels, select two leaves linked by an earned,
+  non-revoked overlap edge (prefer mutual arithmetic overlap on shared
+  support). If none is live, stage the candidate but fail the eligibility
+  gate. Hold the single incubation slot throughout the parent birth and audit.
+  Train a three-class projected parent (child A, child B, reject) for 300
+  updates at batch 256 (five in smoke), reusing the frozen coordinate
+  projector. Fit on calibration prompts, matched arithmetic surfaces with
+  distinct task markers and answers, stripped outsider negatives, and stored
+  replay rows in canonical buckets 0–1. Freeze the head before certification.
+  Candidate index remaps the two root slots under the parent, increasing their
+  depth by one. Both the primary **and** runner-up proposals traverse it when
+  applicable; the parent's predicted child order changes real routes, and
+  rejection substitutes the next outside-ranked root candidate. The frozen
+  root/old specialists/grammar child are never updated.
+- Gate the candidate in a private staged index using fresh bucket-3 child
+  anchors, matched-surface hard negatives, and actual stored specialist
+  replay rows restricted to bucket 3 (disjoint from fit and deciding panels).
+  Replay *all* active leaves and siblings (including Grammar when admitted)
+  through the real root, scout, parent, probes and resolver. The event must
+  have <=15% direct certificate error per class, <=15% grouped-child anchor
+  routing error, <=2pp anchor EM and routing degradation for each live leaf,
+  <=15% false acceptance for each outsider hard-negative family and actual
+  root route (and <=2pp added root false acceptance). Require actual evaluated
+  leaf-path coverage, parent traversal for both grouped children, and actual
+  stored-replay path coverage for every old specialist. Every audit runs even
+  if a prior check fails. Publish only if all checks pass; otherwise the prior
+  index stays active. In either case re-execute all prior audit routes after
+  rollback and assert identical trace, chosen/runner, answers and cost; if
+  committed, verify live routes also exactly match the staged certificate.
+  Record `suite2b.subsumes` as `completed_cleanly` or `failed_rolled_back`,
+  every gate and its counts, version numbers, and before/candidate/rollback
+  trace digests. `subsumes_event.json` and `subsumes_traces.json` are independent
+  receipts. The event's audit inference is a separate ledger line, not mixed
+  into the deciding depth-2 panel denominator. The original decision bars
+  remain unchanged.
 - Results: all requested bars fixed as in brief, kill precedence. Report
   per-seed differences, mean, sample SD, and two-sided 95% Student-t interval
   (df 2 with 3 seeds; interval undefined for smoke). Aggregate uses arithmetic
@@ -211,13 +251,23 @@ receipts, plus route traces. CPU only, seed 101, 20 global steps, B1 scaled
 checkpoint 3, 10 specialist/G0/root steps, 5 child steps, 8 grammar steps,
 one B2 adaptation step; 12 test rows per available family. These very
 undercooked models exercise mechanics, not the earlier accuracy claim. No
-full deciding seed was trained. All raw accuracy numerator/denominator,
+full deciding seed was trained. The new concrete subsumes line in the clean
+smoke was **failed_rolled_back**, ADD/SUB under `parent-add-sub`, prior v1,
+candidate v2, active v1. All six live families traversed the frozen root on
+309 audit rows, including 166 stored replay rows and 36 matched-surface
+rows. Both grouped-child certificates passed (0/24 errors each), all six
+anchor and root-path checks passed, but reject was 37/106 false accepts
+(34.91%), MUL 32/46 (69.57%), COPYREV 5/24 (20.83%), exceeding the fixed
+15% bar. The candidate route digest differed; prior and rollback route,
+answer, and cost traces matched exactly. Failed candidate was not deployed.
+The earlier Suite 1/2a/2b C deciding-panel smoke metrics remained identical.
+ All raw accuracy numerator/denominator,
 routing, rescue, harm, overlap, rollback, birth, grammar critical accuracy,
 retention and compute outcomes are represented. Uncertainty is null with
 one seed, not an invented CI. A smoke may have zero observed rescues; counts
 are not manufactured to make the smoke pass.
 
-Verification: new test file 7/7 passed; legacy `test_micro_lab*` 158 passed,
+Verification: new test file 11/11 passed (including successful and failed concrete parent dispatch through the cascade with controlled model outputs); legacy `test_micro_lab*` 158 passed,
 1 failed (hard-coded uncalibrated mix digest; original untouched cross-test
 branch independently reproduced the same actual `284961dd69db...` rather
 than expected `f0df9177154d...`, so not caused by this implementation).
@@ -242,8 +292,8 @@ be wrong: mixed-stream profile is not the exact FLOP total of each family;
 CPU/GPU operator coverage and numerical behavior can differ; ideal packed
 bytes are not actual binary hardware residency; opposite-label ambiguity
 is intrinsically unresolvable from text; smoke results are dominated by
-undertraining; two-way child admission and callback-based regrouping are not
-a general learned depth-3 hierarchy. Evidence that would change the approach:
+undertraining; the projected parent is a small learned readout, and one gated
+two-leaf regroup is not a general learned depth-3 hierarchy. Evidence that would change the approach:
 GPU profile mismatch or budget overrun, instability within the capped sweep,
 held/calibration leakage, failed resume/rollback digest, actual measured
 native-bit residency/latency, and the paired deciding results themselves. No
