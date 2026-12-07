@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-07 00:18 B: claim addition-memory-test. Paired binary streams, guarded append-only learner, blind probes, and deterministic receipts; no generation-path changes.
 
 - 2026-12-07 03:53 B: claim addition-memory-cycle2. Guarded probation removal only; compare paired streams and replay receipts against cycle 1.
+
+- 2026-12-07 11:05 B: claim addition-memory-link-redesign. Four paired arms on cycle 2; exact scoring equality, guarded ties and muting, and frozen-state diagnostics.

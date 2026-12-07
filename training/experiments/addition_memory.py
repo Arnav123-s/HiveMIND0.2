@@ -356,7 +356,7 @@ def tighten(ledger, scope, x, vote, dose, wires, margins):
     return None
 
 
-def expire_or_freeze(p, t, x, y):
+def expire_or_freeze(p, t, x, y, policy=None):
     """Observe only future stream events, then settle whole provisional groups at TTL."""
     ledger = t.ledger
     changes = []
@@ -378,6 +378,8 @@ def expire_or_freeze(p, t, x, y):
             (ledger.margin[:ledger.n] == 0) & (ledger.y[:ledger.n] == -1))
         trial = ledger.margin.copy()
         ledger.delta(r, -s.vote * len(ids), trial)
+        if policy is not None and removal_safe:
+            removal_safe = policy.guard(p, replace(p, provisional=remain), ledger, ledger.margin, trial)
         good = len(item.hits) >= 2 and sum(item.hits.values()) / len(item.hits) >= .80
         freeze = good and ledger.headroom(r, s.vote, trial) >= len(ids)
         new_switches = item.switches
@@ -443,7 +445,7 @@ def expire_or_freeze(p, t, x, y):
 
 
 def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
-           links=True, cap=CAP):
+           links=True, cap=CAP, policy=None):
     """Transactional repair. Probation settlement is a separately logged lifecycle event."""
     if phase != t.phase:
         t.phase = phase
@@ -462,18 +464,26 @@ def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
         return (margins[:live.n] > 0) | ((margins[:live.n] == 0) & (live.y[:live.n] == -1))
 
     correct_before = correct(live.margin)
-    p, lifecycle = expire_or_freeze(p, t, x, y)
+    p, lifecycle = expire_or_freeze(p, t, x, y, policy)
     correct_after_lifecycle = correct(live.margin)
     lifecycle_losses = sum(change["ledger_correct_to_wrong"] for change in lifecycle)
     assert lifecycle_losses == 0 and not (correct_before & ~correct_after_lifecycle).any()
     score = predict(x, p)
-    t.error = (score > 0) != (y == 1)
+    t.error = (score > 0) != (y == 1) if policy is None else policy.winner(x, p, score) != y
     t.emotion = min(100, t.emotion + 1) if t.error else max(0, t.emotion - 1)
     t.history_x.append(x)
     t.history_y.append(y)
     required = abs(score) + 1 if t.error else 0
     outcome = "threshold_noop"
     original = p
+    link_commit = []
+    if policy is not None and t.error:
+        p, link_commit = policy.repair(p, t, x, y, score)
+        score = predict(x, p)
+        t.error = policy.winner(x, p, score) != y
+        required = abs(score) + 1 if t.error else 0
+        original = p
+        correct_after_lifecycle = correct(live.margin)
     committed_switches = ()
     committed_mutes = ()
     if t.error:
@@ -529,13 +539,16 @@ def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
                     realised = y * (predict(x, trial) - score)
                     if realised >= required and (predict(x, trial) > 0) == (y == 1):
                         l.delta(reach, y * remaining, margins)
-                        l.margin[:] = margins
-                        p = trial
-                        committed_switches, committed_mutes = switches, tuple(gates)
-                        t.minted_inputs.update((s.id, x) for s in switches)
-                        t.next_id += remaining
-                        t.pool.append(Probation(switches, x, t.event))
-                        outcome = "flipped"
+                        if policy is not None and not policy.guard(p, trial, l, l.margin, margins):
+                            trial = None
+                        if trial is not None:
+                            l.margin[:] = margins
+                            p = trial
+                            committed_switches, committed_mutes = switches, tuple(gates)
+                            t.minted_inputs.update((s.id, x) for s in switches)
+                            t.next_id += remaining
+                            t.pool.append(Probation(switches, x, t.event))
+                            outcome = "flipped"
                     else:
                         outcome = "threshold_noop"
             if outcome in ("cap_exceeded", "headroom_rejected"):
@@ -558,6 +571,7 @@ def update(p: PredictionState, t: TrainingState, x: int, y: int, phase: int,
                "expiry_outcomes": {k: sum(c["expiry_outcome"] == k for c in lifecycle) for k in EXPIRY_OUTCOMES},
                "committed_switches": [asdict(a) for a in committed_switches],
                "committed_mutes": [asdict(a) for a in committed_mutes],
+               **({"redesigned_links": link_commit} if policy is not None else {}),
                "ledger_correct_to_wrong_lifecycle": lifecycle_losses,
                "ledger_correct_to_wrong_commit": commit_losses, "frozen": len(p.frozen), "provisional": len(p.provisional),
                "mutes": len(p.mutes), "links": len(p.links)}
