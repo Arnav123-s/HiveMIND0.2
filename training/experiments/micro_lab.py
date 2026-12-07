@@ -126,7 +126,7 @@ class Tiny(nn.Module):
         self.d = d
     def forward(self, x, pad_mask=None, pos_off=None):
         T = x.shape[1]
-        pos = torch.arange(T)[None, :]
+        pos = torch.arange(T, device=x.device)[None, :]
         if pos_off is not None:
             pos = (pos - pos_off[:, None]).clamp(min=0)
         h = self.tok(x) + self.pos(pos)
@@ -693,7 +693,9 @@ class BiVote(_FlipTelemetry):
         # QLinear weights are not owned by AdamW; clear their grads too.
         self.model.zero_grad(set_to_none=True)
         self._lowbit_grads.clear()
-    def finish(self, model, done=0.0, *, refresh_votes=None):
+    def finish(self, model, done=0.0, *, refresh_votes=None, commit_policy=None):
+        if commit_policy is not None and self.flip_schedule != "sync":
+            raise ValueError("commit_policy requires synchronous flips")
         if self.flip_schedule != "sync" and not (
                 self.flip_schedule == "hybrid" and self.step_n < self.sync_steps):
             return self._finish_phased(model, done, refresh_votes)
@@ -702,6 +704,26 @@ class BiVote(_FlipTelemetry):
         eta = self.eta0 + (self.eta_min - self.eta0) * min(1.0, self.step_n / self.total)
         frozen = self.freeze_from is not None and self.step_n >= self.freeze_from
         with torch.no_grad():
+            planned = None
+            if commit_policy is not None:
+                # Only the standard synchronous trainer supports a global
+                # commit gate. Nominate with the existing vote machinery,
+                # then decide ALL crossings against the unchanged model.
+                if (self.flip_schedule != "sync" or self.pwm or self.kawasaki
+                        or self.row_gate or self.stagger or self.servo
+                        or self.counter_bits != 8 or frozen):
+                    raise ValueError("commit_policy requires ordinary sync BiVote")
+                planned = {}
+                for i, m in enumerate(self.layers):
+                    if m.weight.grad is None:
+                        continue
+                    e = self._vote_evidence(i, m.weight.grad, eta)
+                    st = self.state[i]
+                    threshold = self._threshold(i)
+                    up = (st == 0) & (e >= threshold)
+                    dn = (st == 1) & (e <= -threshold)
+                    planned[i] = (e, up, dn)
+                decisions = commit_policy(self, planned)
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None: continue
@@ -712,7 +734,7 @@ class BiVote(_FlipTelemetry):
                 else:
                     self.log_a[i].grad = (g * (a[:, None] * inst)).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                e = self._vote_evidence(i, g, eta)
+                e = self._vote_evidence(i, g, eta) if planned is None else planned[i][0]
                 active = None
                 if self.row_gate:
                     active, self._row_cursors[i] = _active_rows(g, self._row_cursors[i])
@@ -726,6 +748,12 @@ class BiVote(_FlipTelemetry):
                     up, dn = up & active, dn & active
                 if frozen:
                     up = torch.zeros_like(up); dn = torch.zeros_like(dn)
+                if planned is not None:
+                    accepted, rejected = decisions[i]
+                    up, dn = up & accepted, dn & accepted
+                    # Gate failures reset to zero; budget-only deferrals
+                    # retain their evidence and can cross again next step.
+                    e = e.masked_fill(rejected, 0)
                 flip = up | dn
                 # Ordinary flips happen first, then density-preserving swaps.
                 self.state[i] = torch.where(up, torch.ones_like(st), st)
@@ -1022,7 +1050,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
              margin_gate=False, M_lo=2.0, M_hi=5.0, eps=0.05,
              rho_0=0.25, s_min=0.35, flip_telemetry=False,
              checkpoint_path=None, checkpoint_step=None, resume_from=None,
-             stop_at_checkpoint=False, state_digest=False, flip_telemetry_window=None):
+             stop_at_checkpoint=False, state_digest=False, flip_telemetry_window=None,
+             commit_policy=None, checkpoint_interval=None):
     """Run a cell with optional paired seeds.
 
     seed controls model init, BiVote randomness and the training stream.
@@ -1055,6 +1084,9 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if (stagger or servo or kawasaki or lowbit_dw or row_gate or counter_bits != 8 or ternary_dw or b_filter or alpha_beta_adamw or flip_schedule != "sync") and trainer_name not in (
             "bin-bivote", "bin-muonbivote", "bin-pwm"):
         raise ValueError("BiVote variant flags require a BiVote trainer")
+    if commit_policy is not None and (trainer_name != "bin-muonbivote"
+                                      or flip_schedule != "sync"):
+        raise ValueError("commit_policy requires sync MuonBiVote")
     if gamma is None:
         gamma = 0.98 if margin_gate else 0.95
     if margin_gate and (trainer_name != "bin-muonbivote" or gamma != 0.98
@@ -1067,6 +1099,8 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
         raise ValueError("checkpoint_step must be within the schedule")
     if stop_at_checkpoint and checkpoint_path is None:
         raise ValueError("stop_at_checkpoint requires a checkpoint")
+    if checkpoint_interval is not None and (checkpoint_path is None or checkpoint_interval < 1):
+        raise ValueError("checkpoint_interval requires a checkpoint and positive interval")
     config = dict(task=task, trainer=trainer_name, steps=steps, bs=bs, dim=dim,
                   votes=votes, gate=gate, tau=tau, eval_every=eval_every,
                   trace=trace, freeze_from=freeze_from, stagger=stagger,
@@ -1128,6 +1162,10 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
     if resume_from is not None:
         state = torch.load(resume_from, map_location="cpu", weights_only=True)
         _restore_cell(state, model, tr, rng, config)
+        if ("commit_policy" in state) != (commit_policy is not None):
+            raise ValueError("checkpoint commit policy mismatch")
+        if commit_policy is not None:
+            commit_policy.load_state_dict(state["commit_policy"])
         start = state["step"]
         if not 0 <= start <= steps or (checkpoint_step is not None and checkpoint_step <= start):
             raise ValueError("checkpoint step must precede the next save and not exceed steps")
@@ -1158,7 +1196,11 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             loss = F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1))
         loss.backward()
         if flip_schedule == "sync":
-            tr.finish(model, done=step / steps)
+            if commit_policy is None:
+                tr.finish(model, done=step / steps)
+            else:
+                tr.finish(model, done=step / steps,
+                          commit_policy=lambda tr, planned: commit_policy(tr, planned, (x, y)))
         else:
             def refresh_votes():
                 F.cross_entropy(model(x).reshape(-1, VOCAB), y.reshape(-1)).backward()
@@ -1182,8 +1224,14 @@ def run_cell(task, trainer_name=None, steps=None, bs=256, dim=64, votes=16, gate
             em = exact_match(model, held)
             curve.append([step, round(em, 4)])
             if t90 is None and em >= 0.90: t90 = step
-        if step == checkpoint_step:
-            torch.save(snapshot(step), checkpoint_path)
+        if step == checkpoint_step or (checkpoint_interval is not None
+                                        and step % checkpoint_interval == 0):
+            saved = snapshot(step)
+            if commit_policy is not None:
+                saved["commit_policy"] = commit_policy.state_dict()
+            temporary = os.fspath(checkpoint_path) + ".tmp"
+            torch.save(saved, temporary)
+            os.replace(temporary, checkpoint_path)
     digest = _state_digest(snapshot(end)) if state_digest else None
     if not curve or curve[-1][0] != end:
         em = exact_match(model, held)
