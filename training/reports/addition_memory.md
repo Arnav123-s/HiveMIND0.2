@@ -120,6 +120,15 @@ ERROR tests/test_talk_saved.py - FileNotFoundError: [Errno 2] No such file or...
 
 The first three require `.github/workflows/grow.yml`; the last needs `training/reports/retained-skills/work-order-cases.json`. These are pre-existing missing files, unchanged. No green full suite is claimed.
 
+As in cycle 1, separately excluded exactly the four collection-error modules and ran the remaining tests on the cycle-1 parent worktree and current branch (same environment/interpreter, concurrently):
+
+```text
+cycle 1: 80 failed, 1061 passed, 21 skipped, 45 warnings in 493.37s (0:08:13); exit 1
+cycle 2: 80 failed, 1064 passed, 21 skipped, 45 warnings in 501.86s (0:08:21); exit 1
+```
+
+The complete sets of 80 failing test node IDs are identical (zero new, zero removed); the three additional passes are the net new focused tests. The parent count includes all 11 cycle-1 focused tests. This corroborates the original baseline without hiding the four collection errors.
+
 ## Disclaimer
 
 - Assumptions: groups are homogeneous by construction (same scope and vote, unique IDs); mutes target only frozen switches; the removal guard uses the conservative original headroom rather than a relaxed tie convention. Deferred groups keep all evidence and retain their original TTL spacing and priority. This is one concrete policy, not proof that a different expiry schedule, ledger policy, or freeze rule will produce the same result.
