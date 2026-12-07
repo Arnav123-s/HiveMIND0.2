@@ -121,7 +121,14 @@ ERROR tests/test_talk_saved.py - FileNotFoundError: [Errno 2] No such file or di
 !!!!!!!!!!!!!!!!!!! Interrupted: 4 errors during collection !!!!!!!!!!!!!!!!!!!!
 ```
 
-The first three require `.github/workflows/grow.yml`; the fourth requires `training/reports/retained-skills/work-order-cases.json`. Neither file is present at the main base revision. No new full-suite collection errors; a green full suite cannot be claimed. An additional comparison excluding just the four pre-existing collection-error modules is in progress; no unrelated files were changed to conceal baseline defects.
+The first three require `.github/workflows/grow.yml`; the fourth requires `training/reports/retained-skills/work-order-cases.json`. Neither file is present at the main base revision. No new full-suite collection errors; a green full suite cannot be claimed. An additional comparison excluding just the four pre-existing collection-error modules completed on both trees:
+
+```text
+main:   80 failed, 1050 passed, 21 skipped, 45 warnings in 411.38s (0:06:51); exit 1
+branch: 80 failed, 1060 passed, 21 skipped, 45 warnings in 389.31s (0:06:29); exit 1
+```
+
+The sets of 80 failing test node IDs are identical (zero newly failing and zero removed). The branch subset run collected ten new focused tests; the subsequent independent receipt-replay test was added during that run and the final focused suite passed all eleven (`11 passed`). No unrelated files were changed to conceal baseline defects.
 
 ## Disclaimer
 
