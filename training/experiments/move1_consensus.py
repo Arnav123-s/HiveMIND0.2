@@ -101,6 +101,7 @@ class HeldPrefix:
         self.baseline = total / self.count
 
     @staticmethod
+    @torch.no_grad()
     def loss_sum(logits, y):
         return float(F.cross_entropy(logits.reshape(-1, lab.VOCAB), y.reshape(-1),
                                      reduction="none").sum(dtype=torch.float64))
@@ -128,12 +129,44 @@ class HeldPrefix:
             total += self.loss_sum(logits, y)
         return total / self.count
 
+    @torch.inference_mode()
+    def losses(self, model, layer, weights):
+        """One complete affected suffix per independent candidate weight matrix.
+
+        vmap only batches independent forwards: no linearization, joint flip,
+        or approximation. Include an unmodified matrix in the same batch.
+        """
+        block_idx, kind = divmod(layer, 4)
+        block = model.blocks[block_idx]
+        total = weights.new_zeros(weights.shape[0], dtype=torch.float64)
+        for inputs, y in self.chunks:
+            def at(name):
+                return inputs[block_idx, name]
+
+            def loss_for(weight):
+                if kind == 0:
+                    x = torch.func.functional_call(block, {"qkv.weight": weight}, (at("block"),))
+                elif kind == 1:
+                    x = at("block") + F.linear(at("proj"), weight)
+                    x = x + block.fc2(F.gelu(block.fc1(block.ln2(x))))
+                elif kind == 2:
+                    x = at("residual") + block.fc2(F.gelu(F.linear(at("fc1"), weight)))
+                else:
+                    x = at("residual") + F.linear(at("fc2"), weight)
+                for subsequent in model.blocks[block_idx + 1:]:
+                    x = subsequent(x)
+                logits = F.linear(model.lnf(x), model.tok.weight)
+                return F.cross_entropy(logits.reshape(-1, lab.VOCAB), y.reshape(-1),
+                                       reduction="none").sum(dtype=torch.float64)
+
+            total = total + torch.vmap(loss_for)(weights)
+        return total / self.count
 
 
 class ExactScorer:
     """Evaluate a single installed scalar change and restore it in finally."""
     def __init__(self, trainer, batches, device="cpu"):
-        self.trainer = trainer
+        self.trainer, self.device = trainer, device
         self.model = trainer.model if device == "cpu" else copy.deepcopy(trainer.model).to(device)
         self.layers = self.model.qlinears()
         self.batches = [tuple(t.to(device) for t in batch) for batch in batches]
@@ -153,6 +186,52 @@ class ExactScorer:
             return math.fsum(p.loss(self.model, layer) - p.baseline for p in self.prefixes)
         finally:
             weight.copy_(old)
+
+    @torch.inference_mode()
+    def batched_deltas(self, coords, chunk_size=16):
+        """Group by layer for CUDA throughput, keeping each flip isolated.
+
+        Different GEMM batch shapes can round differently. Check each
+        vectorized baseline against the scalar path, and use scalar exact
+        forwards for near-zero sums, rather than deciding on roundoff.
+        """
+        result = [None] * len(coords)
+        groups = {}
+        for n, (layer, row, col) in enumerate(coords):
+            groups.setdefault(layer, []).append((n, row, col))
+        for layer, entries in groups.items():
+            tr = self.trainer
+            original = self.layers[layer].weight.detach()
+            alpha, beta = tr._alpha(layer), tr.beta[layer]
+            for start in range(0, len(entries), chunk_size):
+                group = entries[start:start + chunk_size]
+                rows = torch.tensor([r for _, r, _ in group])
+                cols = torch.tensor([c for _, _, c in group])
+                new = alpha[rows] * (1 - tr.state[layer][rows, cols]) + beta[rows]
+                weights = original.unsqueeze(0).repeat(len(group) + 1, 1, 1)
+                weights[torch.arange(1, len(group) + 1, device=original.device),
+                        rows.to(original.device), cols.to(original.device)] = new.to(original.device)
+                deltas = original.new_zeros(len(group), dtype=torch.float64)
+                baseline_errors = []
+                for prefix in self.prefixes:
+                    losses = prefix.losses(self.model, layer, weights)
+                    deltas += losses[1:] - losses[0]
+                    baseline_errors.append((losses[0] - prefix.baseline).abs())
+                errors = torch.stack(baseline_errors).cpu()
+                # FP32 arithmetic, FP64 loss sum. Refuse a materially different
+                # baseline, instead of silently measuring a different model.
+                if not bool(torch.isfinite(errors).all()) or float(errors.max()) > 2e-5:
+                    raise RuntimeError(f"batched/scalar baseline mismatch in layer {layer}: {errors}")
+                for (index, row, col), delta in zip(group, deltas.tolist()):
+                    if not math.isfinite(delta) or abs(delta) <= 2e-5:
+                        delta = self.delta((layer, row, col))
+                    result[index] = delta
+        return result
+
+    def deltas(self, coords):
+        if self.device == "cuda":
+            return self.batched_deltas(coords)
+        return [self.delta(coord) for coord in coords]
 
 
 class CommitPolicy:
@@ -179,8 +258,8 @@ class CommitPolicy:
         if self.consensus and coords:
             batches = fresh_batches(self.task, self.gate_rng, current)
             scorer = ExactScorer(tr, batches, self.device)
-            for i, r, c in coords:
-                if not scorer.delta((i, r, c)) < 0:
+            for (i, r, c), delta in zip(coords, scorer.deltas(coords)):
+                if not delta < 0:
                     accepted[i][r, c] = False
                     rejected[i][r, c] = True
                     self.gate_rejected += 1
@@ -208,9 +287,9 @@ class CommitPolicy:
                     held.append((p, a))
                     seen.add(p)
             audit = ExactScorer(tr, [pack(held)], self.device)
-            for coord in sampled:
+            for coord, delta in zip(sampled, audit.deltas(sampled)):
                 self.sample.append(dict(step=tr.step_n, coordinate=coord,
-                                        fresh_delta=audit.delta(coord)))
+                                        fresh_delta=delta))
         if self.progress and (tr.step_n <= 2 or tr.step_n % 50 == 0):
             print(f"step={tr.step_n} cumulative_nominated={self.nominated} "
                   f"commits={sum(self.counts)} gate_rejected={self.gate_rejected}", flush=True)
@@ -346,6 +425,9 @@ def publish(scratch, pilot_result, report_path):
     if evaluated:
         passing = [a for a in evaluated if arms[a]["passes"]]
         eligible = passing or [a for a in evaluated if arms[a]["add"]["delta_points"] >= -1]
+        result["passing_arms"] = passing
+        result["best_selection"] = "highest subtraction mean among passing arms" if passing else (
+            "highest subtraction mean among addition-safe arms; none passed")
         best = max(eligible, key=lambda a: arms[a]["sub"]["exact_match_mean"])
         label = "best" if complete else "best-completed"
         result["best_arm" if complete else "provisional_best_arm"] = best
@@ -403,7 +485,8 @@ def markdown(result):
                      f"{row['audit_harm']}/{row['audit_n']} |")
     if result["status"] == "complete":
         lines += ["", f"Best arm: {result['best_arm']}; final weights checkpoint: "
-                  f"`{result['best_checkpoint']}` (subtraction, seed {SEEDS[0]})."]
+                  f"`{result['best_checkpoint']}` (subtraction, seed {SEEDS[0]}). "
+                  f"Selection: {result['best_selection']}."]
     elif "provisional_checkpoint" in result:
         lines += ["", f"Provisional best among evaluated arms only: {result['provisional_best_arm']}; "
                   f"`{result['provisional_checkpoint']}`. No overall winner is established."]
@@ -421,7 +504,9 @@ def markdown(result):
               "runs all 60 cells on a GPU-equipped host (training stays CPU; only the exact scorer uses CUDA). "
               "Use `--pilot` once, then `--task`, `--seed`, and/or `--arm` for separate workers sharing the frozen pilot; "
               "`--report-only` consolidates. Checkpoints are atomic every 50 steps and carry policy RNGs and observations. "
-              "Resume a cell on the same scorer backend.",
+              "Resume a cell on the same scorer backend. CUDA evaluates independent candidate matrices in "
+              "batched full suffix forwards; each group includes its scalar-baseline check, with scalar fallback "
+              "for near-zero sums.",
               "", "## Disclaimer", "",
               "The gate scores isolated flips at the live pre-update model, not their interactions or later drift. "
               "Fresh samples share the finite arithmetic distribution; independently seeded does not guarantee "
@@ -442,6 +527,8 @@ def main():
     ap.add_argument("--arm", choices=ARMS)
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--no-publish", action="store_true",
+                    help="journal cells only; an external orchestrator publishes reports")
     ap.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     ap.add_argument("--output", type=Path, default=REPORTS / "move1-consensus.json")
     args = ap.parse_args()
@@ -449,6 +536,7 @@ def main():
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     torch.set_float32_matmul_precision("highest")
     torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
     torch.use_deterministic_algorithms(True)
     args.scratch.mkdir(parents=True, exist_ok=True)
     p = pilot(args.scratch)
@@ -460,7 +548,7 @@ def main():
                 for arm in ARMS:
                     if args.arm and arm != args.arm: continue
                     run(args.scratch, task, seed, arm, p["cap"], args.device)
-    if not (args.task or args.seed or args.arm) or args.report_only:
+    if not args.no_publish and (not (args.task or args.seed or args.arm) or args.report_only):
         publish(args.scratch, p, args.output)
 
 

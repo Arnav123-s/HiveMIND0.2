@@ -66,8 +66,8 @@ def test_global_cap_and_gate_reset(monkeypatch):
     monkeypatch.setattr(tr, "_vote_evidence", evidence)
     class Scorer:
         def __init__(self, *args): pass
-        def delta(self, coord):
-            return 0 if coord == coords[-1] else -1
+        def deltas(self, candidates):
+            return [0 if coord == coords[-1] else -1 for coord in candidates]
     monkeypatch.setattr(screen, "ExactScorer", Scorer)
     policy = screen.CommitPolicy("sub", 101, consensus=True, cap=1, sample_denominator=0)
     batch = lab.make_batch("sub", random.Random(42), 8)
@@ -133,3 +133,19 @@ def test_gated_checkpoint_resumes_identically(tmp_path):
     assert full["state_digest"] == result["state_digest"]
     assert whole.summary() == resumed.summary()
     assert whole.nominated > 0 and whole.gate_rejected > 0
+
+
+def test_batched_exact_suffix_agrees_with_scalar():
+    torch.manual_seed(23)
+    model = lab.Tiny(d=8)
+    tr = lab.BiVote(model, ortho=True)
+    batches = [lab.make_batch("sub", random.Random(i), 5) for i in range(4)]
+    scorer = screen.ExactScorer(tr, batches)
+    coordinates = [(i, r, c) for i in range(len(tr.layers))
+                   for r, c in ((0, 0), (1, 2), (2, 1))]
+    before = [p.detach().clone() for p in model.parameters()]
+    scalar = scorer.deltas(coordinates)
+    batched = scorer.batched_deltas(coordinates, chunk_size=2)
+    assert batched == pytest.approx(scalar, abs=2e-6)
+    assert [d < 0 for d in batched] == [d < 0 for d in scalar]
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters()))
