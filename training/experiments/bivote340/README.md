@@ -1,0 +1,210 @@
+# BiVote 340M: preflight / timing pilot
+
+**Status: implementation and offline smoke; production corpus and T4×2 pilot not
+run. Do not commit the full training budget on the strength of this smoke.**
+
+The branch is isolated from the existing Hive generation loop. The implementation
+imports the existing binary chassis `../train.py` from base commit
+`0cd3bd0687e9bd9607ba0c4e1a1dcfca6385c596` (chassis-step-profiling).
+The source calls this locked shipping BiVote/NS-3/alpha-beta recipe. We did not
+find an authenticated run record for 1.9011 BPB, so champion seed, precision,
+fast flags and annealing schedule are not independently confirmed.
+
+## Shape, recipe, budget
+
+12 blocks, 1536 width, 24 heads of 64, rotary context 1024, 256 UTF-8 byte
+tokens, tied floating token embedding/head. QLinear weights are bits plus
+per-output-row alpha/beta; dense Route A weights are installed for forward and
+backward. No FP master optimizer for projection weights. The shared embedding
+and LayerNorms are trained with AdamW, as in the source chassis.
+
+- 339,738,624 binary projection weights; 393,216 tied vocabulary elements;
+  76,800 normalization parameters. Model total **340,208,640**.
+- Alpha/beta: 331,776 additional trainable row scalars; total including them
+  340,540,416. Initial inference artifact measured 45,729,401 bytes (torch
+  serialization, packed projection bits + row scalars + shared tensors).
+- Global step: 12 sequences, 12,288 predicted bytes. 16,384 steps = 201,326,592
+  predicted bytes. Milestones 4,435/8,192/12,288/16,384.
+- Margin gate always on; the source constants are checked against literal
+  values at every step/restore. Detached margin ramp 2 to 5, floor .05,
+  rho reference .25, compensation floor .35. The compensation is computed
+  from whole-global-batch mean gate mass. Projection gradient uses global
+  **mean**, NS-3 after global reduction, per-row RMS, clipped votes, stochastic
+  int8 counter update, gamma=.98 (effective gamma=1-s*(1-.98)), tau=64,
+  reset to ±32 only on a crossed threshold. No fixed reset window; EMA-like
+  half-life at s=1 is ~34 steps and at s=.35 ~99 steps, absent other effects.
+- 12 -> 1.5 eta ramp over planned 16,384 steps, not the pilot length;
+  governor >1.5% flip fraction multiplies eta by .85; <1e-5 after 20% progress
+  multiplies eta by 1.05. Original alpha/beta recalibration and AdamW unchanged.
+- FP32 forward/backward and unbatched NS3 are conservative choices. Each rank
+  accumulates six one-sequence losses, divided by 12; collective sum before
+  the updater. No per-rank thresholding. Deterministic PyTorch mode on.
+
+## Stage and freeze the real corpus
+
+Have a storage location large enough for all selected source files. This is a
+two-stage offline workflow; raw source and normalized JSONL temporarily coexist.
+Use `stage.py` with a reviewed source plan (JSON), pinned to exact Hugging Face
+commit SHA and explicit file listing. Do NOT use moving `main` dataset links.
+Shape of each source entry:
+
+```json
+{
+  "sources": {
+    "edu": {
+      "repo": "HuggingFaceFW/fineweb-edu",
+      "revision": "<40-character commit SHA>",
+      "files": [
+        {"path": "<actual sample-10BT shard 000 parquet path>", "split": "train"},
+        {"path": "<actual sample-10BT shard 013 parquet path>", "split": "held"}
+      ]
+    },
+    "code": {
+      "repo": "codeparrot/github-code",
+      "revision": "<40-character commit SHA>",
+      "files": [{"path":"<actual upstream file>", "split":"hash"}]
+    },
+    "math": {
+      "repo": "HuggingFaceTB/finemath",
+      "revision": "<40-character commit SHA>",
+      "files": [{"path":"<actual finemath-4plus file>", "split":"train"}]
+    },
+    "science": {
+      "repo": "allenai/peS2o",
+      "revision": "<40-character commit SHA>",
+      "files": [{"path":"<actual v2 train file>", "split":"train"}]
+    },
+    "primus": {
+      "repo": "trendmicro-ailab/Primus-Seed",
+      "revision": "<40-character commit SHA>",
+      "files": [{"path":"<actual upstream file>", "split":"hash"}]
+    },
+    "arxiv": {
+      "files": [{"path":"arxiv-fulltext-00.jsonl", "sha256":"<file SHA256>", "split":"hash"}]
+    },
+    "rfc": {
+      "files": [{"path":"rfc-fulltext-00.jsonl", "sha256":"<file SHA256>", "split":"hash"}]
+    }
+  }
+}
+```
+
+This is a **schema illustration, not a runnable plan**. Include every edu
+shard 000–013 (013 held), all selected math shards with final held, peS2o v2
+training and official temporal validation, code and Primus source files, and
+sufficient local full-text archives of crypto-topic cs.CR papers (categories
+field required) and IETF RFC texts, not abstracts alone. Files should yield
+`text`, `content` or `code`; code rows need language or filename extension.
+Four or more nonempty train files per source pool required. Code and crypto
+held split: stable document SHA256 modulo 1000 == 0 (an explicit assumption
+because no held split was specified for these domains). Crypto topical selection
+uses conservative lexical markers for cryptography; coverage is not validated
+on the real source datasets. Code languages Python/C/C++/Rust/Shell; drop >200
+character lines, heuristic generated-file markers in first 4000 chars.
+
+```sh
+python -m pip install datasets huggingface_hub
+python -m training.experiments.bivote340.stage source-plan.json corpus-stage
+```
+
+Output `corpus-stage/prepared/manifest.json` and paired immutable JSONL shards.
+Held docs are processed before training docs; sha256 of cleaned UTF-8 document
+is dedup key; no near-duplicate or substring guarantee. Freeze all held data
+before training; source paths and digests are in the manifest. Attach the
+prepared directory as Kaggle input. Real corpus availability and schemas
+remain unverified: network policy denied the source sites.
+
+**Filter interpretation:** a candidate span is a maximal non-whitespace UTF-8
+byte run over 64 bytes; remove if hex or Base64 alphabet fraction >.6, OR byte
+Shannon entropy >5.2. A literal arbitrary substring interpretation would also
+remove normal multiword prose since Base64 alphabets include A-Z/a-z. This
+interpretation is an assumption that needs owner confirmation. Short or
+space-separated ciphertext may escape it: no semantic ciphertext guarantee.
+Stats and redacted audit context are saved; sample classification needs human
+review on real corpus. No data text is printed in per-step logs.
+
+## Smoke
+
+```sh
+python -m training.experiments.bivote340.fixture /tmp/b340-fixture
+python -m torch.distributed.run --standalone --nproc-per-node=2 \
+  -m training.experiments.bivote340.run --mode smoke \
+  --manifest /tmp/b340-fixture/prepared/manifest.json --out /tmp/b340-smoke
+python -m pytest -q -s tests/test_bivote340.py tests/test_binary_train.py
+```
+
+The fixture is explicitly prohibited from pilot/full. The two-rank CPU smoke
+has 2 layers, width 32, context 32, 4 heads, 16 reservoir slots/domain; runs 16
+steps including exact step10 and final reload, and three-step continuation.
+The actual collective probe uses 12,288 supervised toy positions, tests gate
+mass and reduction before updates, and forces threshold crossings through the
+real updater. It executes before the production pilot on GPU too.
+
+## Kaggle timing pilot
+
+Open `pilot.ipynb`, select GPU T4 x2 and Internet On. Attach the prepared
+production manifest; notebook uses only the bounded 30-step pilot. No full
+run is scheduled. It checks two T4 devices, frozen file hashes, production
+shape, exact resume and rank consistency. Timings include data loading,
+global gradient reduction and updater; save/reload and eval separately. First
+10 steps and step10 continuation proof excluded from sustained step times.
+Peak CUDA allocated and reserved include proof/reload/evaluation. The
+reported full budget assumes 12-hour sessions (editable), actual checkpoint
+cadence and one eval; excludes data staging, network upload and additional
+session restart overhead. A full evaluation can be expensive because this
+does not silently subsample the frozen held docs.
+
+## Resume and storage
+
+Every step has fsynced JSONL (batch SHA, domains, loss, margin rho, compensation,
+flip counts and tokens). A checkpoint holds packed bits, alpha/beta, all
+shared parameters, evidence, AdamW, layer governor state, updater RNG, host
+and device RNG per rank, reservoir, shard positions, pending bytes, pass
+permutations, accounting and step. Pointer is atomically replaced only after
+payload is durable and SHA256 calculated. Replay from latest pointer; existing
+journal records are checked before being marked replayed. Restore with the
+same world size and corpus; for example `--resume auto` or `--resume step10`.
+No checkpoint from untrusted origin should be loaded (pickle payload).
+Permanent milestone upload commits payload, pointer and journal together to
+an existing private Hugging Face model repo, using the owner's provided
+credential. Session boundary saves/uploads rolling checkpoint. Do not reuse
+the pilot output directory for a full run.
+
+A full run is explicitly opt-in and not authorized by the pilot task:
+```sh
+# For the owner only AFTER judging the real pilot.
+python -m torch.distributed.run --standalone --nproc-per-node=2 \
+  -m training.experiments.bivote340.run --mode full \
+  --manifest /path/to/prepared/manifest.json --out /path/to/new/full-run \
+  --checkpoint-repo owner/private-checkpoint-repo --run-minutes 700
+```
+Resume a new notebook only after restoring payload, matching pointer, journal
+and same manifest. Rolling saves inside a notebook may be lost if that runtime
+is destroyed without reaching the boundary upload; replay from offsite
+milestone is then necessary. No code inspects, disconnects or terminates other
+sessions.
+
+## Evaluation
+
+Frozen documents scored as raw UTF-8 bytes, all next bytes except each
+document's first byte. No synthetic delimiter is counted at evaluation.
+Context test uses identical target blocks (max 128), preceding tokens bounded
+by respective 512 or 1024 windows, never crossing document boundaries; per-doc
+scores and paired difference are written in evaluation.json. The standalone
+val_edu 512 non-overlap score uses the same byte denominator, with a fresh
+window at each block. Champion held-tail vs new shard 013 means comparison is
+not a paired replication of 1.9011. Five-way metric is pooled bits / bytes,
+not a mean of domain BPBs.
+
+## Known limitations / stop criteria
+
+- Real source plan, corpus staging, crypto filtering rate/audit and dual-T4
+  measurements are **not** complete. Do not call the CPU measurements a GPU pilot.
+- Source corpus revisions and field mappings need actual source verification.
+- Training packs may cross document delimiters (one newline per doc), as in
+  the original byte stream; eval never does.
+- Exact-resume assertions are hardware/software/backend-specific. FP32
+  deterministic mode may expose unsupported CUDA kernels or memory limits.
+- The repo-wide suite has existing collection errors because legacy archived
+  workflow/report paths are absent on the base branch; focused binary tests
+  are the relevant verified evidence.

@@ -1,0 +1,163 @@
+{
+  "mode": "smoke",
+  "aggregation_probe": {
+    "targets": 12288,
+    "world": 2,
+    "device": "cpu",
+    "raw_grad_max_abs_error": 4.440892098500626e-16,
+    "global_rho": 0.525,
+    "high_confidence_rho": 0.05000000000000002,
+    "high_confidence_scale": 0.35,
+    "counter_reset": 32,
+    "forced_flips": 3072
+  },
+  "completed_requested_steps": true,
+  "step": 16,
+  "tokens": 6144,
+  "params": {
+    "model": 33088,
+    "binary": 24576,
+    "vocabulary": 8192,
+    "nonbinary_model": 8512,
+    "alpha_beta": 1152
+  },
+  "artifact_bytes": 52154,
+  "artifact_sha256": "30d7a9f97f4517f8d68f3d9cb8072c5646ff8366f23c4aa7409a0a5561e81955",
+  "margin_gate": true,
+  "flips": 4148,
+  "final_logit_diff": 0.0,
+  "stream_counts": {
+    "language": 81,
+    "code": 44,
+    "math": 26,
+    "science": 27,
+    "crypto": 14
+  },
+  "stream_shares": {
+    "language": 0.421875,
+    "code": 0.22916666666666666,
+    "math": 0.13541666666666666,
+    "science": 0.140625,
+    "crypto": 0.07291666666666667
+  },
+  "rounding_marginals": {
+    "language": 0.0625,
+    "code": 0.75,
+    "math": 0.625,
+    "science": 0.6875,
+    "crypto": 0.875
+  },
+  "crypto_counts": {
+    "rfc": 5,
+    "applied": 2,
+    "arxiv": 7
+  },
+  "filter": {
+    "stats": {
+      "documents": 234,
+      "input_bytes": 18854,
+      "affected_documents": 4,
+      "candidate_spans": 4,
+      "rejected_spans": 4,
+      "rejected_bytes": 320
+    },
+    "audit": [
+      {
+        "digest": "a8a0b75e51495450c2ef1ff74df8020c2ce8da539413c543e85ff6bf69577568",
+        "length": 80,
+        "hex_fraction": 1.0,
+        "b64_fraction": 1.0,
+        "entropy": 1.0,
+        "context_hint": "rfc 0 0. The protocol specifies a public key format and verification procedure. [REDACTED] test vector example."
+      },
+      {
+        "digest": "a8a0b75e51495450c2ef1ff74df8020c2ce8da539413c543e85ff6bf69577568",
+        "length": 80,
+        "hex_fraction": 1.0,
+        "b64_fraction": 1.0,
+        "entropy": 1.0,
+        "context_hint": "rfc 1 0. The protocol specifies a public key format and verification procedure. [REDACTED] test vector example."
+      },
+      {
+        "digest": "a8a0b75e51495450c2ef1ff74df8020c2ce8da539413c543e85ff6bf69577568",
+        "length": 80,
+        "hex_fraction": 1.0,
+        "b64_fraction": 1.0,
+        "entropy": 1.0,
+        "context_hint": "rfc 2 0. The protocol specifies a public key format and verification procedure. [REDACTED] test vector example."
+      },
+      {
+        "digest": "a8a0b75e51495450c2ef1ff74df8020c2ce8da539413c543e85ff6bf69577568",
+        "length": 80,
+        "hex_fraction": 1.0,
+        "b64_fraction": 1.0,
+        "entropy": 1.0,
+        "context_hint": "rfc 3 0. The protocol specifies a public key format and verification procedure. [REDACTED] test vector example."
+      }
+    ],
+    "span_definition": "maximal non-whitespace UTF-8 byte run"
+  },
+  "seconds_per_step": 0.03174830366666962,
+  "tokens_per_second": 12095.134405657567,
+  "peak_allocated_bytes": [
+    null,
+    null
+  ],
+  "peak_reserved_bytes": [
+    null,
+    null
+  ],
+  "eval_seconds": 0.08118508100005783,
+  "save_seconds": [
+    0.013739277000013317,
+    0.011669743999959792
+  ],
+  "reload_seconds": [
+    0.006254079999962414,
+    0.01114595499996085
+  ],
+  "continuation_proof_seconds": 0.23546929700000874,
+  "measured_step_count": 3,
+  "wall_seconds": 0.8615827160000435,
+  "restart_check": {
+    "replayed_steps": [
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "artifact_sha256_matches": true,
+    "final_logit_diff": 0.0
+  },
+  "sampler_100k": {
+    "rounding_marginals": [
+      0.03992,
+      0.64008,
+      0.8015,
+      0.67827,
+      0.84023
+    ],
+    "shares": [
+      0.41999333,
+      0.22000667,
+      0.150125,
+      0.13985583,
+      0.07001917
+    ]
+  },
+  "real_shape_initialization": {
+    "model_params": 340208640,
+    "binary_params": 339738624,
+    "vocabulary_params": 393216,
+    "alpha_beta_params": 331776,
+    "total_with_alpha_beta": 340540416,
+    "artifact_bytes": 45729401,
+    "artifact_sha256": "ee449068fe50d5ea003ed4ebd0c5071b3eb721c4d590fe6c9447969b35496bc1"
+  },
+  "pilot_status": {
+    "executed": false,
+    "reason": "Kaggle and Hugging Face denied HTTP 403; requested network change rejected by published configuration; no local GPU or production corpus"
+  }
+}
