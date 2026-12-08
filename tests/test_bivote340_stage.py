@@ -4,14 +4,17 @@ import itertools
 import json
 import sys
 from types import SimpleNamespace
+from collections import Counter, defaultdict
 
 import pytest
 
 from training.experiments.bivote340 import stage as staging
-from training.experiments.bivote340.stream import sha256
+from training.experiments.bivote340.prepare import prepare
+from training.experiments.bivote340.stream import CRYPTO, DOMAINS, sha256
 
 EDU_REV = "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
 CODE_REV = "b5661e6b17396364b2bcf8e68977b0d28e1ebd19"
+SCIENCE_REV = "636a503e44a3ca1b58e01fb61eab0825cd574de0"
 
 
 @pytest.fixture
@@ -37,7 +40,7 @@ def plan():
         "science": hf("allenai/peS2o", [
             dict(path=f"v2/train-{i:03d}.json.gz", split="train")
             for i in range(4)
-        ] + [dict(path="v2/validation.json.gz", split="held")]),
+        ] + [dict(path="data/v2/validation-00001-of-00002.json.gz", split="held")], SCIENCE_REV),
         **{key: {"files": [
             dict(path=f"{key}-{i}.jsonl", sha256="0" * 64, split="hash")
             for i in range(4)
@@ -220,3 +223,132 @@ def test_stage_code_only_applied_crypto_through_prepare(plan, monkeypatch, tmp_p
     assert not (docs("train", "applied") & docs("train", "code"))
     assert len(manifest["train"]["applied"]) == 4
     assert not manifest["fixture"]
+
+
+
+@pytest.mark.parametrize("with_hash_draw", [False, True])
+def test_undersized_hash_draw_is_topped_up_deterministically(plan, monkeypatch, tmp_path, with_hash_draw):
+    # Reproduce the observed crypto source sizes and a tiny ordinary code
+    # domain, with zero or one hit per domain from the original hash draw.
+    sizes = {"arxiv": 240, "rfc": 28, "applied": 687, "code": 40}
+    texts = {key: [split_text(f"{key} {'cryptography' if key in CRYPTO else 'list'} document {i}")
+                   for i in range(n)] for key, n in sizes.items()}
+    drawn = set()
+    if with_hash_draw:
+        for pool in ("code", "arxiv"):
+            texts[pool][0] = split_text(f"{pool} cryptography document" if pool == "arxiv"
+                                        else "code list document", held=True)
+            drawn.add(texts[pool][0])
+    reverse = False
+
+    def mock_rows(key, source, file, base):
+        i = source["files"].index(file)
+        if key in ("arxiv", "rfc", "code"):
+            pools = ("code", "applied") if key == "code" else (key,)
+            rows = [dict(text=text, categories="cs.CR", language="python")
+                    for pool in pools for text in texts[pool][i::4]]
+            yield from (reversed(rows) if reverse else rows)
+        else:
+            yield {"text": f"Neutral {key} document {file['path']}"}
+
+    monkeypatch.setattr(staging, "rows", mock_rows)
+    source_plan = tmp_path / "plan.json"
+    source_plan.write_text(json.dumps(plan))
+
+    def run(name):
+        path = staging.stage(source_plan, tmp_path / name)
+        manifest = json.loads(path.read_text())
+
+        def docs(split, domain):
+            return {json.loads(line) for entry in manifest[split][domain]
+                    for line in (path.parent / entry["path"]).read_text().splitlines()}
+
+        held = {domain: docs("held", domain) for domain in ("code", "crypto")}
+        for pool, original in texts.items():
+            train = docs("train", pool)
+            sample = held["code" if pool == "code" else "crypto"] & set(original)
+            assert train.isdisjoint(sample)
+            assert train | sample == set(original)
+            assert len(sample) <= len(original) // staging.HELD_MAX_DIVISOR
+            assert len(manifest["train"][pool]) == 4
+        assert len(held["crypto"]) == staging.MIN_HELD_DOCS
+        assert len(held["code"]) == sizes["code"] // staging.HELD_MAX_DIVISOR
+        assert drawn <= held["code"] | held["crypto"]
+        drawn_code = drawn & set(texts["code"])
+        assert held["code"] == drawn_code | set(sorted(set(texts["code"]) - drawn_code,
+                                                       key=staging.document_hash)[:10 - len(drawn_code)])
+        # Fixed validation shards are still exactly those named in the plan.
+        for domain, key in (("language", "edu"), ("math", "math"), ("science", "science")):
+            assert docs("held", domain) == {f"Neutral {key} document {file['path']}"
+                                            for file in plan["sources"][key]["files"]
+                                            if file["split"] == "held"}
+        return held
+
+    first = run("first")
+    reverse = True
+    assert run("second") == first
+
+
+@pytest.mark.parametrize("split,domain,missing", [
+    ("held", "crypto", True), ("held", "crypto", False),
+    ("train", "rfc", True), ("train", "code", False),
+])
+def test_prepare_empty_or_missing_pool(tmp_path, split, domain, missing):
+    spec = {"sources": {}, "held": {k: ["unused"] for k in DOMAINS},
+            "train": {k: ["unused"] for k in (*CRYPTO, *DOMAINS[:-1])}}
+    if missing:
+        del spec[split][domain]
+    else:
+        spec[split][domain] = []
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match=f"empty split: {split}/{domain}"):
+        prepare(path, tmp_path / "prepared")
+    assert not (tmp_path / "prepared").exists()
+
+
+def test_prepare_file_with_no_documents(tmp_path):
+    spec = {"sources": {}, "held": {}, "train": {}}
+    for split, keys in (("held", DOMAINS), ("train", (*CRYPTO, *DOMAINS[:-1]))):
+        for domain in keys:
+            path = tmp_path / f"{split}-{domain}.jsonl"
+            path.write_text("" if (split, domain) == ("held", "crypto")
+                            else json.dumps({"text": f"{split} {domain} document", "language": "python"}) + "\n")
+            spec[split][domain] = [path.name]
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="empty split after filtering/deduplication: held/crypto"):
+        prepare(path, tmp_path / "prepared")
+
+
+
+def test_stage_genuinely_empty_crypto_domain(plan, monkeypatch, tmp_path):
+    def mock_rows(key, source, file, base):
+        if key not in ("arxiv", "rfc"):
+            yield {"text": f"Neutral {key} document {file['path']}", "language": "python"}
+            if key == "code":
+                yield {"text": split_text("Ordinary held code", held=True), "language": "python"}
+
+    monkeypatch.setattr(staging, "rows", mock_rows)
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan))
+    with pytest.raises(ValueError, match="empty split: held/crypto"):
+        staging.stage(path, tmp_path / "stage")
+
+
+
+def test_top_up_can_use_surplus_singleton_shards(tmp_path):
+    documents = [split_text(f"Ordinary document {i}") for i in range(20)]
+    result = {"train": {"code": []}, "held": defaultdict(list)}
+    counts = Counter()
+    for i, text in enumerate(documents):
+        path = tmp_path / f"train-code-{i:06d}.jsonl"
+        path.write_text(json.dumps({"text": text, "language": "python", "is_code": True}) + "\n")
+        result["train"]["code"].append(path.name)
+        counts[path.name] = 1
+
+    staging.top_up_held(tmp_path, result, counts)
+    held = {json.loads(line)["text"] for name in result["held"]["code"]
+            for line in (tmp_path / name).read_text().splitlines()}
+    assert held == set(sorted(documents, key=staging.document_hash)[:5])
+    assert sum(bool((tmp_path / name).read_text()) for name in result["train"]["code"]) == 15

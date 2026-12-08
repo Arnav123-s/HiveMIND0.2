@@ -83,8 +83,11 @@ Shape of each source entry:
     },
     "science": {
       "repo": "allenai/peS2o",
-      "revision": "<40-character commit SHA>",
-      "files": [{"path":"<actual v2 train file>", "split":"train"}]
+      "revision": "636a503e44a3ca1b58e01fb61eab0825cd574de0",
+      "files": [
+        {"path":"<actual v2 train file>", "split":"train"},
+        {"path":"data/v2/validation-00001-of-00002.json.gz", "split":"held"}
+      ]
     },
     "arxiv": {
       "files": [{"path":"arxiv-fulltext-00.jsonl", "sha256":"<file SHA256>", "split":"hash"}]
@@ -106,9 +109,19 @@ archives of crypto-topic cs.CR papers (categories field required) and IETF
 RFC texts, not abstracts alone. Files should yield
 `text`, `content` or `code`; code rows need language or filename extension.
 Four or more nonempty train files per source pool required. Code and crypto
-held split: stable document SHA256 modulo 1000 == 0 (an explicit assumption
-because no held split was specified for these domains). The plan requires
-exactly six sources: edu, code, math, science, arxiv, rfc. Remove the previous
+held split: the existing draw (first eight hex digits of document SHA256,
+modulo 1000 == 0) is preserved. For code and combined crypto, top up to
+`MIN_HELD_DOCS = 200` distinct raw document hashes or a quarter of the
+domain's rows (whichever is smaller, with a target of at least one when
+nonempty). Promote the smallest eligible full SHA256 hashes; preserve at
+least four usable train shards per pool (where available) and promote at
+most a quarter of each training pool's rows, so tiny or highly duplicated pools may have a
+lower attainable minimum. The observed 955-row crypto pool can target
+200 held documents while retaining roughly 79% for training. Explicit
+shard-based holdouts remain unchanged. Preparation still filters and
+deduplicates held first, so actual prepared document counts may be lower.
+Missing or empty pools fail with the split and domain in the error.
+The plan requires exactly six sources: edu, code, math, science, arxiv, rfc. Remove the previous
 `primus` entry: Primus-Seed is access-gated, and no Primus credentials or
 downloads are needed. The crypto mix remains 60% arXiv cs.CR, 25% IETF RFC,
 15% applied. Applied crypto comes exclusively from the same pinned

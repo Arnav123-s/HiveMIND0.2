@@ -71,6 +71,12 @@ def clean(row, key, stats, audit):
 def prepare(spec_path, out):
     spec_path, out = Path(spec_path), Path(out)
     spec = json.loads(spec_path.read_text())
+    splits = (("held", DOMAINS), ("train", (*CRYPTO, *DOMAINS[:-1])))
+    # Check the entire spec before touching output or doing expensive cleaning.
+    for split, keys in splits:
+        for key in keys:
+            if not spec.get(split, {}).get(key):
+                raise ValueError(f"empty split: {split}/{key}")
     out.mkdir(parents=True, exist_ok=False)
     db = sqlite3.connect(out/"dedup.sqlite")
     db.execute("create table seen (digest blob primary key)")
@@ -78,11 +84,9 @@ def prepare(spec_path, out):
     manifest = {"fixture":bool(spec.get("fixture")), "sources":spec["sources"], "train":{}, "held":{}}
     # Heldout is processed before any training docs; crypto source priority
     # avoids crypto code becoming ordinary code when the exact document overlaps.
-    for split, keys in (("held", DOMAINS), ("train", (*CRYPTO, *DOMAINS[:-1]))):
+    for split, keys in splits:
         for key in keys:
             files = spec[split][key]
-            if not files:
-                raise ValueError(f"empty split: {split}/{key}")
             saved = []
             for i, src in enumerate(files):
                 src = spec_path.parent / src
@@ -102,7 +106,9 @@ def prepare(spec_path, out):
                 db.commit()
                 if num:
                     saved.append(dict(path=dst.name,sha256=sha256(dst),docs=num))
-            if len(saved) < (4 if split=="train" else 1):
+            if not saved:
+                raise ValueError(f"empty split after filtering/deduplication: {split}/{key}")
+            if split=="train" and len(saved) < 4:
                 raise ValueError(f"not enough nonempty shards: {split}/{key}")
             manifest[split][key] = saved
     db.close()
