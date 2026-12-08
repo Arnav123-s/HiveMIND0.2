@@ -10,7 +10,7 @@ From repository root:
 ```sh
 # Small local smoke: 5 configurations × 1 seed, 100 train + 60 held-out per phase
 python -m training.experiments.switch_org.run --smoke --device cpu
-python -m training.experiments.switch_org.report --output runs/switch_org_smoke
+python -m training.experiments.switch_org.report --output runs/switch_org_smoke_v3
 
 # Full canonical grid — run this yourself when ready
 python -m training.experiments.switch_org.run --device auto
@@ -21,7 +21,9 @@ The canonical grid is five configurations × five paired seeds
 (11, 23, 37, 53, 71), 1,000 sequential train rows and 300 held-out rows per
 phase. Default maximum: 3,000 **accepted vote switches** over the three phases.
 Unused capacity is not filled artificially. The two selector wires for columns
-are fixed wiring, not votes.
+are fixed wiring, not votes. Protocol v3 conditions selector domains to
+test same-bank versus cross-bank compositions. Old v2 checkpoints are
+incompatible; use a fresh output folder for v3.
 
 ### Split / resume
 
@@ -43,7 +45,10 @@ are rejected by the report. CPU and CUDA use integer votes and identical
 NumPy proposal seeds; `auto` selects CUDA if available.
 
 `result.json` stores the complete per-job logs, final metrics, switch list,
-and exact first crossing for A, B, C, C-disjoint and C-compositional.
+and exact first crossing for A, B, C, C-disjoint, pooled C-compositional,
+same-bank composition and cross-bank composition. It includes phase-end
+joint mastery (0–3 consecutive phases) and structural raw-wire recoverability
+failures.
 `report.py` writes a cross-arm `report.md` and all checkpoint rows to
 `metrics.csv`; partial/noncanonical results do not produce kill verdicts.
 
@@ -55,8 +60,13 @@ disconnect, or stop any runtime.
 
 ### Focused tests
 ```sh
-python -m pytest -q training/experiments/switch_org/test_switch_org.py
+python -m pytest -q -rxX training/experiments/switch_org/test_switch_org.py
 ```
+
+Two strict expected failures are intentionally reported: columns permanently
+exclude the selector wires from vote proposals, and the stack loses all
+proposal support if its last layer freezes. These are audit findings, not
+silently relaxed assertions or additional kill lines.
 
 See [REPORT.md](REPORT.md) for protocol, smoke results, kill criteria and
 limitations.

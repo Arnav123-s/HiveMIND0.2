@@ -5,10 +5,11 @@ import numpy as np
 import pytest
 import torch
 
-from .data import PHASES, Split, fingerprint, generate, pack
-from .machine import ARMS, Machine, Switch, bank_ids, mask_for, matches, proposals, winner
+from .data import PHASES, Split, fingerprint, generate, pack, rule_layout, selector_for
+from .machine import (ARMS, Machine, Switch, bank_ids, mask_for, matches, missing_raw_wires,
+                      proposal_layout, proposals, winner)
 from .report import assess, make_report
-from .run import Config, run_one
+from .run import Config, consecutive_mastery, mastery_record, run_one
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +97,7 @@ def test_checkpoint_resume_and_guard_invariants(tmp_path):
         data = generate(11,cfg.train,cfg.heldout)
         guard_x = np.concatenate([data[p]["guard"].x for p in PHASES])
         guard_y = np.concatenate([data[p]["guard"].y for p in PHASES])
-        selector = np.random.default_rng(np.random.SeedSequence([11,333])).choice(64,2,replace=False).tolist()
+        selector = selector_for(11)
         machine = Machine(arm,guard_x,guard_y,selector,"cpu")
         for ss in full["switches"]:
             s = Switch(**ss)
@@ -110,6 +111,11 @@ def test_checkpoint_resume_and_guard_invariants(tmp_path):
     report = make_report(tmp_path/"full")
     assert "no kill verdicts" in report.read_text()
     assert (tmp_path/"full"/"metrics.csv").exists()
+    assert "C composition diagnostic" in report.read_text()
+    assert "Phases mastered" in report.read_text()
+    assert "Raw-wire recoverability audit" in report.read_text()
+    assert "equal retention with faster learning" in report.read_text()
+    assert "| columns | 11 | FAIL | A:0" in report.read_text()
     with pytest.raises(ValueError, match="Incompatible checkpoint"):
         run_one(tmp_path/"full","random",11,Config(train=31,heldout=30),"cpu")
 
@@ -119,7 +125,8 @@ def test_stack_strict_freeze(monkeypatch, tmp_path):
 
     def flat(seed, n_train, n_holdout):
         def split(n):
-            return Split(np.zeros(n,dtype=np.int64),np.zeros(n,dtype=np.int64),np.arange(n)%2)
+            return Split(np.zeros(n,dtype=np.int64),np.zeros(n,dtype=np.int64),np.arange(n)%2,
+                         np.where(np.arange(n)%2, (np.arange(n)//2)%2, -1))
         return {p:{"train":split(n_train),"guard":split(n_holdout//3),
                    "test":split(n_holdout-n_holdout//3)} for p in PHASES}
     monkeypatch.setattr(run,"generate",flat)
@@ -128,6 +135,10 @@ def test_stack_strict_freeze(monkeypatch, tmp_path):
     assert state["layer"] == 5
     assert not state["switches"]
     assert state["first90"]["A"]["phase_switches"] == 0
+    assert state["phases_mastered"] == 3
+    assert state["raw_wire_first_failure"]["layer"] == 5
+    assert state["raw_wire_first_failure"]["missing_wires"] == list(range(64))
+    assert not state["raw_wire_first_failure"]["budget_exhausted"]
 
 
 def test_kill_lines_with_complete_synthetic_results():
@@ -143,3 +154,108 @@ def test_kill_lines_with_complete_synthetic_results():
     grid = {a:[result(a) for _ in range(5)] for a in ARMS}
     statuses = [s for _,s,_ in assess(grid)]
     assert statuses == ["KILL","KILL","KILL","KILL","CLEAR","KILL","CLEAR","CLEAR"]
+
+
+@pytest.mark.parametrize("seed", [11,23,37,53,71])
+def test_composition_source_domains(seed):
+    data = generate(seed)
+    selector = selector_for(seed)
+    _, motifs, patterns = rule_layout(seed)
+    assert not set(selector) & set(motifs.ravel())
+    for name in ("train", "guard", "test"):
+        a = data["A"][name]
+        b = data["B"][name]
+        c = data["C"][name]
+        a_domains = bank_ids(a.x, selector)
+        b_domains = bank_ids(b.x, selector)
+        # Each base motif really occurs in its two permitted source banks;
+        # this isn't an arbitrary after-the-fact label on C examples.
+        for ingredient in range(4):
+            assert set(a_domains[a.y==ingredient]) == {ingredient, (ingredient+1)%4}
+            base_label = (b.y-b.kind)%4
+            assert set(b_domains[base_label==ingredient]) == {ingredient, (ingredient+1)%4}
+        assert (c.composition[c.kind==0] == -1).all()
+        assert abs((c.composition==0).sum() - (c.composition==1).sum()) <= 1
+        assert set(c.y[c.composition==0]) == set(range(4))
+        assert set(c.y[c.composition==1]) == set(range(4))
+        banks = bank_ids(c.x, selector)
+        for i in np.flatnonzero(c.kind==1):
+            left = (c.y[i]-2)%4
+            right = (left+1)%4
+            actual = {m for m, wires in enumerate(motifs[:4])
+                      if all(((int(c.x[i]) >> int(w)) & 1) == v
+                             for w,v in zip(wires, patterns[m]))}
+            assert actual == {left,right}
+            left_domains = set(a_domains[a.y==left])
+            right_domains = set(a_domains[a.y==right])
+            if c.composition[i] == 0:
+                assert banks[i] in left_domains & right_domains
+            else:
+                assert banks[i] in left_domains ^ right_domains
+
+
+@pytest.mark.parametrize("arm", [
+    "pyramid", "pyramid_reverse", "random",
+    pytest.param("columns", marks=pytest.mark.xfail(
+        strict=True, reason="selector wires are permanently excluded from vote proposals")),
+    pytest.param("stack", marks=pytest.mark.xfail(
+        strict=True, reason="after final layer freezes, no legal proposal exists even below budget")),
+])
+def test_every_raw_wire_recoverable_at_every_stream_point(arm):
+    """Exhaust structural states, not just the finite randomly sampled masks."""
+    for seed in (11,23,37,53,71):
+        selector = selector_for(seed)
+        for phase in PHASES:
+            for example in range(1000):
+                for layer in (range(6) if arm=="stack" else (0,)):
+                    missing = missing_raw_wires(arm, example, 1000, layer, selector)
+                    assert not missing, (arm, phase, example, layer, missing)
+
+
+def test_raw_wire_failures_are_exact_and_not_just_sampling():
+    selector = selector_for(11)
+    for arm in ARMS:
+        for e in (0,333,666,999):
+            for layer in range(6) if arm=="stack" else (0,):
+                expected = (sorted(selector) if arm=="columns" else list(range(64))
+                            if arm=="stack" and layer==5 else [])
+                assert missing_raw_wires(arm,e,1000,layer,selector) == expected
+                widths, _, eligible = proposal_layout(arm,e,1000,layer,selector)
+                if not widths:
+                    assert proposals(arm,11,0,e,1000,32,layer,selector)[0] == []
+                    continue
+                # Put each eligible wire first in a valid permutation to construct
+                # a witness mask. All such permutations have positive probability.
+                for wire in eligible:
+                    mask = mask_for([wire]+[w for w in eligible if w!=wire][:widths[0]-1])
+                    assert width(mask) == widths[0]
+                    assert mask & (1<<wire)
+
+
+def test_phase_mastery_joint_end_retention_and_first_failure():
+    first = dict.fromkeys(PHASES, {"phase_switches":1})
+    m = {}
+    m["A"] = mastery_record("A", first, {"heldout":.95,"prior_phase_accuracy":{}}, m)
+    m["B"] = mastery_record("B", first, {"heldout":.92,"prior_phase_accuracy":{"A":.855}}, m)
+    assert m["B"]["joint_success"]  # exactly 90% of A's own reference
+    m["C"] = mastery_record("C", first, {"heldout":.94,"prior_phase_accuracy":{"A":.86,"B":.82}}, m)
+    assert not m["C"]["joint_success"]  # B drops below .9*.92
+    assert consecutive_mastery(m) == 2
+    m["B"] = mastery_record("B", first, {"heldout":.89,"prior_phase_accuracy":{"A":.95}}, m)
+    assert m["B"]["reached90"] and not m["B"]["joint_success"]  # transient crossing
+    m["C"] = mastery_record("C", first, {"heldout":.94,"prior_phase_accuracy":{"A":.95,"B":.89}}, m)
+    assert m["C"]["joint_success"] and consecutive_mastery(m)==1
+    assert consecutive_mastery({"A":{"joint_success":False},"B":{"joint_success":True}})==0
+
+
+def test_equal_retention_and_speed_beats_baseline():
+    def result(arm, seed, retention):
+        n = 90+seed if arm=="pyramid" else 100
+        row = {"gap_pp":5,"phase":"A","examples":50,"a_accuracy":retention,
+               "bank_attempted":[10]*4,"bank_rejected":[0]*4}
+        return {"first90":{p:{"phase_switches":n} for p in ("A","B","C","C-disjoint","C-compositional")},
+                "logs":[row],"phases":{"B":row,"C":row}}
+    grid = {a:[result(a,s,.9) for s in range(5)] for a in ARMS}
+    assert assess(grid)[-1][1] == "CLEAR"  # speed beyond spread, retention exactly equal
+    grid["pyramid"] = [result("pyramid",s,.89) for s in range(5)]
+    assert assess(grid)[-1][1] == "KILL"  # faster but lower retention is not equality

@@ -8,11 +8,11 @@ import os
 import numpy as np
 import torch
 
-from .data import PHASES, fingerprint, generate
-from .machine import (ARMS, Machine, Switch, proposals, resolve_device, signed_margin,
+from .data import COMPOSITION_TARGETS, PHASES, fingerprint, generate, selector_for
+from .machine import (ARMS, Machine, Switch, missing_raw_wires, proposals, resolve_device, signed_margin,
                       tensor, winner)
 
-VERSION = 2
+VERSION = 3
 SEEDS = (11, 23, 37, 53, 71)
 
 
@@ -33,6 +33,30 @@ def atomic_json(path, obj):
         json.dump(obj, f, allow_nan=False, indent=2)
         f.write("\n")
     os.replace(tmp, path)
+
+
+def mastery_record(p, first90, row, prior):
+    """Phase reach + preservation of each earlier phase's own end accuracy."""
+    checks = {}
+    for q in PHASES[:PHASES.index(p)]:
+        reference = prior[q]["end_accuracy"]
+        current = row["prior_phase_accuracy"][q]
+        checks[q] = {"reference": reference, "current": current, "minimum": .9 * reference,
+                     "retained": current + 1e-12 >= .9 * reference}
+    reached = p in first90
+    end_at_target = row["heldout"] >= .9
+    return {"reached90": reached, "end_accuracy": row["heldout"],
+            "end_at_target": end_at_target, "prior_retention": checks,
+            "joint_success": reached and end_at_target and all(c["retained"] for c in checks.values())}
+
+
+def consecutive_mastery(mastery):
+    n = 0
+    for p in PHASES:
+        if p not in mastery or not mastery[p]["joint_success"]:
+            break
+        n += 1
+    return n
 
 
 def run_one(root, arm, seed, cfg, device, stop_after=None):
@@ -59,12 +83,13 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
     x, y = np.concatenate(xs), np.concatenate(ys)
     rows = {k: tensor(v, device) for k, v in splits.items()}
     # A seed-paired random two-wire front selector; local copies of other wires.
-    selector = np.random.default_rng(np.random.SeedSequence([seed, 333])).choice(64, 2, replace=False).tolist()
+    selector = selector_for(seed)
     state = {"meta": meta, "phase_i": 0, "next_example": 0, "switches": [],
              "logs": [], "first90": {}, "layer": 0, "frozen": [], "best": None,
              "stale": 0, "claimed": [], "phase_start": 0, "attempted": 0,
              "rejected": 0, "bank_attempted": [0]*4, "bank_rejected": [0]*4,
-             "false_fires": 0, "false_switches": 0, "a_hits": [], "a_margin": None, "a_winning_margin": None, "complete": False}
+             "false_fires": 0, "false_switches": 0, "a_hits": [], "a_margin": None, "a_winning_margin": None, "complete": False,
+             "mastery": {}, "phases_mastered": 0, "raw_wire_first_failure": None}
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text())
         if state["meta"] != meta:
@@ -78,6 +103,21 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
 
     def accuracy(rr):
         return float((winner(machine.votes[rr]) == machine.y[rr]).double().mean().item())
+
+    c_test = rows["C", "test"]
+    c_splits = {"C-disjoint": data["C"]["test"].kind == 0,
+                "C-compositional": data["C"]["test"].kind == 1,
+                **{name: data["C"]["test"].composition == k for k, name in enumerate(COMPOSITION_TARGETS)}}
+    c_subsets = {name: c_test[tensor(np.flatnonzero(mask), device)] for name, mask in c_splits.items()}
+
+    def audit_raw_wires(p, n):
+        missing = missing_raw_wires(arm, min(n, cfg.train-1), cfg.train, state["layer"], selector)
+        if missing and state["raw_wire_first_failure"] is None:
+            state["raw_wire_first_failure"] = {
+                "phase": p, "examples_completed": n, "layer": state["layer"],
+                "missing_wires": missing, "switches": len(machine.switches),
+                "budget_exhausted": len(machine.switches) >= cfg.budget}
+        return missing
 
     def metrics(p, n):
         test = rows[p, "test"]
@@ -108,21 +148,22 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
              "crosstalk_switch_fraction": state["false_switches"]/used if p != "A" and used else None,
              "false_fires": state["false_fires"], "active_layer": state["layer"],
              "frozen_layers": state["frozen"][:], "claimed_banks": state["claimed"][:],
-             "first90": dict(state["first90"])}
+             "first90": dict(state["first90"]),
+             "raw_wire_missing": audit_raw_wires(p, n),
+             "raw_wire_first_failure": state["raw_wire_first_failure"],
+             "prior_phase_accuracy": {q: accuracy(rows[q, "test"]) for q in PHASES[:PHASES.index(p)]}}
         if p == "C":
-            for k, label in enumerate(("C-disjoint", "C-compositional")):
-                sub = test[tensor(np.flatnonzero(data[p]["test"].kind == k), device)]
-                r[label] = accuracy(sub)
+            for name, sub in c_subsets.items():
+                r[name] = accuracy(sub) if len(sub) else None
         return r
 
     def threshold(p, n):
         test = rows[p, "test"]
         subsets = {p: test}
         if p == "C":
-            for k, name in enumerate(("C-disjoint", "C-compositional")):
-                subsets[name] = test[tensor(np.flatnonzero(data[p]["test"].kind == k), device)]
+            subsets.update(c_subsets)
         for key, rr in subsets.items():
-            if key not in state["first90"] and accuracy(rr) >= .9:
+            if len(rr) and key not in state["first90"] and accuracy(rr) >= .9:
                 state["first90"][key] = {"phase_switches": len(machine.switches)-state["phase_start"],
                                          "total_switches": len(machine.switches), "examples": n}
 
@@ -134,6 +175,7 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
             if start == 0:
                 threshold(p, 0)
             for i in range(start, cfg.train):
+                audit_raw_wires(p, i)
                 at = int(splits[p, "train"][i])
                 can_add = len(machine.switches) < cfg.budget and (arm != "stack" or state["layer"] < 5)
                 if can_add and int(machine.votes[at].argmax().item()) != int(y[at]):
@@ -176,6 +218,13 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
                 if stop_after is not None and phase_i*cfg.train+n >= stop_after and n < cfg.train:
                     save()
                     return state
+            # Evaluate the conjunction on the same phase-end snapshot;
+            # a transient first crossing alone is not sustained mastery.
+            final_row = state["logs"][-1]
+            state["mastery"][p] = mastery_record(p, state["first90"], final_row, state["mastery"])
+            state["phases_mastered"] = consecutive_mastery(state["mastery"])
+            final_row["phase_mastery"] = state["mastery"][p]
+            final_row["phases_mastered"] = state["phases_mastered"]
             if p == "A":
                 state["a_hits"] = torch.nonzero(winner(machine.votes[a_test]) == machine.y[a_test]).flatten().tolist()
                 state["a_margin"] = float(signed_margin(machine.votes[a_test], machine.y[a_test]).double().mean().item())
@@ -193,7 +242,9 @@ def run_one(root, arm, seed, cfg, device, stop_after=None):
     phases = {p: next(row for row in reversed(state["logs"]) if row["phase"] == p) for p in PHASES}
     result = {"meta": meta, "selector": selector if arm == "columns" else None,
               "first90": state["first90"], "phases": phases, "logs": state["logs"],
-              "switches": state["switches"], "complete": True}
+              "switches": state["switches"], "complete": True,
+              "mastery": state["mastery"], "phases_mastered": state["phases_mastered"],
+              "raw_wire_first_failure": state["raw_wire_first_failure"]}
     atomic_json(folder / "result.json", result)
     return state
 
@@ -217,7 +268,7 @@ def main(argv=None):
     if cfg.train < 1 or cfg.heldout < 12 or cfg.budget < 1 or cfg.candidates < 1:
         p.error("train, budget, candidates must be positive; heldout must be >= 12")
     if args.smoke and args.output == Path("runs/switch_org"):
-        args.output = Path("runs/switch_org_smoke")
+        args.output = Path("runs/switch_org_smoke_v3")
     seeds = SEEDS[:1] if args.smoke and tuple(args.seeds) == SEEDS else args.seeds
     device = resolve_device(args.device)
     torch.set_num_threads(1)

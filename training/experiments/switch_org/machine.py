@@ -41,9 +41,8 @@ def bank_ids(x, selector):
     return ((x >> selector[0]) & 1) + 2 * ((x >> selector[1]) & 1)
 
 
-def proposals(arm, seed, phase_i, example, n_train, count, layer, selector):
-    """Common per-example randomness; only the allowed wiring/ordering changes."""
-    rng = np.random.default_rng(np.random.SeedSequence([seed, 911, phase_i, example]))
+def proposal_layout(arm, example, n_train, layer, selector):
+    """Legal width profiles and raw-wire support (before guard/budget checks)."""
     stage = min(2, 3 * example // n_train)
     if arm in ("pyramid", "pyramid_reverse"):
         stage = 2 - stage if arm.endswith("reverse") else stage
@@ -51,17 +50,39 @@ def proposals(arm, seed, phase_i, example, n_train, count, layer, selector):
         widths = ((2, 2, 2, 4, 6), (2, 4, 4, 4, 6), (2, 4, 6, 6, 6))[stage]
         group = stage
     elif arm == "stack":
-        widths = ((2,), (4,), (4,), (6,), (6,))[layer]
+        widths = ((2,), (4,), (4,), (6,), (6,))[layer] if layer < 5 else ()
         group = layer
     else:
         widths = (4,)
         group = 0  # columns filled in the selected input's bank below
+    eligible = tuple(w for w in range(64) if arm != "columns" or w not in selector)
+    return widths, group, eligible
+
+
+def missing_raw_wires(arm, example, n_train, layer, selector):
+    """Every eligible wire can lead a permutation at any permitted width.
+
+    This measures existence in proposal support, not sampling success or
+    guard acceptance. Exhaustion of the shared budget is not architecture loss.
+    """
+    widths, _, eligible = proposal_layout(arm, example, n_train, layer, selector)
+    if not widths or not any(0 < k <= len(eligible) for k in widths):
+        return list(range(64))
+    return sorted(set(range(64)) - set(eligible))
+
+
+def proposals(arm, seed, phase_i, example, n_train, count, layer, selector):
+    """Common per-example randomness; only the allowed wiring/ordering changes."""
+    rng = np.random.default_rng(np.random.SeedSequence([seed, 911, phase_i, example]))
+    widths, group, eligible = proposal_layout(arm, example, n_train, layer, selector)
+    if not widths:
+        return [], group  # fully frozen stack has no legal append
     masks = []
     for j in range(count):
         order = rng.permutation(64)
         u = int(rng.integers(0, 15))
         if arm == "columns":
-            order = [w for w in order if w not in selector]
+            order = [w for w in order if w in eligible]
         masks.append(mask_for(order[:widths[u % len(widths)]]))
     return masks, group
 
