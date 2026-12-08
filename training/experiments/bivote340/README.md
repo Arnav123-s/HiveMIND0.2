@@ -42,10 +42,12 @@ and LayerNorms are trained with AdamW, as in the source chassis.
 
 ## Stage and freeze the real corpus
 
-Have a storage location large enough for all selected source files. This is a
-two-stage offline workflow; raw source and normalized JSONL temporarily coexist.
-Use `stage.py` with a reviewed source plan (JSON), pinned to exact Hugging Face
-commit SHA and explicit file listing. Do NOT use moving `main` dataset links.
+Use one dedicated writable root under `/kaggle/working` for both phases.
+Reserve space for fetched source files, normalized raw JSONL, prepared shards,
+the dedup database, and any raw shards rewritten during held top-up. The
+read-only `/root` area is not needed. Use `stage.py` with a reviewed source
+plan (JSON), pinned to exact Hugging Face commit SHA and explicit file
+listing. Do NOT use moving `main` dataset links.
 Shape of each source entry:
 
 ```json
@@ -133,12 +135,66 @@ after filtering and deduplication. Marker coverage is not validated on the
 real source datasets. Code languages Python/C/C++/Rust/Shell; drop >200
 character lines, heuristic generated-file markers in first 4000 chars.
 
+Each file may additionally pin its exact byte length as `"size": 12345`
+(or `size_bytes`) and its content `sha256`. For remote files without a
+size pin, phase 1 obtains the expected length from the pinned Hub resolve
+endpoint (including LFS linked size). Local arXiv/RFC files are read relative
+to the plan, as before, and must have the original SHA-256 pin. Verification
+receipts record the length and SHA-256 of every downloaded/copied file without
+modifying the input plan or adding fields to the corpus manifest.
+
 ```sh
-python -m pip install datasets huggingface_hub
-python -m training.experiments.bivote340.stage source-plan.json corpus-stage
+ROOT=/kaggle/working/bivote340-corpus
+PLAN=/kaggle/working/source-plan.json
+mkdir -p "$ROOT"
+
+# Dependencies: requests, pyarrow, zstandard, numpy (normally present on Kaggle).
+# If installation is needed, keep even pip caches and temp files in this root:
+# mkdir -p "$ROOT/tmp" "$ROOT/cache/pip"
+# TMPDIR="$ROOT/tmp" python -B -m pip install --cache-dir "$ROOT/cache/pip" \
+#   --target "$ROOT/deps" requests pyarrow zstandard numpy
+# export PYTHONPATH="$ROOT/deps:${PYTHONPATH:-}"
+
+# Phase 1 — Internet on. Re-run the identical command after a failure.
+python -B -m training.experiments.bivote340.stage fetch "$PLAN" "$ROOT"
+
+# Phase 2 — Internet may be off; does not import datasets or the Hub.
+python -B -m training.experiments.bivote340.stage stage "$PLAN" "$ROOT"
 ```
 
-Output `corpus-stage/prepared/manifest.json` and paired immutable JSONL shards.
+Use `-B` to prevent Python bytecode-cache writes in the repository. Both
+phases override HF_HOME, Hub/datasets/Xet and XDG caches, and temp/SQLite
+directories beneath the root. Do not change the plan or run two writers
+against the same root. For a different ordered plan, use a new root.
+
+* `sources/<source>/<file-index>/` holds the exact source bytes,
+  resumable `.part` files and `.verified.json` receipts. Completed files
+  are verified locally on repeat fetches (no remote lookup or transfer).
+  Interrupted HTTP transfers resume via Range; a server that ignores Range
+  safely restarts that file. Local archives are copied and digest-checked.
+* Stage first verifies **all** fetched files locally. Parquet is streamed
+  with PyArrow; JSON/JSONL and compressed JSON are read directly. There are
+  no Hub lookups, no remote data loader, and no live network dependencies.
+  Missing/corrupt source files fail closed; run fetch again to repair them.
+* `.stage/files/` contains per-source-file normalized shard checkpoints.
+  Only atomically completed, size- and SHA-256-verified shards for the same
+  source bytes are skipped. An interrupted file is regenerated; verified
+  earlier files are reused, even if global finalization was interrupted.
+  The global held top-up and held-first dedup/filter preparation still run
+  in original plan order. If killed during that finalization, repeat stage:
+  it rebuilds the global step, not the source-file staging. Hard links
+  avoid duplicating unchanged raw checkpoints; the held top-up rewrites
+  only the files it already would have rewritten. Repeating a completed
+  stage verifies and reuses its finalized spec, raw files and manifest
+  shards without rerunning preparation.
+* Keep the whole root until the manifest is complete; the prepared directory
+  is published only after successful preparation. A legacy output lacking
+  recovery receipts cannot be safely resumed in place; choose a fresh root.
+
+Output `$ROOT/prepared/manifest.json` and paired immutable JSONL shards.
+The raw `$ROOT/spec.json` and raw shard filenames retain their previous
+layout. All checkpoint/transfer receipts are separate from the corpus spec,
+manifest and reports.
 Held docs are processed before training docs; sha256 of cleaned UTF-8 document
 is dedup key; no near-duplicate or substring guarantee. Freeze all held data
 before training; source paths and digests are in the manifest. Attach the
@@ -161,7 +217,9 @@ python -m training.experiments.bivote340.fixture /tmp/b340-fixture
 python -m torch.distributed.run --standalone --nproc-per-node=2 \
   -m training.experiments.bivote340.run --mode smoke \
   --manifest /tmp/b340-fixture/prepared/manifest.json --out /tmp/b340-smoke
-python -m pytest -q -s tests/test_bivote340.py tests/test_bivote340_stage.py tests/test_binary_train.py
+python -m pytest -q -s tests/test_bivote340.py tests/test_bivote340_stage.py tests/test_bivote340_fetch.py tests/test_binary_train.py
+# Corpus infrastructure smoke only (36 tiny files over all six sources):
+python -m pytest -q -s tests/test_bivote340_stage.py::test_real_offline_kill_restart_smoke
 ```
 
 The fixture is explicitly prohibited from pilot/full. The two-rank CPU smoke

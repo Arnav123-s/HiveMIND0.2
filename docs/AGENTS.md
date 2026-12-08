@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 04:15 R: claim chassis-margin-gate. Port the opt-in margin gate from a90dd07 onto e3c9683; compare 30-step state digests, gated smoke, and focused tests.
 
 - 2026-12-07 pilot: claim isolated 340M binary runner; implementation, smoke, timing pilot only (no full training).
+
+- 2026-12-08 10:06 UTC R: claim bivote340 staging recovery. Verify resumable pinned fetch, offline stage, and identical manifests after interruption; no training changes.
