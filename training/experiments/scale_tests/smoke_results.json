@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "config": {
+    "initial": 64,
+    "gap": 96,
+    "returns": 16,
+    "retention": 8,
+    "budget": 24,
+    "window": 12,
+    "min_hits": 2,
+    "candidates": 24,
+    "history": 24,
+    "guard": 8,
+    "freeze_budget": 2,
+    "capacity": 8,
+    "rare_rules": 4,
+    "idle": 24,
+    "dormancy": 32,
+    "pressure": 2
+  },
+  "smoke": true,
+  "seeds": [
+    {
+      "seed": 11,
+      "T1": {
+        "0.0": {
+          "immediate": {
+            "accuracy": 0.625,
+            "per_rule": {
+              "rare-a": [
+                4,
+                4
+              ],
+              "rare-b": [
+                1,
+                4
+              ]
+            },
+            "retention_before": 0.71875,
+            "retention_after": 0.9375,
+            "retained_correct": 1.0,
+            "attempts": 26,
+            "blocked": 2,
+            "capacity_blocked": 2,
+            "guard_rejected_candidates": 140,
+            "blocked_rate": 0.07692307692307693,
+            "appends": 24,
+            "graduated": 24,
+            "pending": 0,
+            "rejected": 0,
+            "active": 24,
+            "flips": 0,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "d46884223f0d7cf206beab1995e9befb4c0f0e22da1388f6331ff4f6849d78c1"
+          },
+          "evidence": {
+            "accuracy": 0.875,
+            "per_rule": {
+              "rare-a": [
+                4,
+                4
+              ],
+              "rare-b": [
+                3,
+                4
+              ]
+            },
+            "retention_before": 0.96875,
+            "retention_after": 1.0,
+            "retained_correct": 1.0,
+            "attempts": 20,
+            "blocked": 0,
+            "capacity_blocked": 0,
+            "guard_rejected_candidates": 145,
+            "blocked_rate": 0.0,
+            "appends": 20,
+            "graduated": 8,
+            "pending": 1,
+            "rejected": 11,
+            "active": 9,
+            "flips": 0,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "d46884223f0d7cf206beab1995e9befb4c0f0e22da1388f6331ff4f6849d78c1"
+          },
+          "sham": {
+            "accuracy": 0.625,
+            "per_rule": {
+              "rare-a": [
+                4,
+                4
+              ],
+              "rare-b": [
+                1,
+                4
+              ]
+            },
+            "retention_before": 0.71875,
+            "retention_after": 0.9375,
+            "retained_correct": 1.0,
+            "attempts": 26,
+            "blocked": 2,
+            "capacity_blocked": 2,
+            "guard_rejected_candidates": 140,
+            "blocked_rate": 0.07692307692307693,
+            "appends": 24,
+            "graduated": 24,
+            "pending": 0,
+            "rejected": 0,
+            "active": 24,
+            "flips": 0,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "d46884223f0d7cf206beab1995e9befb4c0f0e22da1388f6331ff4f6849d78c1"
+          }
+        },
+        "0.1": {
+          "immediate": {
+            "accuracy": 0.625,
+            "per_rule": {
+              "rare-a": [
+                4,
+                4
+              ],
+              "rare-b": [
+                1,
+                4
+              ]
+            },
+            "retention_before": 0.625,
+            "retention_after": 0.625,
+            "retained_correct": 1.0,
+            "attempts": 69,
+            "blocked": 45,
+            "capacity_blocked": 44,
+            "guard_rejected_candidates": 70,
+            "blocked_rate": 0.6521739130434783,
+            "appends": 24,
+            "graduated": 24,
+            "pending": 0,
+            "rejected": 0,
+            "active": 24,
+            "flips": 35,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "4878453c1c1cb20595d1b62934811b13f3995c92be3c89a182ad00a05a70b293"
+          },
+          "evidence": {
+            "accuracy": 0.5,
+            "per_rule": {
+              "rare-a": [
+                3,
+                4
+              ],
+              "rare-b": [
+                1,
+                4
+              ]
+            },
+            "retention_before": 0.71875,
+            "retention_after": 0.90625,
+            "retained_correct": 0.9565217391304348,
+            "attempts": 49,
+            "blocked": 0,
+            "capacity_blocked": 0,
+            "guard_rejected_candidates": 254,
+            "blocked_rate": 0.0,
+            "appends": 49,
+            "graduated": 12,
+            "pending": 4,
+            "rejected": 33,
+            "active": 16,
+            "flips": 35,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "4878453c1c1cb20595d1b62934811b13f3995c92be3c89a182ad00a05a70b293"
+          },
+          "sham": {
+            "accuracy": 0.625,
+            "per_rule": {
+              "rare-a": [
+                4,
+                4
+              ],
+              "rare-b": [
+                1,
+                4
+              ]
+            },
+            "retention_before": 0.625,
+            "retention_after": 0.625,
+            "retained_correct": 1.0,
+            "attempts": 69,
+            "blocked": 45,
+            "capacity_blocked": 44,
+            "guard_rejected_candidates": 70,
+            "blocked_rate": 0.6521739130434783,
+            "appends": 24,
+            "graduated": 24,
+            "pending": 0,
+            "rejected": 0,
+            "active": 24,
+            "flips": 35,
+            "noisy_label_count": 352,
+            "stream_digest": "59b0c7e0034eea7104a1fd73c795f52cd10de08b7fe01e3dad2ba5a32a92c1ae",
+            "label_digest": "4878453c1c1cb20595d1b62934811b13f3995c92be3c89a182ad00a05a70b293"
+          }
+        }
+      },
+      "T2": [
+        {
+          "configuration": "unfrozen",
+          "designated": 1,
+          "frozen": [],
+          "eligible": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "raw_pair": [
+            0,
+            2
+          ],
+          "tuple_with_relay": [
+            0,
+            2
+          ],
+          "initial_margins": [
+            0,
+            0
+          ],
+          "phase1_accuracy": 1.0,
+          "phase1_switches": 1,
+          "remaining": 2,
+          "status": "REACHED",
+          "cost": 1,
+          "witness": [
+            {
+              "mask": 2,
+              "value": 2,
+              "label": 1
+            }
+          ]
+        },
+        {
+          "configuration": "frozen_no_bypass",
+          "designated": 1,
+          "frozen": [
+            1
+          ],
+          "eligible": [
+            0,
+            2,
+            3
+          ],
+          "raw_pair": [
+            0,
+            2
+          ],
+          "tuple_with_relay": [
+            0,
+            2
+          ],
+          "initial_margins": [
+            0,
+            0
+          ],
+          "phase1_accuracy": 1.0,
+          "phase1_switches": 1,
+          "remaining": 2,
+          "status": "UNREACHABLE",
+          "cost": null,
+          "witness": null
+        },
+        {
+          "configuration": "frozen_live_bypass",
+          "designated": 1,
+          "frozen": [
+            1
+          ],
+          "eligible": [
+            0,
+            2,
+            3,
+            4
+          ],
+          "raw_pair": [
+            0,
+            2
+          ],
+          "tuple_with_relay": [
+            0,
+            18
+          ],
+          "initial_margins": [
+            0,
+            0
+          ],
+          "phase1_accuracy": 1.0,
+          "phase1_switches": 1,
+          "remaining": 2,
+          "status": "REACHED",
+          "cost": 1,
+          "witness": [
+            {
+              "mask": 16,
+              "value": 16,
+              "label": 1
+            }
+          ]
+        },
+        {
+          "configuration": "frozen_all_paths",
+          "designated": 1,
+          "frozen": [
+            1,
+            4
+          ],
+          "eligible": [
+            0,
+            2,
+            3
+          ],
+          "raw_pair": [
+            0,
+            2
+          ],
+          "tuple_with_relay": [
+            0,
+            18
+          ],
+          "initial_margins": [
+            0,
+            0
+          ],
+          "phase1_accuracy": 1.0,
+          "phase1_switches": 1,
+          "remaining": 2,
+          "status": "UNREACHABLE",
+          "cost": null,
+          "witness": null
+        },
+        {
+          "configuration": "reachable_over_budget",
+          "designated": 1,
+          "frozen": [],
+          "eligible": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "raw_pair": [
+            0,
+            2
+          ],
+          "tuple_with_relay": [
+            0,
+            2
+          ],
+          "initial_margins": [
+            0,
+            0
+          ],
+          "phase1_accuracy": 1.0,
+          "phase1_switches": 1,
+          "remaining": 0,
+          "status": "OVER_BUDGET",
+          "cost": 1,
+          "witness": [
+            {
+              "mask": 2,
+              "value": 2,
+              "label": 1
+            }
+          ]
+        }
+      ],
+      "T3": {
+        "recent_hit": {
+          "accuracy": 0,
+          "per_rule": {
+            "33": 0,
+            "39": 0,
+            "23": 0,
+            "59": 0
+          },
+          "initial_accuracy": 1,
+          "stable_retention": 1,
+          "attempts": 2,
+          "blocked": 0,
+          "blocked_rate": 0.0,
+          "retired_slots": [
+            0,
+            1
+          ],
+          "trunk_recycled": true,
+          "capacity": 8,
+          "live": 8,
+          "dormancy": 32,
+          "first_answer_count": 4,
+          "appends": 10,
+          "stream_digest": "e35ab0f9e50db55ae6fb67c86a901d7473828c6e016520b305c64c33e80b7f03"
+        },
+        "dependency_preserving": {
+          "accuracy": 0.5,
+          "per_rule": {
+            "33": 0,
+            "39": 0,
+            "23": 1,
+            "59": 1
+          },
+          "initial_accuracy": 1,
+          "stable_retention": 1,
+          "attempts": 2,
+          "blocked": 0,
+          "blocked_rate": 0.0,
+          "retired_slots": [
+            1,
+            2
+          ],
+          "trunk_recycled": false,
+          "capacity": 8,
+          "live": 8,
+          "dormancy": 32,
+          "first_answer_count": 4,
+          "appends": 10,
+          "stream_digest": "e35ab0f9e50db55ae6fb67c86a901d7473828c6e016520b305c64c33e80b7f03"
+        }
+      },
+      "T3_saturated": {
+        "recent_hit": {
+          "accuracy": 0,
+          "per_rule": {
+            "33": 0,
+            "39": 0,
+            "23": 0,
+            "59": 0
+          },
+          "initial_accuracy": 1,
+          "stable_retention": 1,
+          "attempts": 5,
+          "blocked": 0,
+          "blocked_rate": 0.0,
+          "retired_slots": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "trunk_recycled": true,
+          "capacity": 8,
+          "live": 8,
+          "dormancy": 32,
+          "first_answer_count": 4,
+          "appends": 13,
+          "stream_digest": "47e4957e4062de879a11608df133a0b31093cfe875ae530e965ed1b3f3d8f4be"
+        },
+        "dependency_preserving": {
+          "accuracy": 0,
+          "per_rule": {
+            "33": 0,
+            "39": 0,
+            "23": 0,
+            "59": 0
+          },
+          "initial_accuracy": 1,
+          "stable_retention": 1,
+          "attempts": 5,
+          "blocked": 1,
+          "blocked_rate": 0.2,
+          "retired_slots": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "trunk_recycled": false,
+          "capacity": 8,
+          "live": 8,
+          "dormancy": 32,
+          "first_answer_count": 4,
+          "appends": 12,
+          "stream_digest": "47e4957e4062de879a11608df133a0b31093cfe875ae530e965ed1b3f3d8f4be"
+        }
+      }
+    }
+  ],
+  "verification": [
+    "- Smoke runner: exit 0 (one reduced seed, 11; no canonical grid run).",
+    "- Focused mechanics + original switch_org tests: exit 0. `52 passed, 2 xfailed in 3.09s` (the two pre-existing strict expected failures in switch_org).",
+    "- Repository-wide `python -m pytest -q tests`: exit 2, **4 collection errors** in 8.42s. `tests/test_gate_split.py`, `tests/test_hours.py`, and `tests/test_slice_deadline.py` require `.github/workflows/grow.yml`; `tests/test_talk_saved.py` requires `training/reports/retained-skills/work-order-cases.json`. Both paths are absent from the requested base commit 0280e1a. No base files restored or modified to manufacture a pass. Full-suite verification remains missing; the new mechanics suite passes.",
+    "- No Kaggle or Colab session, full grid, or generation job launched."
+  ]
+}
