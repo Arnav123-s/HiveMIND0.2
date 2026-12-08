@@ -367,3 +367,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-07 pilot: claim isolated 340M binary runner; implementation, smoke, timing pilot only (no full training).
 
 - 2026-12-08 10:06 UTC R: claim bivote340 staging recovery. Verify resumable pinned fetch, offline stage, and identical manifests after interruption; no training changes.
+
+- 2026-12-08 18:58 UTC R: claim bivote340 rectangular fixed-point Gram fold. Preserve pinned default; compare exact polynomial, one-step flips and paired benchmark.
