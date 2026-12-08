@@ -244,12 +244,15 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False):
+                 fast_sync=False, fast_ns3=False, rectangular_ns3=None):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
         self.fast_sync = fast or fast_sync
         self.fast_ns3 = fast or fast_ns3
+        self.rectangular_ns3 = rectangular_ns3
+        if rectangular_ns3 is not None and self.fast_ns3:
+            raise ValueError("rectangular NS-3 cannot be combined with batched NS-3")
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
@@ -335,7 +338,10 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
+                if self.rectangular_ns3 is not None and g.shape[0] != g.shape[1]:
+                    gv = self.rectangular_ns3(g, LOCKED["ns_steps"])
+                else:
+                    gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 if self.margin_scale is None:

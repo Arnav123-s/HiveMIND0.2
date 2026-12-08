@@ -110,9 +110,10 @@ def gather(value):
 
 
 class Engine:
-    def __init__(self, shape, device):
+    def __init__(self, shape, device, *, rectangular_fold=False):
         self.shape, self.device = dict(shape), device
         self.recipe = dict(RECIPE)
+        self.rectangular_fold = rectangular_fold
         CH.CTX = shape["ctx"]
         CH.VOCAB = 256
         torch.manual_seed(RECIPE["seed_model"])
@@ -121,6 +122,9 @@ class Engine:
         self.trainer = CH.BiVote(self.model, lr=RECIPE["lr_shared"], gamma=RECIPE["gamma"],
                                 tau=RECIPE["tau"], total_steps=None, route_d=False,
                                 fast_sync=False, fast_ns3=False)
+        if rectangular_fold:
+            from .folded import rectangular_ns3
+            self.trainer.rectangular_ns3 = rectangular_ns3
         self.trainer.margin_scale=1.
         self.step_n=0; self.tokens=0
         self.assert_recipe()
@@ -130,7 +134,8 @@ class Engine:
         if (CH.LOCKED != LOCKED_EXPECTED or self.recipe != RECIPE or self.recipe.get("margin_gate") is not True
             or t.margin_scale is None or not 0.35 <= t.margin_scale <= 1
             or (t.gamma,t.tau,t.eta0,t.eta_min)!=(.98,64,12.,1.5)
-            or t.fast_ns3 or t.fast_sync or t.total is not None):
+            or t.fast_ns3 or t.fast_sync or t.total is not None
+            or (t.rectangular_ns3 is not None) != self.rectangular_fold):
             raise RuntimeError("PINNED RECIPE / MARGIN GATE DRIFT")
 
     def shared(self):
@@ -180,11 +185,13 @@ class Engine:
 
     def model_state(self):
         t=self.trainer
-        return dict(inference=self.inference(), evidence=[e.cpu() for e in t.evid],
+        state = dict(inference=self.inference(), evidence=[e.cpu() for e in t.evid],
                     alpha_0=[a.cpu() for a in t.alpha_0],
                     optimizer=t.opt.state_dict(), eta_mult=t.eta_mult[:],
                     flips=t.flips, margin_scale=t.margin_scale,
                     updater_rng=t.rng.get_state(), step=self.step_n, tokens=self.tokens)
+        if self.rectangular_fold: state["evidence_path"]="rectangular-fold"
+        return state
 
     def load(self,state):
         t=self.trainer; inf=state["inference"]
@@ -318,7 +325,7 @@ def reload(eng,stream,out,tag,manifest,fixed):
     old_logits=eng.logits(fixed)
     shape,device=eng.shape,eng.device
     signature=eng.signature()
-    fresh=Engine(shape,device)
+    fresh=Engine(shape,device,rectangular_fold=eng.rectangular_fold)
     fresh.load(saved["model"])
     diff=float((old_logits-fresh.logits(fixed)).abs().max())
     if diff!=0.: raise RuntimeError(f"logit reload mismatch: {diff}")
@@ -453,6 +460,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--mode",choices=("smoke","pilot","full"),required=True)
     ap.add_argument("--manifest",required=True); ap.add_argument("--out",required=True)
+    ap.add_argument("--rectangular-fold",action="store_true",help="experimental fixed-point NS-3 for nonsquare evidence only")
     ap.add_argument("--resume",default=None); ap.add_argument("--checkpoint-repo")
     ap.add_argument("--durable-out",action="store_true",
                     help="confirm --out is on persistent storage (e.g. mounted Google Drive)")
@@ -494,7 +502,7 @@ def main():
         bounded_heldout(a.manifest,SMOKE_EVAL_TOKENS_PER_DOMAIN if a.mode=="smoke" else EVAL_TOKENS_PER_DOMAIN)
     probe=aggregation_probe(dev)
     if rank()==0: print("AGGREGATION_PROBE",json.dumps(probe),flush=True)
-    eng=Engine(shape,dev)
+    eng=Engine(shape,dev,rectangular_fold=a.rectangular_fold)
     # A fixed heldout byte batch, padded only if very short; no training data.
     first=Path(a.manifest).parent/meta["held"]["language"][0]["path"]
     raw=json.loads(first.open().readline()).encode()
@@ -505,11 +513,15 @@ def main():
             tags=[p for p in out.glob("*.json") if p.stem in ("rolling","final","step10") or p.stem.startswith("step-")]
             if not tags: raise RuntimeError("no checkpoint pointers")
             a.resume=max(tags,key=lambda p:json.loads(p.read_text())["step"]).stem
-        val=read_checkpoint(out,a.resume); eng.load(val["model"])
+        val=read_checkpoint(out,a.resume)
+        if (val["model"].get("evidence_path")=="rectangular-fold") != a.rectangular_fold:
+            raise RuntimeError("resume evidence path mismatch; use the original --rectangular-fold setting")
+        eng.load(val["model"])
         if rank()==0: stream=Tumbler(a.manifest,shape["ctx"],capacity=shape["capacity"],state=val["stream"])
         restore_rng(val["rng"][rank()])
         journal(out/"journal.jsonl",dict(event="resume",step=eng.step_n))
     if rank()==0: print("RECIPE",json.dumps(RECIPE), "PARAMS",eng.params(),flush=True)
+    if a.rectangular_fold and rank()==0: print("EVIDENCE_PATH rectangular-fold",flush=True)
     stop=16 if a.mode=="smoke" else a.pilot_steps if a.mode=="pilot" else RECIPE["total_steps"]
     t0=last_save=time.monotonic(); timing=[]; reload_times=[]; save_times=[]; proof_seconds=0.
     due=10
@@ -538,7 +550,7 @@ def main():
             del eng
             if dev.type=="cuda": torch.cuda.empty_cache()
             te=time.monotonic()
-            eng=Engine(shape,dev); eng.load(saved["model"]); restore_rng(saved["rng"][rank()])
+            eng=Engine(shape,dev,rectangular_fold=a.rectangular_fold); eng.load(saved["model"]); restore_rng(saved["rng"][rank()])
             diff=float((old_logits-eng.logits(fixed)).abs().max())
             if diff!=0.: raise RuntimeError(f"step10 logit mismatch: {diff}")
             sync(); reload_times.append(time.monotonic()-te)
@@ -597,6 +609,7 @@ def main():
             result.update(implied_hours=hours,implied_sessions=math.ceil(hours/a.session_hours),
                           implied_save_count=saves,session_hours_assumption=a.session_hours,
                           overhead_excludes_corpus_preparation_and_offsite_upload=True)
+        if a.rectangular_fold: result["evidence_path"]="rectangular-fold"
         atomic_bytes(out/"report.json",json.dumps(result,indent=2).encode())
         print("REPORT",json.dumps(result),flush=True)
     if dist.is_initialized(): dist.destroy_process_group()

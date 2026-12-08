@@ -326,3 +326,70 @@ not a mean of domain BPBs.
 - The repo-wide suite has existing collection errors because legacy archived
   workflow/report paths are absent on the base branch; focused binary tests
   are the relevant verified evidence.
+
+## Experimental rectangular evidence preparation (off by default)
+
+Pass `--rectangular-fold` to the runner to enable INT8 table quantization
+and coupled fixed-point Gram-space NS-3 **only for nonsquare projections**.
+Keep the same flag when resuming a run in place. No flag means the original
+unbatched FP32 NS-3. The pinned recipe, counter update (including gamma .98),
+row RMS, stochastic rounding, threshold, reset, governor and alpha/beta
+updates are shared unchanged; only the evidence preparation is substituted.
+
+**Important discrepancy against the design brief:** at base `bc89aae`,
+the implemented NS round is quintic, not cubic (three FP32 products per
+round, nine per matrix in the existing path):
+`M = aI + bG + cG²`, `X' = MX`. With both `P' = MP` and
+`G' = MGMᵀ`, the pruned schedule is **nine** small matrix products,
+not six (three squares plus six coupled-recurrence products). Round 1:
+`G², MG, (MG)Mᵀ`; round 2: those three plus `MP`; round 3:
+`G², MP`. No terminal Gram or initial identity products are computed.
+The unpruned variant needs twelve small products. Dropping any of the three
+squares would change the locked polynomial. The actual 12-block model has
+12 square, 12 fused-QKV (4608×1536) and 24 MLP rectangular projections;
+the latter two groups use the fold. No QKV splitting or architecture change.
+
+The quantized table has one scale; the raw Gram is INT32 and its trace
+recovers the independent Frobenius normalizer (including the original
+epsilon). Gram and multiplier products are stored as scaled INT16, rounded
+nearest-even on every requantization. To compute an exact INT16 dot on T4,
+two signed INT8 limbs per operand are packed into one block INT8 GEMM,
+whose four INT32 blocks are combined in INT64 before scaling. The final
+multiplier is requantized to INT8 and applied once to the INT8 table.
+This is a correctness-first implementation; T4 speed and training quality
+are **not established**. The packed limb products increase arithmetic and
+temporary storage, and large or ill-conditioned gradients may cause
+quantization error; the CUDA path requires supported INT8 matmuls.
+
+One-step replay using actual BiVote arithmetic (no acceptance threshold):
+
+```sh
+python -m training.experiments.bivote340.prescreen --fixture
+python -m training.experiments.bivote340.prescreen --record recorded.pt --device cuda
+```
+
+The recording is a tensor-only PyTorch dictionary with `evidence` (raw
+FP32 gradient, before NS-3), `counters` (starting INT8), `bits` (starting
+0/1 UINT8) and optional `margin_scale`, `done`, `eta_mult` and
+`updater_rng` (state for the same device type, defaults to the recipe's
+initial updater RNG). The harness reports agreement across **all** weights,
+flip counts in both arms, disagreement count, and largest absolute
+post-reset counter deviation among disagreeing weights (null if none).
+
+Paired benchmark on one T4, from an existing **single-rank** checkpoint
+and the exact manifest it was trained with (do not use an active rolling
+checkpoint):
+
+```sh
+CUDA_VISIBLE_DEVICES=0 python -m training.experiments.bivote340.benchmark \
+  --manifest "$MANIFEST" --checkpoint-dir "$CHECKPOINT_DIR" --tag step10 --steps 30
+```
+
+Both arms restore the same checkpoint, partition, stream and updater/host
+RNGs; batch hashes must match. Wall-clock is measured from the restored
+state until 30 additional training steps have completed (device synchronized),
+excluding checkpoint load and held-out evaluation. Output contains wall time
+and held-out pooled and per-domain BPB for each arm. Current arm runs first,
+so repeat in separate sessions if measuring timing variance. No checkpoint
+or journal is modified. The original recipe's 8192 held-out targets per
+domain are used by both arms.
