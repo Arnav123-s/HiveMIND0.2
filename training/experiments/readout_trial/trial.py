@@ -89,10 +89,13 @@ def fixture_word(machine, label, start, subtype=0):
     machine.learn(Event(label,subtype,x,tuple(map(Switch.single,wires))),check_miss=False)
 
 
+COMPOSITION_STARTS = (3_000_000, 3_000_064, 3_000_128)
+
+
 def composition(stream, probes):
     # Two separately learned weak cues (16 switches each) versus one
     # stronger distractor (18 switches). Probe cues use disjoint wires.
-    starts = (3_000_000,3_000_064,3_000_128)
+    starts = COMPOSITION_STARTS
     all_wires = frozenset(w for start in starts for w in range(start,start+64))
     rng = stream.rng("composition")
     rows = []
@@ -152,6 +155,7 @@ def run_seed(seed, config):
         for c,s,x in stream.heldout(1, "probes"):
             scores = machine.scores(x)
             leads.append({"class":c,"subtype":s,"lead":scores[c]-max(v for i,v in enumerate(scores) if i!=c)})
+        falls_before_delay = machine.falls
         for event in unrelated:
             machine.learn(event,check_miss=False)
         recall = machine.accuracy(subtype)
@@ -165,10 +169,14 @@ def run_seed(seed, config):
         result["arms"][arm.value] = {
             "accuracy":machine.accuracy(heldout),
             "correction_leads":leads,
-            "monotonicity":{"falls":machine.falls,"append_checks":machine.append_checks,
+            "monotonicity":{"falls":machine.falls,"falls_before_delay":falls_before_delay,
+                            "falls_during_delay":machine.falls-falls_before_delay,
+                            "append_checks":machine.append_checks,
                             "seal_checks":machine.seal_checks,"inhibitory_falls":machine.inhibitory_falls},
             "fanout":{"attempts":machine.attempts,"refused":machine.refused,
-                      "rate":machine.refused/machine.attempts if machine.attempts else 0.0},
+                      "rate":machine.refused/machine.attempts if machine.attempts else 0.0,
+                      "positive_proposals":machine.positive_proposals,
+                      "proposals_with_refusal":machine.proposals_with_refusal},
             "consolidation":{"misses":machine.miss_count,"consolidations":machine.consolidations,
                              "copied":machine.copied},
             "words":sum(len(ws) for ws in machine.words)}

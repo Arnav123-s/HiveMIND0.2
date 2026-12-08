@@ -111,6 +111,7 @@ class Machine:
         self.append_checks = self.seal_checks = self.falls = 0
         self.attempts = self.refused = self.miss_count = self.consolidations = 0
         self.copied = 0
+        self.positive_proposals = self.proposals_with_refusal = 0
 
     def scores(self, x):
         result = []
@@ -209,6 +210,8 @@ class Machine:
                                               if w.sealed}))
         hits = {w: w.mask(x).bit_count() for w in open_words}
         for switch in event.switches:
+            if positive:
+                self.positive_proposals += 1
             if self.arm == Arm.FLAT:
                 word = open_words[0] if open_words else None
             else:
@@ -216,6 +219,7 @@ class Machine:
                 if positive:
                     self.attempts += attempts
                     self.refused += refused
+                    self.proposals_with_refusal += bool(refused)
             if word is None:
                 word = self._new(event)
                 hits[word] = 0

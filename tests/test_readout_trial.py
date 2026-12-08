@@ -27,3 +27,17 @@ def test_smoke_seed_is_paired_and_complete():
     assert set(result["arms"]) == {a.value for a in Arm}
     assert result["arms"]["CMEM"]["monotonicity"]["falls"] == 0
     assert "contaminated" in result["contamination"]
+
+
+def test_default_seed_composition_does_not_depend_on_smoke_size():
+    for seed in range(31000,31010):
+        expected = {Arm.FLAT.value:1.0,Arm.CMEM.value:0.0,Arm.PAIRS.value:1.0}
+        assert composition(Stream(seed),4) == composition(Stream(seed),24) == expected
+
+
+def test_falls_before_delay_are_retained_and_not_reset():
+    row = run_seed(31000,Config(2,2,2,1,4))
+    for arm in Arm:
+        mon = row["arms"][arm.value]["monotonicity"]
+        assert mon["falls"] == mon["falls_before_delay"] + mon["falls_during_delay"]
+    assert row["arms"]["FLAT"]["monotonicity"]["falls_before_delay"] == 24

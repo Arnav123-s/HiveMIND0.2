@@ -101,3 +101,14 @@ def test_incremental_monitor_matches_full_rescore_after_each_append(arm):
         machine.learn(Event(1,0,x,(Switch.single(i),)),check_miss=False)
         for probe, states in zip(probes,machine.probe_scores):
             assert [state.score for state in states] == machine.scores(probe)
+
+def test_fanout_candidate_and_proposal_denominators_are_distinct():
+    m = Machine(Arm.CMEM, Stream(1))
+    x = Input(1, frozenset({1}))
+    s = Switch.single(1)
+    m.learn(Event(0,0,x,(s,s,s)),check_miss=False)
+    # First proposal opens a word; second fits it; third is refused there
+    # and opens a fresh word. No proposal is dropped.
+    assert (m.attempts,m.refused) == (2,1)
+    assert (m.positive_proposals,m.proposals_with_refusal) == (3,1)
+    assert sum(len(w.switches) for w in m.words[0]) == 3

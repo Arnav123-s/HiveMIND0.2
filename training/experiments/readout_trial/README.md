@@ -133,3 +133,28 @@ on a non-synthetic stream, are needed before generalizing the findings.
   the expected `.github/workflows/grow.yml` and
   `training/reports/retained-skills/work-order-cases.json` are absent.
   No unrelated repository files are repaired by this trial.
+
+## Full-grid discrepancy audit
+
+The [targeted audit](audit_results/AUDIT.md) and
+[replayed records](audit_results/targeted_replay.json) are distinctly labeled
+reconstructions of the default ten seeds, not the original Colab results.
+The full grid was not relaunched. The report command accepts both legacy
+and newly generated results. It uses distinct metric column headers, checks
+the stored candidate-refusal rate against counts, and reports rival score
+histograms and pooled score statistics in integer excess units. Future
+records also store distinct positive proposals encountering any fanout
+refusal (a different denominator) and affirmative falls before/during delay.
+
+To compare a saved Colab file, without rerunning primary accuracy or survival:
+
+```sh
+python -m training.experiments.readout_trial.report /path/to/results.json --output /tmp/readout-fixed.md
+python -m training.experiments.readout_trial.audit --results /path/to/results.json --include-delay --jobs 3 --output /tmp/readout-audit.json
+```
+
+Omit `--include-delay` for an even shorter audit limited to fanout, pre-delay
+monotonicity, composition and cue/latent probes. The audit compares the
+actual saved metric fields; it exits nonzero on a mismatch. No composition
+fixture or readout rules were changed: the original fixture discriminates
+on all ten default seeds at either smoke or full probe count.
