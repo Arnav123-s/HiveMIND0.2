@@ -32,6 +32,9 @@ RECIPE = dict(LOCKED_EXPECTED, margin_gate=True, margin_lo=2., margin_hi=5.,
 MILESTONES = (4435,8192,12288,16384)
 REAL = dict(layers=12, dim=1536, ctx=1024, heads=24, capacity=1024)
 SMALL = dict(layers=2, dim=32, ctx=32, heads=4, capacity=16)
+# Byte vocabulary: one scored next byte == one target token.
+EVAL_TOKENS_PER_DOMAIN = 8192
+SMOKE_EVAL_TOKENS_PER_DOMAIN = 64
 
 
 def atomic_bytes(p, b):
@@ -95,6 +98,8 @@ def sync():
 
 
 def all_sum(t):
+    # Local gradients already use the global 12-sequence denominator.
+    # At world size one there is nothing to reduce.
     if world()>1: dist.all_reduce(t)
     return t
 
@@ -324,9 +329,39 @@ def reload(eng,stream,out,tag,manifest,fixed):
     return fresh,stream,diff
 
 
-@torch.no_grad()
-def evaluate(eng, manifest):
+def bounded_heldout(manifest, tokens_per_domain=EVAL_TOKENS_PER_DOMAIN):
+    """Freeze a bounded document-prefix sample in manifest order, no RNG or training data.
+
+    Count only predictable bytes (exclude each document's first byte). Truncate
+    the last document exactly at the budget, retaining its predecessor/history.
+    Fail closed on a short domain instead of silently changing denominators.
+    """
+    if tokens_per_domain <= 0:
+        raise ValueError("evaluation budget must be positive")
     p=Path(manifest); meta=json.loads(p.read_text())
+    result={}
+    for key in DOMAINS:
+        remaining=tokens_per_domain
+        docs=[]
+        for entry in meta["held"][key]:
+            if not remaining: break
+            with (p.parent/entry["path"]).open(encoding="utf-8") as f:
+                for line in f:
+                    data=json.loads(line).encode("utf-8")
+                    n=min(remaining,max(0,len(data)-1))
+                    if not n: continue
+                    docs.append((hashlib.sha256(data).hexdigest(),data[:n+1]))
+                    remaining-=n
+                    if not remaining: break
+        if remaining:
+            raise RuntimeError(f"heldout {key} has only {tokens_per_domain-remaining} of {tokens_per_domain} required target tokens")
+        result[key]=docs
+    return result
+
+
+@torch.no_grad()
+def evaluate(eng, manifest, tokens_per_domain=EVAL_TOKENS_PER_DOMAIN):
+    subset=bounded_heldout(manifest,tokens_per_domain)
     # One rank only; paired target blocks identical by construction. No crossing
     # document edges. First byte unscored. Histories as long as each window permits.
     def score(data, start,end,window):
@@ -338,34 +373,33 @@ def evaluate(eng, manifest):
         return float(F.cross_entropy(logits,ys,reduction="sum"))/math.log(2.)
     res={}
     total_bits=0.; total_bytes=0; paired=[]; edu_window_bits=0.; edu_window_bytes=0
+    was_training=eng.model.training
     eng.model.eval()
-    for key in DOMAINS:
-        total=short=0.; denom=0
-        for entry in meta["held"][key]:
-            with (p.parent/entry["path"]).open() as f:
-                for line in f:
-                    data=json.loads(line).encode()
-                    a=b=0.; n=0
-                    for start in range(1,len(data),min(128,eng.shape["ctx"]//2)):
-                        end=min(len(data),start+min(128,eng.shape["ctx"]//2))
-                        a+=score(data,start,end,eng.shape["ctx"])
-                        b+=score(data,start,end,min(512,eng.shape["ctx"]//2 if eng.shape["ctx"]<512 else 512))
-                        n+=end-start
-                    if key=="language":
-                        w=min(512,eng.shape["ctx"])
-                        for start in range(1,len(data),w):
-                            end=min(len(data),start+w)
-                            edu_window_bits+=score(data,start,end,w)
-                            edu_window_bytes+=end-start
-                    if n:
-                        paired.append(dict(domain=key,document_sha256=hashlib.sha256(data).hexdigest(),
-                                           bytes=n,long_bpb=a/n,short_bpb=b/n,difference=(b-a)/n))
-                        total+=a; short+=b; denom+=n
-        if not denom: raise RuntimeError("empty evaluation "+key)
-        res[key]=dict(bits=total,bytes=denom,bpb=total/denom,short_bpb=short/denom)
-        total_bits+=total; total_bytes+=denom
-    eng.model.train()
-    return dict(domains=res,pooled_bpb=total_bits/total_bytes,paired=paired,
+    try:
+        for key in DOMAINS:
+            total=short=0.; denom=0
+            for doc_hash,data in subset[key]:
+                a=b=0.; n=len(data)-1
+                for start in range(1,len(data),min(128,eng.shape["ctx"]//2)):
+                    end=min(len(data),start+min(128,eng.shape["ctx"]//2))
+                    a+=score(data,start,end,eng.shape["ctx"])
+                    b+=score(data,start,end,min(512,eng.shape["ctx"]//2 if eng.shape["ctx"]<512 else 512))
+                if key=="language":
+                    w=min(512,eng.shape["ctx"])
+                    for start in range(1,len(data),w):
+                        end=min(len(data),start+w)
+                        edu_window_bits+=score(data,start,end,w)
+                        edu_window_bytes+=end-start
+                paired.append(dict(domain=key,document_sha256=doc_hash,
+                                   bytes=n,long_bpb=a/n,short_bpb=b/n,difference=(b-a)/n))
+                total+=a; short+=b; denom+=n
+            res[key]=dict(bits=total,bytes=denom,bpb=total/denom,
+                          loss_nats=total*math.log(2.)/denom,short_bpb=short/denom)
+            total_bits+=total; total_bytes+=denom
+    finally:
+        eng.model.train(was_training)
+    return dict(domains=res,pooled_bpb=total_bits/total_bytes,
+                tokens_per_domain=tokens_per_domain,subset_policy="manifest-order-prefix-v1",paired=paired,
                 val_edu_512_nonoverlap=dict(bits=edu_window_bits,bytes=edu_window_bytes,
                                             bpb=edu_window_bits/edu_window_bytes,window=min(512,eng.shape["ctx"])))
 
@@ -408,6 +442,8 @@ def upload_checkpoint(out,tag,repo):
     pointer=out/(tag+".json")
     payload=out/json.loads(pointer.read_text())["path"]
     files=(payload,pointer,out/"journal.jsonl")
+    if tag=="final":
+        files+=(out/"inference.pt",out/"inference.json")
     api.create_commit(repo_id=repo,repo_type="model",commit_message=f"checkpoint {tag}",
                       operations=[CommitOperationAdd(path_in_repo="bivote340/"+(tag+"-journal.jsonl" if p.name=="journal.jsonl" else p.name),
                                                      path_or_fileobj=str(p)) for p in files])
@@ -418,21 +454,27 @@ def main():
     ap.add_argument("--mode",choices=("smoke","pilot","full"),required=True)
     ap.add_argument("--manifest",required=True); ap.add_argument("--out",required=True)
     ap.add_argument("--resume",default=None); ap.add_argument("--checkpoint-repo")
+    ap.add_argument("--durable-out",action="store_true",
+                    help="confirm --out is on persistent storage (e.g. mounted Google Drive)")
     ap.add_argument("--pilot-steps",type=int,default=30); ap.add_argument("--warmup",type=int,default=10)
     ap.add_argument("--session-hours",type=float,default=12.)
     ap.add_argument("--run-minutes",type=float,default=700.,help="full only: save and stop before session deadline")
     a=ap.parse_args()
-    if a.mode=="full" and not a.checkpoint_repo: ap.error("full needs an off-notebook checkpoint repository")
+    if a.mode=="full" and not (a.checkpoint_repo or a.durable_out):
+        ap.error("full needs an off-notebook checkpoint repository or --durable-out on persistent storage")
     if a.mode=="pilot" and not (14<=a.pilot_steps<=100 and 0<=a.warmup<=a.pilot_steps-4): ap.error("bounded pilot must be 14..100 steps")
     out=Path(a.out); out.mkdir(parents=True,exist_ok=True)
     if not a.resume and (out/"journal.jsonl").exists(): ap.error("fresh run needs new output directory")
     shape=SMALL if a.mode=="smoke" else REAL
+    size=int(os.environ.get("WORLD_SIZE","1"))
+    local_rank=int(os.environ.get("LOCAL_RANK","0"))
     if a.mode!="smoke":
-        if int(os.environ.get("WORLD_SIZE","1"))!=2 or not torch.cuda.is_available():
-            ap.error("production requires two CUDA ranks")
-        if "T4" not in torch.cuda.get_device_name(int(os.environ["LOCAL_RANK"])):
+        if size not in (1,2) or not torch.cuda.is_available():
+            ap.error("production requires one or two CUDA ranks")
+        if not 0<=local_rank<torch.cuda.device_count() or "T4" not in torch.cuda.get_device_name(local_rank):
             ap.error("pilot/full config expects T4")
-    if int(os.environ.get("WORLD_SIZE","1"))>1:
+        if size==1: torch.cuda.set_device(local_rank)
+    if size>1:
         backend="nccl" if torch.cuda.is_available() else "gloo"
         if backend=="nccl": torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
         dist.init_process_group(backend)
@@ -446,7 +488,10 @@ def main():
         from .stage import validate
         validate(meta)
     stream=Tumbler(a.manifest,shape["ctx"],capacity=shape["capacity"]) if rank()==0 else None
-    if rank()==0: stream.verify_files()
+    if rank()==0:
+        stream.verify_files()
+        # Fail before training if the frozen held split cannot support the budget.
+        bounded_heldout(a.manifest,SMOKE_EVAL_TOKENS_PER_DOMAIN if a.mode=="smoke" else EVAL_TOKENS_PER_DOMAIN)
     probe=aggregation_probe(dev)
     if rank()==0: print("AGGREGATION_PROBE",json.dumps(probe),flush=True)
     eng=Engine(shape,dev)
@@ -470,9 +515,7 @@ def main():
     due=10
     while eng.step_n<stop:
         if a.mode=="full" and time.monotonic()-t0>=a.run_minutes*60:
-            save(eng,stream,out,"rolling")
-            if rank()==0: upload_checkpoint(out,"rolling",a.checkpoint_repo)
-            sync(); break
+            break  # save the current rolling checkpoint before scoring below
         sync(); ts=time.monotonic()
         batch,labels=broadcast_batch(stream,dev,shape["ctx"])
         rec=eng.step(batch); sync()
@@ -513,27 +556,37 @@ def main():
         if eng.step_n%500==0 or time.monotonic()-last_save>=1800 or milestone:
             tag=f"step-{eng.step_n}" if milestone else "rolling"
             save(eng,stream,out,tag)
-            if rank()==0 and milestone: upload_checkpoint(out,tag,a.checkpoint_repo)
+            if rank()==0 and milestone and a.checkpoint_repo: upload_checkpoint(out,tag,a.checkpoint_repo)
             sync(); last_save=time.monotonic()
-    sync(); ts=time.monotonic()
-    ev=evaluate(eng,a.manifest) if rank()==0 else None
-    sync(); eval_s=time.monotonic()-ts
-    if rank()==0: atomic_bytes(out/"evaluation.json",json.dumps(ev).encode())
-    sync(); ts=time.monotonic(); save(eng,stream,out,"final")
-    save_times.append(time.monotonic()-ts)
+    # Persist the requested final weights BEFORE reload or evaluation can fail.
+    # A time-budget exit is resumable rolling state, not a completed full run.
+    tag="final" if eng.step_n==stop else "rolling"
+    sync(); ts=time.monotonic(); save(eng,stream,out,tag)
+    if rank()==0:
+        artifact=out/("inference.pt" if tag=="final" else "inference-rolling.pt")
+        h=atomic_torch(artifact,eng.inference())
+        atomic_bytes(artifact.with_suffix(".json"),json.dumps(dict(path=artifact.name,sha256=h,step=eng.step_n)).encode())
+        if a.mode=="full" and a.checkpoint_repo: upload_checkpoint(out,tag,a.checkpoint_repo)
+    sync(); save_times.append(time.monotonic()-ts)
     tr=time.monotonic()
-    eng,stream,diff=reload(eng,stream,out,"final",a.manifest,fixed)
+    eng,stream,diff=reload(eng,stream,out,tag,a.manifest,fixed)
     sync(); reload_times.append(time.monotonic()-tr)
+    sync(); ts=time.monotonic()
+    ev=evaluate(eng,a.manifest,SMOKE_EVAL_TOKENS_PER_DOMAIN if a.mode=="smoke" else EVAL_TOKENS_PER_DOMAIN) if rank()==0 else None
+    sync(); eval_s=time.monotonic()-ts
+    if rank()==0:
+        ev["step"]=eng.step_n
+        atomic_bytes(out/"evaluation.json",json.dumps(ev).encode())
     peaks=gather(torch.cuda.max_memory_allocated() if dev.type=="cuda" else None)
     reserved=gather(torch.cuda.max_memory_reserved() if dev.type=="cuda" else None)
     if rank()==0:
-        artifact=out/"inference.pt"; h=atomic_torch(artifact,eng.inference())
         s=sum(timing)/len(timing) if timing else None
         result=dict(mode=a.mode,aggregation_probe=probe,completed_requested_steps=eng.step_n==stop,step=eng.step_n,tokens=eng.tokens,params=eng.params(),
-                    artifact_bytes=artifact.stat().st_size,artifact_sha256=h,
+                    artifact_path=artifact.name,artifact_bytes=artifact.stat().st_size,artifact_sha256=h,
+                    evaluation={k:ev[k] for k in ("tokens_per_domain","subset_policy","domains","pooled_bpb")},
                     margin_gate=True,flips=eng.trainer.flips,final_logit_diff=diff,
-                    stream_counts=stream.count,stream_shares={k:stream.count[k]/(12*eng.step_n) for k in DOMAINS},
-                    rounding_marginals={k:stream.extra[k]/eng.step_n for k in DOMAINS},
+                    stream_counts=stream.count,stream_shares={k:stream.count[k]/(12*max(1,eng.step_n)) for k in DOMAINS},
+                    rounding_marginals={k:stream.extra[k]/max(1,eng.step_n) for k in DOMAINS},
                     crypto_counts=stream.crypto_draws,filter=meta["filter"],
                     seconds_per_step=s,tokens_per_second=12*shape["ctx"]/s if s else None,
                     peak_allocated_bytes=peaks,peak_reserved_bytes=reserved,eval_seconds=eval_s,save_seconds=save_times,reload_seconds=reload_times,continuation_proof_seconds=proof_seconds,

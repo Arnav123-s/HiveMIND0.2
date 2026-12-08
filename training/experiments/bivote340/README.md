@@ -1,7 +1,8 @@
 # BiVote 340M: preflight / timing pilot
 
-**Status: implementation and offline smoke; production corpus and T4×2 pilot not
-run. Do not commit the full training budget on the strength of this smoke.**
+**Status: implementation and offline smoke; owner reports a single-T4 timing
+pilot at 11.4 s/step and exact reload. The updated runner has not been
+independently tested on T4 or the production corpus.**
 
 The branch is isolated from the existing Hive generation loop. The implementation
 imports the existing binary chassis `../train.py` from base commit
@@ -36,9 +37,11 @@ and LayerNorms are trained with AdamW, as in the source chassis.
 - 12 -> 1.5 eta ramp over planned 16,384 steps, not the pilot length;
   governor >1.5% flip fraction multiplies eta by .85; <1e-5 after 20% progress
   multiplies eta by 1.05. Original alpha/beta recalibration and AdamW unchanged.
-- FP32 forward/backward and unbatched NS3 are conservative choices. Each rank
-  accumulates six one-sequence losses, divided by 12; collective sum before
-  the updater. No per-rank thresholding. Deterministic PyTorch mode on.
+- FP32 forward/backward and unbatched NS3 are conservative choices. With two
+  ranks each accumulates six one-sequence losses, divided by 12; collective
+  sum before the updater. With one rank it accumulates all twelve losses with
+  the same divisor; reduction is the identity. No per-rank thresholding.
+  Deterministic PyTorch mode on.
 
 ## Stage and freeze the real corpus
 
@@ -229,19 +232,19 @@ The actual collective probe uses 12,288 supervised toy positions, tests gate
 mass and reduction before updates, and forces threshold crossings through the
 real updater. It executes before the production pilot on GPU too.
 
-## Kaggle timing pilot
+## Colab / Kaggle timing pilot
 
-Open `pilot.ipynb`, select GPU T4 x2 and Internet On. Attach the prepared
-production manifest; notebook uses only the bounded 30-step pilot. No full
-run is scheduled. It checks two T4 devices, frozen file hashes, production
+Open `pilot.ipynb`, select one T4 in Colab or GPU T4 x2 in Kaggle,
+and enable Internet. Attach the prepared production manifest; notebook uses
+only the bounded 30-step pilot. No full run is scheduled. It checks the
+expected T4 device(s), frozen file hashes, production
 shape, exact resume and rank consistency. Timings include data loading,
 global gradient reduction and updater; save/reload and eval separately. First
 10 steps and step10 continuation proof excluded from sustained step times.
 Peak CUDA allocated and reserved include proof/reload/evaluation. The
 reported full budget assumes 12-hour sessions (editable), actual checkpoint
 cadence and one eval; excludes data staging, network upload and additional
-session restart overhead. A full evaluation can be expensive because this
-does not silently subsample the frozen held docs.
+session restart overhead. Evaluation uses the fixed target budget described below.
 
 ## Resume and storage
 
@@ -254,12 +257,29 @@ payload is durable and SHA256 calculated. Replay from latest pointer; existing
 journal records are checked before being marked replayed. Restore with the
 same world size and corpus; for example `--resume auto` or `--resume step10`.
 No checkpoint from untrusted origin should be loaded (pickle payload).
-Permanent milestone upload commits payload, pointer and journal together to
-an existing private Hugging Face model repo, using the owner's provided
-credential. Session boundary saves/uploads rolling checkpoint. Do not reuse
-the pilot output directory for a full run.
+When `--checkpoint-repo` is set, permanent milestone uploads commit payload,
+pointer and journal together to an existing private Hugging Face model repo,
+using the owner's provided credential. Alternatively, use `--durable-out`
+only when `--out` is on a persistent mounted filesystem (e.g. Google Drive).
+This flag is an operator assertion, not a mount or durability test. Session
+boundary saves rolling state; only completion creates `final.json` and
+`inference.pt`. The final checkpoint and inference file (with SHA256 receipt
+`inference.json`) are saved before scoring, even if scoring subsequently fails.
+If a private checkpoint repo is configured, the final upload includes both.
+The exact checkpoint reload/continuation checks remain. Do not reuse the pilot
+output directory for a full run.
 
-A full run is explicitly opt-in and not authorized by the pilot task:
+A full run is explicitly opt-in. Single-T4 Colab launch (mount Drive first,
+and adjust the manifest path to your prepared corpus):
+```sh
+python -m training.experiments.bivote340.run --mode full \
+  --manifest /content/drive/MyDrive/bivote340-corpus/prepared/manifest.json \
+  --out /content/drive/MyDrive/bivote340-full --durable-out --run-minutes 600
+```
+In a subsequent session, repeat from the same checkout with `--resume auto`.
+Never point `--durable-out` at ephemeral `/content` storage. An independent
+private checkpoint repository remains supported (and is an additional backup).
+The original two-T4 launch remains supported:
 ```sh
 # For the owner only AFTER judging the real pilot.
 python -m torch.distributed.run --standalone --nproc-per-node=2 \
@@ -267,19 +287,27 @@ python -m torch.distributed.run --standalone --nproc-per-node=2 \
   --manifest /path/to/prepared/manifest.json --out /path/to/new/full-run \
   --checkpoint-repo owner/private-checkpoint-repo --run-minutes 700
 ```
-Resume a new notebook only after restoring payload, matching pointer, journal
-and same manifest. Rolling saves inside a notebook may be lost if that runtime
-is destroyed without reaching the boundary upload; replay from offsite
-milestone is then necessary. No code inspects, disconnects or terminates other
+Resume a new notebook only with the same world size, payload, matching pointer,
+journal and manifest. Rolling saves inside ephemeral notebook storage may be
+lost if that runtime is destroyed without reaching the boundary upload;
+replay from offsite milestone is then necessary. No code inspects, disconnects or terminates other
 sessions.
 
 ## Evaluation
 
-Frozen documents scored as raw UTF-8 bytes, all next bytes except each
-document's first byte. No synthetic delimiter is counted at evaluation.
+Each scoring call consumes exactly **8,192 predictable UTF-8 bytes (tokens)
+per domain**, 40,960 total. The deterministic manifest-order document-prefix
+sample stops at the budget (truncating the last document exactly), excludes
+each document's first byte, skips empty/one-byte documents, and never counts a
+synthetic delimiter. Insufficient held bytes fail closed. The budget is about
+3.3 global training batches of target bytes, small enough to avoid a full held
+sweep even with overlapping context scoring. Smoke uses 64 bytes/domain for
+its tiny fixture. The immutable manifest and order make the sample identical
+across calls; this prefix is not a random or representative corpus-wide sample.
 Context test uses identical target blocks (max 128), preceding tokens bounded
 by respective 512 or 1024 windows, never crossing document boundaries; per-doc
-scores and paired difference are written in evaluation.json. The standalone
+scores, per-domain mean loss in nats/BPB and paired difference are written
+in evaluation.json (including token budget and sample policy). The standalone
 val_edu 512 non-overlap score uses the same byte denominator, with a fresh
 window at each block. Champion held-tail vs new shard 013 means comparison is
 not a paired replication of 1.9011. Five-way metric is pooled bits / bytes,
@@ -287,8 +315,9 @@ not a mean of domain BPBs.
 
 ## Known limitations / stop criteria
 
-- Real source plan, corpus staging, crypto filtering rate/audit and dual-T4
-  measurements are **not** complete. Do not call the CPU measurements a GPU pilot.
+- Real source plan, corpus staging, crypto filtering rate/audit and T4
+  measurements of this updated runner have not been independently verified.
+  Do not call the CPU measurements a GPU pilot.
 - Source corpus revisions and field mappings need actual source verification.
 - Training packs may cross document delimiters (one newline per doc), as in
   the original byte stream; eval never does.
