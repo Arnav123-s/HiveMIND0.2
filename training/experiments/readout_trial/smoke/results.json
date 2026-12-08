@@ -1,0 +1,610 @@
+{
+  "mode": "smoke",
+  "config": {
+    "updates": 12,
+    "survival_words": 64,
+    "correlated_words": 8,
+    "heldout_per_subtype": 4,
+    "cue_probes": 48
+  },
+  "seeds": [
+    {
+      "seed": 31000,
+      "arms": {
+        "FLAT": {
+          "accuracy": 1.0,
+          "correction_leads": [
+            {
+              "class": 0,
+              "subtype": 0,
+              "lead": 56
+            },
+            {
+              "class": 0,
+              "subtype": 1,
+              "lead": 64
+            },
+            {
+              "class": 1,
+              "subtype": 0,
+              "lead": 64
+            },
+            {
+              "class": 1,
+              "subtype": 1,
+              "lead": 64
+            },
+            {
+              "class": 2,
+              "subtype": 0,
+              "lead": 59
+            },
+            {
+              "class": 2,
+              "subtype": 1,
+              "lead": 59
+            }
+          ],
+          "monotonicity": {
+            "falls": 24,
+            "append_checks": 10368,
+            "seal_checks": 198,
+            "inhibitory_falls": 0
+          },
+          "fanout": {
+            "attempts": 0,
+            "refused": 0,
+            "rate": 0.0
+          },
+          "consolidation": {
+            "misses": 12,
+            "consolidations": 0,
+            "copied": 0
+          },
+          "words": 33
+        },
+        "CMEM": {
+          "accuracy": 1.0,
+          "correction_leads": [
+            {
+              "class": 0,
+              "subtype": 0,
+              "lead": 31
+            },
+            {
+              "class": 0,
+              "subtype": 1,
+              "lead": 32
+            },
+            {
+              "class": 1,
+              "subtype": 0,
+              "lead": 31
+            },
+            {
+              "class": 1,
+              "subtype": 1,
+              "lead": 29
+            },
+            {
+              "class": 2,
+              "subtype": 0,
+              "lead": 33
+            },
+            {
+              "class": 2,
+              "subtype": 1,
+              "lead": 32
+            }
+          ],
+          "monotonicity": {
+            "falls": 0,
+            "append_checks": 10368,
+            "seal_checks": 180,
+            "inhibitory_falls": 6
+          },
+          "fanout": {
+            "attempts": 1286,
+            "refused": 348,
+            "rate": 0.27060653188180406
+          },
+          "consolidation": {
+            "misses": 72,
+            "consolidations": 0,
+            "copied": 0
+          },
+          "words": 40
+        },
+        "CMEM-PAIRS": {
+          "accuracy": 1.0,
+          "correction_leads": [
+            {
+              "class": 0,
+              "subtype": 0,
+              "lead": 59
+            },
+            {
+              "class": 0,
+              "subtype": 1,
+              "lead": 62
+            },
+            {
+              "class": 1,
+              "subtype": 0,
+              "lead": 59
+            },
+            {
+              "class": 1,
+              "subtype": 1,
+              "lead": 56
+            },
+            {
+              "class": 2,
+              "subtype": 0,
+              "lead": 63
+            },
+            {
+              "class": 2,
+              "subtype": 1,
+              "lead": 56
+            }
+          ],
+          "monotonicity": {
+            "falls": 0,
+            "append_checks": 10368,
+            "seal_checks": 180,
+            "inhibitory_falls": 6
+          },
+          "fanout": {
+            "attempts": 1286,
+            "refused": 348,
+            "rate": 0.27060653188180406
+          },
+          "consolidation": {
+            "misses": 72,
+            "consolidations": 0,
+            "copied": 0
+          },
+          "words": 40
+        }
+      },
+      "contamination": {
+        "clean": 1.0,
+        "contaminated": 0.0
+      },
+      "survival": {
+        "FLAT": {
+          "initial_lead": 4,
+          "final_lead": 4,
+          "survived": true,
+          "words": 64
+        },
+        "CMEM": {
+          "initial_lead": 4,
+          "final_lead": 4,
+          "survived": true,
+          "words": 64
+        },
+        "CMEM-PAIRS": {
+          "initial_lead": 4,
+          "final_lead": 4,
+          "survived": true,
+          "words": 64
+        }
+      },
+      "correlated": {
+        "FLAT": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "CMEM": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "CMEM-PAIRS": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "latent": {
+        "FLAT": [
+          0,
+          0,
+          0,
+          0,
+          408,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          408,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          408,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          408,
+          0
+        ],
+        "CMEM": [
+          0,
+          0,
+          0,
+          0,
+          53,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          53,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          53,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          53,
+          0
+        ],
+        "CMEM-PAIRS": [
+          0,
+          0,
+          0,
+          0,
+          106,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          106,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          106,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          106,
+          0
+        ]
+      },
+      "composition": {
+        "FLAT": 1.0,
+        "CMEM": 0.0,
+        "CMEM-PAIRS": 1.0
+      },
+      "recurrence": {
+        "1": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          }
+        },
+        "4": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          }
+        },
+        "16": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          }
+        },
+        "32": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 1,
+            "opportunities": 1,
+            "rate": 1.0
+          }
+        },
+        "33": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          }
+        },
+        "64": {
+          "FLAT": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          },
+          "CMEM-PAIRS": {
+            "consolidated": 0,
+            "opportunities": 1,
+            "rate": 0.0
+          }
+        }
+      }
+    }
+  ]
+}
