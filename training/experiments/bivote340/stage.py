@@ -18,7 +18,6 @@ HF_IDS = {
     "code":"codeparrot/github-code",
     "math":"HuggingFaceTB/finemath",
     "science":"allenai/peS2o",
-    "primus":"trendmicro-ailab/Primus-Seed",
 }
 CRYPTO = re.compile(r"\b(cryptograph\w*|digital signatures?|public.key|private.key|"
                     r"authenticated encryption|key exchange|message authentication|"
@@ -33,8 +32,11 @@ def text_of(row):
 
 def validate(plan):
     src=plan["sources"]
-    if set(src)!=set(HF_IDS)|{"arxiv","rfc"}:
-        raise ValueError("all seven sources required")
+    required=set(HF_IDS)|{"arxiv","rfc"}
+    if set(src)!=required:
+        missing=", ".join(sorted(required-set(src))) or "none"
+        unexpected=", ".join(sorted(set(src)-required)) or "none"
+        raise ValueError(f"expected six sources; missing: {missing}; unexpected: {unexpected}")
     for k, repo in HF_IDS.items():
         if src[k]["repo"]!=repo or not re.fullmatch(r"[0-9a-f]{40}",src[k]["revision"]):
             raise ValueError(f"{k}: expected upstream repo and exact commit SHA")
@@ -46,9 +48,12 @@ def validate(plan):
     edu=src["edu"]["files"]
     ids=[]
     for f in edu:
-        m=re.search(r"(?:^|[-_/])(?:train-)?(\d{3,5})-of-\d+\.parquet$",f["path"])
-        if not m or "sample-10BT" not in f["path"]: raise ValueError("edu shard naming/config")
-        n=int(m.group(1)); ids.append(n)
+        # FineWeb-Edu's actual sample/10BT paths encode the shard in NNN,
+        # not the trailing part number. Also accept the explicit four-digit
+        # sample-10BT/train layout, without allowing unrelated configs.
+        m=re.fullmatch(r"(?:sample/10BT/([0-9]{3})_00000|sample-10BT/train/([0-9]{4}))\.parquet",f["path"])
+        if not m: raise ValueError("edu shard naming/config")
+        n=int(m.group(1) or m.group(2)); ids.append(n)
         if f["split"]!=("held" if n==13 else "train"):
             raise ValueError("edu held shard must be 013")
     if sorted(ids)!=list(range(14)): raise ValueError("edu must include shards 000..013")
@@ -64,7 +69,7 @@ def validate(plan):
             raise ValueError("science v2 split")
         if f["split"]=="held" and "val" not in f["path"].lower():
             raise ValueError("science official temporal validation path required")
-    for k in ("code","primus","arxiv","rfc"):
+    for k in ("code","arxiv","rfc"):
         if any(f.get("split","hash")!="hash" for f in src[k]["files"]):
             raise ValueError(f"{k}: use document-hash held split")
 
@@ -100,10 +105,9 @@ def stage(plan_path,output):
                     if key=="code":
                         lang=str(row.get("language") or EXT.get(Path(row.get("path","")).suffix.lower(),"")).lower()
                         if lang not in LANGS: continue
+                        # The sole applied-crypto source is this same pinned
+                        # code corpus; route matching rows rather than duplicate them.
                         domain="applied" if CRYPTO.search(str(row.get("path",""))+" "+text[:4000]) else "code"
-                    elif key=="primus":
-                        if not CRYPTO.search(text): continue
-                        domain="applied"
                     elif key=="arxiv":
                         if "cs.CR" not in str(row.get("categories",row.get("category",""))) or not CRYPTO.search(text):
                             continue

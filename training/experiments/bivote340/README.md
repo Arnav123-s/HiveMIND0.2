@@ -53,15 +53,27 @@ Shape of each source entry:
   "sources": {
     "edu": {
       "repo": "HuggingFaceFW/fineweb-edu",
-      "revision": "<40-character commit SHA>",
+      "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
       "files": [
-        {"path": "<actual sample-10BT shard 000 parquet path>", "split": "train"},
-        {"path": "<actual sample-10BT shard 013 parquet path>", "split": "held"}
+        {"path": "sample/10BT/000_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/001_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/002_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/003_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/004_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/005_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/006_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/007_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/008_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/009_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/010_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/011_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/012_00000.parquet", "split": "train"},
+        {"path": "sample/10BT/013_00000.parquet", "split": "held"}
       ]
     },
     "code": {
       "repo": "codeparrot/github-code",
-      "revision": "<40-character commit SHA>",
+      "revision": "b5661e6b17396364b2bcf8e68977b0d28e1ebd19",
       "files": [{"path":"<actual upstream file>", "split":"hash"}]
     },
     "math": {
@@ -74,11 +86,6 @@ Shape of each source entry:
       "revision": "<40-character commit SHA>",
       "files": [{"path":"<actual v2 train file>", "split":"train"}]
     },
-    "primus": {
-      "repo": "trendmicro-ailab/Primus-Seed",
-      "revision": "<40-character commit SHA>",
-      "files": [{"path":"<actual upstream file>", "split":"hash"}]
-    },
     "arxiv": {
       "files": [{"path":"arxiv-fulltext-00.jsonl", "sha256":"<file SHA256>", "split":"hash"}]
     },
@@ -90,16 +97,27 @@ Shape of each source entry:
 ```
 
 This is a **schema illustration, not a runnable plan**. Include every edu
-shard 000–013 (013 held), all selected math shards with final held, peS2o v2
-training and official temporal validation, code and Primus source files, and
-sufficient local full-text archives of crypto-topic cs.CR papers (categories
-field required) and IETF RFC texts, not abstracts alone. Files should yield
+shard 000–013 (013 held). At the pinned FineWeb-Edu revision above, the
+files are `sample/10BT/NNN_00000.parquet`; the validator also accepts
+`sample-10BT/train/NNNN.parquet` with the same shard IDs and split rules.
+List all selected math shards with final held, peS2o v2 training and official
+temporal validation, pinned code source files, and sufficient local full-text
+archives of crypto-topic cs.CR papers (categories field required) and IETF
+RFC texts, not abstracts alone. Files should yield
 `text`, `content` or `code`; code rows need language or filename extension.
 Four or more nonempty train files per source pool required. Code and crypto
 held split: stable document SHA256 modulo 1000 == 0 (an explicit assumption
-because no held split was specified for these domains). Crypto topical selection
-uses conservative lexical markers for cryptography; coverage is not validated
-on the real source datasets. Code languages Python/C/C++/Rust/Shell; drop >200
+because no held split was specified for these domains). The plan requires
+exactly six sources: edu, code, math, science, arxiv, rfc. Remove the previous
+`primus` entry: Primus-Seed is access-gated, and no Primus credentials or
+downloads are needed. The crypto mix remains 60% arXiv cs.CR, 25% IETF RFC,
+15% applied. Applied crypto comes exclusively from the same pinned
+`codeparrot/github-code` files: allowed-language rows matching the existing
+CRYPTO markers in the path or first 4,000 text characters are routed to
+applied (or held crypto), not duplicated in ordinary code. Select enough
+code files to yield at least four nonempty training shards in both pools
+after filtering and deduplication. Marker coverage is not validated on the
+real source datasets. Code languages Python/C/C++/Rust/Shell; drop >200
 character lines, heuristic generated-file markers in first 4000 chars.
 
 ```sh
@@ -130,7 +148,7 @@ python -m training.experiments.bivote340.fixture /tmp/b340-fixture
 python -m torch.distributed.run --standalone --nproc-per-node=2 \
   -m training.experiments.bivote340.run --mode smoke \
   --manifest /tmp/b340-fixture/prepared/manifest.json --out /tmp/b340-smoke
-python -m pytest -q -s tests/test_bivote340.py tests/test_binary_train.py
+python -m pytest -q -s tests/test_bivote340.py tests/test_bivote340_stage.py tests/test_binary_train.py
 ```
 
 The fixture is explicitly prohibited from pilot/full. The two-rank CPU smoke
