@@ -121,6 +121,20 @@ class FlatCountArray:
         )
         return count, width * blocks * blocks
 
+    def coarsen(self):
+        """Sum groups of four retained counts, without the original grid."""
+        side = 1 << (self.level + 1)
+        if side > self.size:
+            raise ValueError("already at coarsest level")
+        width = (side * side).bit_length()
+        payload = offset = 0
+        for row in range(0, self.size, side):
+            for col in range(0, self.size, side):
+                count, _ = self.query(row, col, side)
+                payload |= count << offset
+                offset += width
+        return type(self)(self.size, self.level + 1, payload)
+
 
 def _subcount_range(total: int, available: int, subset: int) -> tuple[int, int]:
     """Tight integer range given only the parent sum and subset capacity."""
@@ -175,7 +189,7 @@ def charge(state) -> int:
     return state.bits + TAG_BITS
 
 
-def budgeted_stream(stream, routed: bool, budget: int = BUDGET):
+def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *, fallback=CountPyramid2D):
     """Coarsen by minimum exact-scales-lost / bits-freed, oldest tie-break."""
     resident = []
     peak = 0
@@ -186,7 +200,7 @@ def budgeted_stream(stream, routed: bool, budget: int = BUDGET):
         incoming = (
             FactoredParityPyramid.from_generators(*generators)
             if generators is not None
-            else CountPyramid2D.from_grid(grid)
+            else fallback.from_grid(grid)
         )
         while sum(map(charge, resident)) + charge(incoming) > budget:
             # An input can be coarsened while outside resident memory. Never
