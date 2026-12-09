@@ -373,3 +373,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-09 22:43 H: claim fractal-round5. Owner-requested independent reference reproductions and an isolated routed-store coarsening policy comparison; verify fixed lines without adjustment, repeat deterministic results, and run tests. No change to the generation path.
 
 - 2026-12-09 22:48 H: done fractal-round5. A1 stopped at fixed-line discrepancy (228 vs 300 attempts/epoch, 1,076 vs 1,384 optimal successes); A2 all fixed lines met. Exact online planner 127/160 vs unchanged flat greedy 131/160; 48/80 vs 51/80 clumped (49 was pyramid). Two fresh runs identical; 15 new tests and 91 fractal tests pass; full-suite collection still blocked by the same missing base files.
+
+- 2026-12-09 23:00 H: claim fractal-round6. Owner-requested allocation-accounting audit, exact plaquette-code comparison under fixed lines, and the three literal fixture checks. Prove recovery, whole-budget optima, repeatability, and tests; no generation-path change.
+
+- 2026-12-09 23:05 H: done fractal-round6. A PASS: auditor 136/160 at 2,544 bits, same allocation 2,928 actual repo bits; mixed offline 131/160, pure-flat 95/160, zero unexplained scales. B STRONG PASS: 160/160 standard and overlay, 1,484/1,898 bits, mean clumped |D| 5.3125. C PASS under documented fine-detail/deadline fixture: 1,140/1,140, 32/65,536, 0 vs 99. Two fresh measurements identical; 21 new tests and 112 fractal tests pass; full-suite collection blocked by unchanged missing base files.
