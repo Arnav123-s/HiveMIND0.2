@@ -369,3 +369,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-09 22:22 H: claim fractal-round4. Owner-requested deviation-price experiment; prove exact payload lengths and reconstruction, seeded crossover search, and a blockwise recursion probe. No changes to generation path.
 
 - 2026-12-09 22:25 H: done fractal-round4. Fixed pass lines met; 3,560/3,560 bit-exact decodes per measurement, identical second run, addressed crossover 25/88/306 and mean streamed crossover 40/176/749. 76 fractal tests pass; full-suite collection still blocked by the same missing base files as round 3.
+
+- 2026-12-09 22:43 H: claim fractal-round5. Owner-requested independent reference reproductions and an isolated routed-store coarsening policy comparison; verify fixed lines without adjustment, repeat deterministic results, and run tests. No change to the generation path.
+
+- 2026-12-09 22:48 H: done fractal-round5. A1 stopped at fixed-line discrepancy (228 vs 300 attempts/epoch, 1,076 vs 1,384 optimal successes); A2 all fixed lines met. Exact online planner 127/160 vs unchanged flat greedy 131/160; 48/80 vs 51/80 clumped (49 was pyramid). Two fresh runs identical; 15 new tests and 91 fractal tests pass; full-suite collection still blocked by the same missing base files.

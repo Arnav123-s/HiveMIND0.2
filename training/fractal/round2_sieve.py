@@ -189,8 +189,14 @@ def charge(state) -> int:
     return state.bits + TAG_BITS
 
 
-def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *, fallback=CountPyramid2D):
-    """Coarsen by minimum exact-scales-lost / bits-freed, oldest tie-break."""
+def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *,
+                    fallback=CountPyramid2D, plan_levels=None):
+    """Use greedy coarsening unless a policy supplies target retained levels.
+
+    On overflow a planner receives only the packed resident and pending
+    states plus the budget; it must choose reachable levels that fit. Both
+    policies use the same one-level coarsening and admission/accounting loop.
+    """
     resident = []
     peak = 0
     admission_bits = []
@@ -202,6 +208,11 @@ def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *, fallback=Coun
             if generators is not None
             else fallback.from_grid(grid)
         )
+        target_levels = None
+        if plan_levels is not None and sum(map(charge, resident)) + charge(incoming) > budget:
+            target_levels = tuple(plan_levels((*resident, incoming), budget))
+            if len(target_levels) != index + 1:
+                raise ValueError("plan must supply one level per pattern")
         while sum(map(charge, resident)) + charge(incoming) > budget:
             # An input can be coarsened while outside resident memory. Never
             # insert a full object first and then shrink the overflowing store.
@@ -210,12 +221,19 @@ def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *, fallback=Coun
                 if (1 << state.level) == state.size:
                     continue
                 coarse = state.coarsen()
+                if target_levels is not None and coarse.level > target_levels[i]:
+                    continue
                 freed = charge(state) - charge(coarse)
                 loss = exact_scale_count(state) - exact_scale_count(coarse)
                 candidates.append((Fraction(loss, freed), i, coarse, loss, freed))
             if not candidates:
                 raise ValueError("budget too small to retain every pattern")
-            ratio, i, coarse, loss, freed = min(candidates, key=lambda item: item[:2])
+            # A planner has already selected all target levels. Execute its
+            # legal transitions oldest first; greedy still compares ratios.
+            ratio, i, coarse, loss, freed = min(
+                candidates, key=(lambda item: item[:2]) if target_levels is None
+                else (lambda item: item[1])
+            )
             if i == index:
                 incoming = coarse
             else:
@@ -226,6 +244,10 @@ def budgeted_stream(stream, routed: bool, budget: int = BUDGET, *, fallback=Coun
                 "loss_per_bit": [ratio.numerator, ratio.denominator],
             })
             assert sum(map(charge, resident)) <= budget
+        if target_levels is not None and tuple(
+            state.level for state in (*resident, incoming)
+        ) != target_levels:
+            raise ValueError("plan specifies unreachable or unnecessary coarsening")
         resident.append(incoming)
         bits = sum(map(charge, resident))
         assert bits <= budget
