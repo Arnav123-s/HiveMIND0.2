@@ -365,3 +365,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-09 21:21 H: claim fractal-discovery-test. Owner-requested isolated exact-switch experiment; prove by exhaustive parity states, seeded discovery trials, and direct ranks, with no change to the generation path.
 
 - 2026-12-09 21:38 H: claim fractal-round2. Owner-requested isolated memory experiment; fixed pass lines, measured sieve/routing, depth diagnostics against a mixed-level oracle, and commitment-state accounting. No changes to the generation path.
+
+- 2026-12-09 22:22 H: claim fractal-round4. Owner-requested deviation-price experiment; prove exact payload lengths and reconstruction, seeded crossover search, and a blockwise recursion probe. No changes to generation path.
+
+- 2026-12-09 22:25 H: done fractal-round4. Fixed pass lines met; 3,560/3,560 bit-exact decodes per measurement, identical second run, addressed crossover 25/88/306 and mean streamed crossover 40/176/749. 76 fractal tests pass; full-suite collection still blocked by the same missing base files as round 3.
