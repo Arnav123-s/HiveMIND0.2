@@ -1,15 +1,59 @@
 {
-  "schema_version": 1,
   "commission": "2026-12-10 fresh-stream n200 verification",
-  "improved_build": "836a4b4d8482f58772b9dea3342c17c89b1f1df4",
-  "original_build": "2027e3d38a1ec8bd418ab8f772c6a2eb6e56c091",
   "frozen_ensemble_harness_commit": "820a20cc8e2b6ee8133bb305e558e21682f10a03",
-  "source_generator": "Frozen ensemble fresh_stream (roughness 5, 16 parity and 16 jagged 16x16 grids, five scales/grid)",
-  "seed_schedule": {"standard_seed": "3100000000 + 2 * index", "walk_seed": "3100000001 + 2 * index", "gate_indices_inclusive": [0, 99], "primary_indices_inclusive": [100, 299], "replication_indices_inclusive": [300, 499]},
-  "gate": {"n": 100, "expected_perfect_count": 88, "expected_mean_scales": 159.75, "action_if_mismatch": "stop; do not run primary or replication"},
-  "indexed": {"budget_bits": 2560, "perfect": "160 nominal and actual complete scales, exact source grids, indexed bits <= 2560", "minimum_uncapped_full_bill": "record bits + selected table bits; separately report 256-bit directory and byte padding", "budget_allocation": "same menu, exact score, noisy-full, charge and tie ordering as frozen ensemble; add only improved persistent boundary candidate"},
-  "sequential": {"contract": "B1 standalone self-delimiting restricted complete-record alphabet, no table or fallback", "perfect": "exact 160 scales and complete physical log <= 2560 bits", "overflow": "complete physical log > 2560; no in-budget partial retention asserted", "physical_bill": "8-bit version + full record bits + 1-bit terminator + byte padding"},
-  "primary_verdict": {"pass_min": 188, "replicate_min": 180, "replicate_max": 187, "fail_max": 179, "maximum_additional_replications": 1, "replication_reporting": "report separately under the same numerical lines; no further replication or pooled verdict invented"},
-  "matched_effect": {"unit": "same source stream, separate original and improved boundary builds, fixed full-retention B1-compatible context-on records", "comparison": "freeze mode/selector and selected history; re-encode same grids with only interior force_single; verify indexed and sequential independent component decoding and exact boundary component equality", "denominator": "complete streams, 32 component assertions/stream, 16 jagged records/stream, physical on/off bits", "missing_comparison": "explicitly report unsupported or invalid fixed arms, never silently omit", "shuffle_null": "not measured; no null-adjusted excess"},
-  "negative_fixture": "two independently decoded complete logs with identical source grids and target mode but different preceding counting history; component assertion must reject target boundary mismatch"
+  "gate": {
+    "action_if_mismatch": "stop; do not run primary or replication",
+    "expected_mean_scales": 159.75,
+    "expected_perfect_count": 88,
+    "n": 100
+  },
+  "improved_build": "836a4b4d8482f58772b9dea3342c17c89b1f1df4",
+  "indexed": {
+    "budget_allocation": "same menu, exact score, noisy-full, charge and tie ordering as frozen ensemble; add only improved persistent boundary candidate",
+    "budget_bits": 2560,
+    "minimum_uncapped_full_bill": "record bits + selected table bits; separately report 256-bit directory and byte padding",
+    "paired_comparator": "Rerun the original boundary (persistent_boundary=False) unrestricted indexed allocator on the same primary/replication source streams as a secondary paired comparator. Primary verdict is improved indexed only; do not change schedules, cutoff, or thresholds.",
+    "perfect": "160 nominal and actual complete scales, exact source grids, indexed bits <= 2560"
+  },
+  "matched_effect": {
+    "comparison": "freeze mode/selector and selected history; re-encode same grids with only interior force_single; verify indexed and sequential independent component decoding and exact boundary component equality",
+    "denominator": "complete streams, 32 component assertions/stream, 16 jagged records/stream, physical on/off bits",
+    "missing_comparison": "explicitly report unsupported or invalid fixed arms, never silently omit",
+    "shuffle_null": "not measured; no null-adjusted excess",
+    "unit": "same source stream, separate original and improved boundary builds, fixed full-retention B1-compatible context-on records"
+  },
+  "negative_fixture": "two independently decoded complete logs with identical source grids and target mode but different preceding counting history; component assertion must reject target boundary mismatch",
+  "original_build": "2027e3d38a1ec8bd418ab8f772c6a2eb6e56c091",
+  "primary_verdict": {
+    "fail_max": 179,
+    "maximum_additional_replications": 1,
+    "pass_min": 188,
+    "replicate_max": 187,
+    "replicate_min": 180,
+    "replication_reporting": "report separately under the same numerical lines; no further replication or pooled verdict invented"
+  },
+  "schema_version": 1,
+  "seed_schedule": {
+    "gate_indices_inclusive": [
+      0,
+      99
+    ],
+    "primary_indices_inclusive": [
+      100,
+      299
+    ],
+    "replication_indices_inclusive": [
+      300,
+      499
+    ],
+    "standard_seed": "3100000000 + 2 * index",
+    "walk_seed": "3100000001 + 2 * index"
+  },
+  "sequential": {
+    "contract": "B1 standalone self-delimiting restricted complete-record alphabet, no table or fallback",
+    "overflow": "complete physical log > 2560; no in-budget partial retention asserted",
+    "perfect": "exact 160 scales and complete physical log <= 2560 bits",
+    "physical_bill": "8-bit version + full record bits + 1-bit terminator + byte padding"
+  },
+  "source_generator": "Frozen ensemble fresh_stream (roughness 5, 16 parity and 16 jagged 16x16 grids, five scales/grid)"
 }
