@@ -1,0 +1,91 @@
+{
+  "gamma": 0.98,
+  "observed_file_sha256": "44cedb8b301613748f69517c46f23ee9c5ffbb2078571ab94b61e85632893d47",
+  "observed_fingerprint": "8a2d5065f223cb96f900f70fbd1ef96e4279515cc866475ff10ccf1dce765f6d",
+  "observed_full_native_digest": "521a24c15fa9e65d669cc4bda22667e0a5a3c9d45193307c99efddedd26229df",
+  "observed_python_rng": "5e4d7b81b330f0bc4437e6cf89fc6fdcab62a447855d26041791c9e37349fa40",
+  "seed": 810000,
+  "status": "PASS",
+  "steps": 1100,
+  "stock": {
+    "bit_balance": 0.4993,
+    "buckets": [],
+    "curve": [
+      [
+        100,
+        0.0547
+      ],
+      [
+        200,
+        0.146
+      ],
+      [
+        300,
+        0.3938
+      ],
+      [
+        400,
+        0.6104
+      ],
+      [
+        500,
+        0.7122
+      ],
+      [
+        600,
+        0.752
+      ],
+      [
+        700,
+        0.7849
+      ],
+      [
+        800,
+        0.8125
+      ],
+      [
+        900,
+        0.8518
+      ],
+      [
+        1000,
+        0.8726
+      ],
+      [
+        1100,
+        0.8799
+      ]
+    ],
+    "dim": 64,
+    "exact_match": 0.8799,
+    "final_train_loss": 0.1045,
+    "flip_reversal_rate_4step": 2.867408810885566e-05,
+    "flip_schedule": "sync",
+    "flips": 453371,
+    "gamma": 0.98,
+    "gate": true,
+    "kawasaki": false,
+    "loss150": 1.0138,
+    "probe100": 1.1541,
+    "probe450": 0.3391,
+    "servo": false,
+    "stagger": false,
+    "state_digest": "521a24c15fa9e65d669cc4bda22667e0a5a3c9d45193307c99efddedd26229df",
+    "steps": 1100,
+    "steps_to_90": null,
+    "swap_flips": 0,
+    "swaps": 0,
+    "task": "add",
+    "tau": 64,
+    "total_flip_count": 453371,
+    "trainer": "bin-muonbivote",
+    "votes": 16,
+    "wall_s": 134.0
+  },
+  "stock_file_sha256": "9db71bb790924e3fb5709a64348175e2db19be3b541c27d076b6ed5cab0f6c8d",
+  "stock_fingerprint": "8a2d5065f223cb96f900f70fbd1ef96e4279515cc866475ff10ccf1dce765f6d",
+  "stock_full_native_digest": "521a24c15fa9e65d669cc4bda22667e0a5a3c9d45193307c99efddedd26229df",
+  "stock_python_rng": "5e4d7b81b330f0bc4437e6cf89fc6fdcab62a447855d26041791c9e37349fa40",
+  "task": "add",
+  "wall_seconds": 135.27298354600134
+}

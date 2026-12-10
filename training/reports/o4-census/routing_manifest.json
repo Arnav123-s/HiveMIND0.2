@@ -1,0 +1,17 @@
+{
+  "capture_manifest_sha256": "eec06f8b9c212a425656476ee18c0e05c92249e6062c568e4718587d789f6a42",
+  "catalogue_sha256": "d361d960d4532ca4dd2d03326112771bd3cbcb3c2cbb360184f62fc6fc6cdcaf",
+  "decision_rules": {
+    "class_C": "report joint-preserved predicate and exhaustive disjoint class; no numeric decision threshold was previously specified",
+    "collateral": "overwrite total non-target correct-to-wrong strictly greater than both sham and no intervention at each clock; also report per-event exceedances and all comparisons at immediate/horizon",
+    "empty_single_attribution": "proven no single witness exhaustive >128/256; unresolved makes bound, not false",
+    "net": "target recovery positive and net aggregate correct count overwrite minus no-intervention or sham <=0 at same clock (publish both)",
+    "positive_r_zero": "substantial operational routing threshold at least 1/4 of 19 positive-r diagnostic histories proven exact q=0; bounds include unresolved and MC zeros; not a scored criterion",
+    "r0_coverage": "r0 >50% of complete admitted losses",
+    "r_tail": "any positive r >6 in registered diagnostics needs MC; r<=6 exhaustive",
+    "shortfall": "admitted births <1000 or complete admitted losses <256, or missing provenance for selected diagnostic events"
+  },
+  "diagnostic_population": "first 256 complete admitted histories in frozen order; heavy first 32 horizon available; pre-intervention positive-r supplement all 19 positive-r in same 256, no replacements",
+  "registered_utc": "2026-12-10T23:03:32.257161+00:00",
+  "scope": "unscored pilot routing only; not a restoration or compression verdict"
+}

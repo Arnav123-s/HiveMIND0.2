@@ -1,0 +1,67 @@
+{
+  "all_admitted_sham_feasible_all_assignments": 3891,
+  "all_admitted_sham_feasible_realized": 3891,
+  "all_complete_admitted": 3891,
+  "catalogue_sha256": "d361d960d4532ca4dd2d03326112771bd3cbcb3c2cbb360184f62fc6fc6cdcaf",
+  "diagnostic_events_sha256": "2b4520b875604f379856ea0db7585f81846aa17e4f0efc6b2ad42bf9b0f43a95",
+  "heavy_selected": 32,
+  "manifest_sha256": "eec06f8b9c212a425656476ee18c0e05c92249e6062c568e4718587d789f6a42",
+  "panels_sha256": "4c6d1e90d30637172eeb7ddb4fac5da678732115e7169ada26f58ff0394389a5",
+  "positive_r_supplement": 19,
+  "replay": {
+    "add-810000": {
+      "anchors_checked": 5,
+      "checkpoint_io_seconds": 1.196609657998124,
+      "materialized_unique_steps": 268,
+      "native_replay_and_batch_seconds": 27.929247892014246,
+      "new_checkpoint_files": 0,
+      "replayed_steps_verified": 277,
+      "state_hash_seconds": 1.4472270710102748
+    }
+  },
+  "replay_source_sha256": "857613a14683fc4fd9e5337d1150b3084b900fc556b7afc0d633c7a9230f3ae9",
+  "replayed_updates_total": 277,
+  "scope": "unscored pilot diagnostic materialization and raw-bit sham feasibility; no behavioral claim",
+  "selected": 256,
+  "selected_age_distribution": {
+    "1": 142,
+    "2": 44,
+    "3": 28,
+    "4": 15,
+    "5": 4,
+    "6": 7,
+    "7": 5,
+    "8": 1,
+    "9": 1,
+    "10": 1,
+    "11": 2,
+    "14": 1,
+    "16": 1,
+    "17": 1,
+    "18": 2,
+    "43": 1
+  },
+  "selected_by_trajectory": {
+    "add:810000": 256
+  },
+  "selected_r0": 237,
+  "selected_r_distribution": {
+    "0": 237,
+    "1": 6,
+    "2": 4,
+    "3": 1,
+    "11": 2,
+    "12": 1,
+    "13": 1,
+    "20": 1,
+    "24": 1,
+    "26": 1,
+    "64": 1
+  },
+  "selected_sham_feasible_all_assignments": 256,
+  "selected_sham_feasible_realized": 256,
+  "sham_ledger_sha256": "d27c4916335401e7149762e09ff4cb0775f6c448f6b07f0afcb96061dd69a40e",
+  "status": "PASS",
+  "unique_checkpoint_total": 268,
+  "wall_seconds": 38.36273515500034
+}

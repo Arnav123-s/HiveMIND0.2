@@ -1,0 +1,274 @@
+{
+  "attribution": {
+    "classes": {
+      "A": 59,
+      "B": 191,
+      "C": 6,
+      "UNRESOLVED": 0
+    },
+    "empty_attribution_trigger": "FIRED",
+    "empty_single_possible_upper": 197,
+    "empty_single_proven_lower": 197,
+    "joint_breaks": 250,
+    "joint_preserved": 6,
+    "measured": 256,
+    "nonmonotone_A_joint_preserved": 0,
+    "registered": 256
+  },
+  "heavy": {
+    "attempted": 32,
+    "clocks": {
+      "after_one": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 46,
+          "overwrite": 46,
+          "sham": 46
+        },
+        "net": {
+          "no_intervention": 0,
+          "sham": 0
+        },
+        "net_trigger_absolute_count": true,
+        "net_trigger_actual_target_gain": false,
+        "per_event_collateral_exceed_both": 0,
+        "target_gain_vs_controls": {
+          "no_intervention": 0,
+          "sham": 0
+        },
+        "targets": {
+          "no_intervention": 3,
+          "overwrite": 3,
+          "sham": 3
+        },
+        "valid_pairs": 32
+      },
+      "immediate": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 0,
+          "overwrite": 0,
+          "sham": 0
+        },
+        "net": {
+          "no_intervention": 0,
+          "sham": 0
+        },
+        "net_trigger_absolute_count": false,
+        "net_trigger_actual_target_gain": false,
+        "per_event_collateral_exceed_both": 0,
+        "target_gain_vs_controls": {
+          "no_intervention": 0,
+          "sham": 0
+        },
+        "targets": {
+          "no_intervention": 0,
+          "overwrite": 0,
+          "sham": 0
+        },
+        "valid_pairs": 32
+      }
+    },
+    "complete_chance_and_arms": 32,
+    "r_positive": 0,
+    "registered": 32,
+    "target_survived": 0
+  },
+  "interference": {
+    "census_complete": 3891,
+    "census_r0": 2929,
+    "diagnostic_r0": 237,
+    "positive_r_diagnostic_count": 19,
+    "positive_r_proven_nonzero": 2,
+    "positive_r_proven_zero": 11,
+    "positive_r_zero_trigger": "FIRED",
+    "positive_r_zero_upper": 17,
+    "r0_direct_identity_proven": 237,
+    "sampled_zero": 6
+  },
+  "positive_r_supplement": {
+    "attempted": 19,
+    "clocks": {
+      "after_one": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 57,
+          "overwrite": 54,
+          "sham": 53
+        },
+        "net": {
+          "no_intervention": 5,
+          "sham": -1
+        },
+        "net_trigger_absolute_count": true,
+        "net_trigger_actual_target_gain": true,
+        "per_event_collateral_exceed_both": 3,
+        "target_gain_vs_controls": {
+          "no_intervention": 2,
+          "sham": 3
+        },
+        "targets": {
+          "no_intervention": 7,
+          "overwrite": 9,
+          "sham": 6
+        },
+        "valid_pairs": 19
+      },
+      "immediate": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 0,
+          "overwrite": 7,
+          "sham": 9
+        },
+        "net": {
+          "no_intervention": 1,
+          "sham": 4
+        },
+        "net_trigger_absolute_count": false,
+        "net_trigger_actual_target_gain": false,
+        "per_event_collateral_exceed_both": 3,
+        "target_gain_vs_controls": {
+          "no_intervention": 0,
+          "sham": -1
+        },
+        "targets": {
+          "no_intervention": 0,
+          "overwrite": 0,
+          "sham": 1
+        },
+        "valid_pairs": 19
+      }
+    },
+    "complete_chance_and_arms": 19,
+    "r_positive": 19,
+    "registered": 19,
+    "target_survived": 0
+  },
+  "scope": "Independent structural/ledger verification, not rerun intervention inference.",
+  "shards": [
+    {
+      "registered": 64,
+      "result_rows": 64,
+      "result_sha256": "f8947b4cbb0caadeb92e813549745dcea067a68ea0ad36f102d82941eda0c7ab",
+      "shard": 0,
+      "unfinished": 0
+    },
+    {
+      "registered": 64,
+      "result_rows": 64,
+      "result_sha256": "939a00e6f8507d4fea13036bd1bc38e02d9a5cb2d412c59177af86a4b92bc9d6",
+      "shard": 1,
+      "unfinished": 0
+    },
+    {
+      "registered": 64,
+      "result_rows": 64,
+      "result_sha256": "13b0acb7165488611d5a33f77d0d9eecd0e96ec04e2d8a0e3f14e3126cc01a49",
+      "shard": 2,
+      "unfinished": 0
+    },
+    {
+      "registered": 64,
+      "result_rows": 64,
+      "result_sha256": "e857d4155a935f34a5a3b03be656bea8fd0c79ca74f47ab27d672296cbb5ce3b",
+      "shard": 3,
+      "unfinished": 0
+    }
+  ],
+  "status": "PASS",
+  "timing_totals": {
+    "calls": {
+      "chance_enumeration_or_mc": 51,
+      "deserialize": 563,
+      "fork": 767,
+      "inference_full_panel": 408,
+      "inference_native_length_group": 117264,
+      "install": 233163,
+      "io_read": 563,
+      "native_next_update": 204,
+      "next_batch": 204,
+      "readback": 233316,
+      "state_validation": 767,
+      "write": 233112
+    },
+    "seconds": {
+      "chance_enumeration_or_mc": 1.923424275002617,
+      "deserialize": 9.772448895981142,
+      "fork": 9.73127299801672,
+      "inference_full_panel": 13.107050255988725,
+      "inference_native_length_group": 641.7797062234058,
+      "install": 43.27618734938733,
+      "io_read": 0.7498480159792962,
+      "native_next_update": 22.133694757980265,
+      "next_batch": 1.2221791780120839,
+      "readback": 130.13315402003172,
+      "state_validation": 7.496385041038593,
+      "write": 10.005243329647783
+    }
+  },
+  "union_deep": {
+    "attempted": 51,
+    "clocks": {
+      "after_one": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 103,
+          "overwrite": 100,
+          "sham": 99
+        },
+        "net": {
+          "no_intervention": 5,
+          "sham": -1
+        },
+        "net_trigger_absolute_count": true,
+        "net_trigger_actual_target_gain": true,
+        "per_event_collateral_exceed_both": 3,
+        "target_gain_vs_controls": {
+          "no_intervention": 2,
+          "sham": 3
+        },
+        "targets": {
+          "no_intervention": 10,
+          "overwrite": 12,
+          "sham": 9
+        },
+        "valid_pairs": 51
+      },
+      "immediate": {
+        "collateral_trigger": false,
+        "damage": {
+          "no_intervention": 0,
+          "overwrite": 7,
+          "sham": 9
+        },
+        "net": {
+          "no_intervention": 1,
+          "sham": 4
+        },
+        "net_trigger_absolute_count": false,
+        "net_trigger_actual_target_gain": false,
+        "per_event_collateral_exceed_both": 3,
+        "target_gain_vs_controls": {
+          "no_intervention": 0,
+          "sham": -1
+        },
+        "targets": {
+          "no_intervention": 0,
+          "overwrite": 0,
+          "sham": 1
+        },
+        "valid_pairs": 51
+      }
+    },
+    "complete_chance_and_arms": 51,
+    "r_positive": 19,
+    "registered": 51,
+    "target_survived": 0
+  },
+  "verified_sham_capacity": {
+    "all_assignments_feasible": 3891,
+    "realized_feasible": 3891,
+    "verified": 3891
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "batches": [
+    [
+      {
+        "seed": 810000,
+        "task": "add"
+      },
+      {
+        "seed": 810001,
+        "task": "sub"
+      },
+      {
+        "seed": 810002,
+        "task": "add"
+      },
+      {
+        "seed": 810003,
+        "task": "sub"
+      }
+    ],
+    [
+      {
+        "seed": 810004,
+        "task": "add"
+      },
+      {
+        "seed": 810005,
+        "task": "sub"
+      },
+      {
+        "seed": 810006,
+        "task": "add"
+      },
+      {
+        "seed": 810007,
+        "task": "sub"
+      }
+    ],
+    [
+      {
+        "seed": 810008,
+        "task": "add"
+      },
+      {
+        "seed": 810009,
+        "task": "sub"
+      },
+      {
+        "seed": 810010,
+        "task": "add"
+      },
+      {
+        "seed": 810011,
+        "task": "sub"
+      }
+    ],
+    [
+      {
+        "seed": 810012,
+        "task": "add"
+      },
+      {
+        "seed": 810013,
+        "task": "sub"
+      },
+      {
+        "seed": 810014,
+        "task": "add"
+      },
+      {
+        "seed": 810015,
+        "task": "sub"
+      }
+    ]
+  ],
+  "cap_per_step": 4,
+  "checkpoint_stride": 64,
+  "config": {
+    "bs": 256,
+    "dim": 64,
+    "flip_schedule": "sync",
+    "gamma": 0.98,
+    "held_n": 4096,
+    "held_seed": 777000,
+    "kawasaki": false,
+    "steps": 2000,
+    "tau": 64,
+    "trainer": "bin-muonbivote"
+  },
+  "device": "cpu",
+  "diagnostic_rule": "birth attribution on first 256 complete admitted histories in registered trajectory/commit order; heavy chance/collateral first 32 of those with next commit available; all r=0 reported exactly; diagnostic resource cap separately",
+  "endpoint": 1100,
+  "frozen_code": {
+    "o4_census.py": "5c5e838cb71e2746171633b10e654029e1679d349b6e666ed133ab5a3071b0de",
+    "o4_gate0.py": "45602faaed1d51f2eba8a2718a70c265ae8667b728124e076194ddce760ff57d"
+  },
+  "gamma_repr": "0x1.f5c28f5c28f5cp-1",
+  "gate0_sha256": "7df3ea9f2b177ca0fcd0b089316bc826d844002105fcee9054cc5cd7daab0578",
+  "loss_rule": "first later committed wrong answer; endpoint censoring; immediate and one native commit horizon",
+  "max_batches": 4,
+  "minimum_admitted_births": 1000,
+  "minimum_complete_losses": 256,
+  "panel_n": 64,
+  "panel_rule": "native held_set task, panel_seed 884211; greedy grouped by prompt length, no padding, first newline or 14 decode iterations; case-level exact answer",
+  "panel_seed": 884211,
+  "primary_rule": "smallest panel index among wrong-to-right at commit; admission in registered trajectory order up to four births per relative step; never inspect future for admission",
+  "resource_cap": "4 predetermined batches of 4 independent 1100-update trajectories; stop only after a completed batch with >=1000 admitted births and >=256 complete natural losses, or after 4 batches",
+  "schedule_steps": 2000,
+  "schema": 1,
+  "source_commit": "3b1df6c7f1ecba47771de0b1d8e84e6b272ccf9d",
+  "threads": 1,
+  "torch": "2.15.0+cpu",
+  "trainer_source_sha256": "89de157200787a9a90c0646109f19424d15399d0a36421854109f0d5ef5871cf"
+}
