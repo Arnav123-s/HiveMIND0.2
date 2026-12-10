@@ -389,3 +389,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-10 00:30 H: claim fractal-round10. Owner-requested exact causal plaquette coding, measured frontiers and nulls on pinned round-9 fixtures; verify actual bytes, deterministic repeat and tests, with no generation-path change.
 
 - 2026-12-10 00:38 H: done fractal-round10. S1 147→156/160 indexed (2,530 bits, 15-bit Frozen3 table), full-retention minimum 3,340→2,698; standalone charged byte budget 142→151. S3 160/160, S2 153→154. Full context-removed frontier identical; KT shuffle p=.001; actual independent byte decode, identical fresh runs; 199 prior and 24 new fractal tests pass (166 subtests); full-suite collection blocked by unchanged missing pinned-base fixtures.
+
+- 2026-12-10 00:55 H: claim fractal-round10-context-attribution. Owner-requested decoded full-retention bit attribution by incoming-edge state and population; report only, no codec or generation-path change.
+
+- 2026-12-10 00:57 H: done fractal-round10-context-attribution. Rebuilt/decoded 32 full-retention records (2,578 + 120 = 2,698 indexed bits); state 11 actual attributed arithmetic 36.103074 bits, pooled likelihood excess 609.295575 bits. 24 round-10 tests passed; full suite blocked by unchanged missing pinned-base files.
