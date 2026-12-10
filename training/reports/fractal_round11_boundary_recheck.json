@@ -1,0 +1,4400 @@
+{
+  "audit": {
+    "baseline_fields_by_family": {
+      "jagged": {
+        "arithmetic_bits": 1516,
+        "boundary_bits": 309,
+        "boundary_flag_bits": 31,
+        "mode_tag_bits": 112
+      },
+      "parity": {
+        "base_prefix_bits": 32,
+        "boundary_bits": 496,
+        "mode_tag_bits": 32
+      }
+    },
+    "baseline_indexed_bits": 2528,
+    "baseline_sha256": "a0e97efee0ef83cb444f896c50a5b5f7d08a144300cf6509dd9c02da426d6abf",
+    "cell_containment_bits": 14.243003025106077,
+    "chain_cell_bits": 309,
+    "chain_ideal_bits": 294.7569969748939,
+    "coded_first_left_ideal_bits": 15,
+    "coded_origins_bits": 15,
+    "coded_patterns": 15,
+    "coded_remaining_transition_ideal_bits": 264.7569969748939,
+    "prices": {
+      "all_differences": {
+        "ones": 43,
+        "persistent": 213.61818257143793,
+        "restart_per_line": 259.60519245245575,
+        "restart_per_pattern": 246.38204288049135,
+        "symbols": 480
+      },
+      "all_with_origins": {
+        "ones": 48,
+        "persistent": 232.3126399305743,
+        "restart_per_line": 276.96238103515066,
+        "restart_per_pattern": 264.43451972481506,
+        "symbols": 496
+      },
+      "coded_differences": {
+        "ones": 43,
+        "persistent": 209.37041443737778,
+        "restart_per_line": 254.02276525687213,
+        "restart_per_pattern": 243.09683856681883,
+        "symbols": 450
+      },
+      "coded_with_origins": {
+        "ones": 48,
+        "persistent": 227.55736765388508,
+        "restart_per_line": 271.3341501499539,
+        "restart_per_pattern": 261.12585643831864,
+        "symbols": 465
+      }
+    },
+    "rows": [
+      {
+        "chain_cell_bits": 17,
+        "chain_ideal_bits": 16.17042102423565,
+        "choice": "coded",
+        "left_ones": 2,
+        "old_record_bits": 117,
+        "origin": 0,
+        "slot": 0,
+        "top_ones": 0,
+        "trial_record_bits": 115
+      },
+      {
+        "chain_cell_bits": 27,
+        "chain_ideal_bits": 26.120984932272364,
+        "choice": "coded",
+        "left_ones": 2,
+        "old_record_bits": 174,
+        "origin": 0,
+        "slot": 3,
+        "top_ones": 3,
+        "trial_record_bits": 170
+      },
+      {
+        "chain_cell_bits": 25,
+        "chain_ideal_bits": 23.597079436496884,
+        "choice": "coded",
+        "left_ones": 1,
+        "old_record_bits": 157,
+        "origin": 1,
+        "slot": 4,
+        "top_ones": 3,
+        "trial_record_bits": 152
+      },
+      {
+        "chain_cell_bits": 18,
+        "chain_ideal_bits": 16.42963371911702,
+        "choice": "coded",
+        "left_ones": 0,
+        "old_record_bits": 93,
+        "origin": 0,
+        "slot": 5,
+        "top_ones": 2,
+        "trial_record_bits": 89
+      },
+      {
+        "chain_cell_bits": 17,
+        "chain_ideal_bits": 16.42963371911702,
+        "choice": "coded",
+        "left_ones": 0,
+        "old_record_bits": 112,
+        "origin": 0,
+        "slot": 9,
+        "top_ones": 2,
+        "trial_record_bits": 108
+      },
+      {
+        "chain_cell_bits": 19,
+        "chain_ideal_bits": 17.861955189154855,
+        "choice": "coded",
+        "left_ones": 3,
+        "old_record_bits": 141,
+        "origin": 0,
+        "slot": 10,
+        "top_ones": 0,
+        "trial_record_bits": 139
+      },
+      {
+        "chain_cell_bits": 20,
+        "chain_ideal_bits": 19.08242303366177,
+        "choice": "coded",
+        "left_ones": 1,
+        "old_record_bits": 123,
+        "origin": 1,
+        "slot": 13,
+        "top_ones": 1,
+        "trial_record_bits": 116
+      },
+      {
+        "chain_cell_bits": 23,
+        "chain_ideal_bits": 22.12793769291413,
+        "choice": "coded",
+        "left_ones": 2,
+        "old_record_bits": 137,
+        "origin": 1,
+        "slot": 14,
+        "top_ones": 1,
+        "trial_record_bits": 130
+      },
+      {
+        "chain_cell_bits": 17,
+        "chain_ideal_bits": 16.42963371911702,
+        "choice": "coded",
+        "left_ones": 0,
+        "old_record_bits": 120,
+        "origin": 0,
+        "slot": 20,
+        "top_ones": 2,
+        "trial_record_bits": 116
+      },
+      {
+        "chain_cell_bits": 20,
+        "chain_ideal_bits": 19.105226340167206,
+        "choice": "coded",
+        "left_ones": 0,
+        "old_record_bits": 102,
+        "origin": 0,
+        "slot": 21,
+        "top_ones": 4,
+        "trial_record_bits": 101
+      },
+      {
+        "chain_cell_bits": 20,
+        "chain_ideal_bits": 19.08242303366177,
+        "choice": "coded",
+        "left_ones": 1,
+        "old_record_bits": 150,
+        "origin": 1,
+        "slot": 22,
+        "top_ones": 1,
+        "trial_record_bits": 144
+      },
+      {
+        "chain_cell_bits": 17,
+        "chain_ideal_bits": 16.063505820319122,
+        "choice": "coded",
+        "left_ones": 2,
+        "old_record_bits": 95,
+        "origin": 0,
+        "slot": 23,
+        "top_ones": 0,
+        "trial_record_bits": 91
+      },
+      {
+        "chain_cell_bits": 23,
+        "chain_ideal_bits": 22.25918222619238,
+        "choice": "coded",
+        "left_ones": 2,
+        "old_record_bits": 132,
+        "origin": 0,
+        "slot": 25,
+        "top_ones": 2,
+        "trial_record_bits": 128
+      },
+      {
+        "chain_cell_bits": 23,
+        "chain_ideal_bits": 22.021022488997616,
+        "choice": "coded",
+        "left_ones": 1,
+        "old_record_bits": 104,
+        "origin": 0,
+        "slot": 26,
+        "top_ones": 2,
+        "trial_record_bits": 97
+      },
+      {
+        "chain_cell_bits": 0,
+        "chain_ideal_bits": 0,
+        "choice": "zero",
+        "left_ones": 0,
+        "old_record_bits": 76,
+        "origin": 0,
+        "slot": 29,
+        "top_ones": 0,
+        "trial_record_bits": 76
+      },
+      {
+        "chain_cell_bits": 23,
+        "chain_ideal_bits": 21.975934599469085,
+        "choice": "coded",
+        "left_ones": 1,
+        "old_record_bits": 135,
+        "origin": 1,
+        "slot": 31,
+        "top_ones": 2,
+        "trial_record_bits": 128
+      }
+    ],
+    "same_history_trial_bits": 2460,
+    "same_history_trial_boundary_counts": [
+      437,
+      43
+    ]
+  },
+  "base_commit": "2027e3d38a1ec8bd418ab8f772c6a2eb6e56c091",
+  "branch": "codex/fractal-round11-boundary-recheck",
+  "budget": {
+    "accounting": {
+      "byte_padding_bits": 4,
+      "counting": {
+        "boundary_counts_zero_one": [
+          437,
+          43
+        ],
+        "boundary_transmitted_parameter_bits": 0,
+        "context_pairs": 24,
+        "counts_zero_one": [
+          [
+            1635,
+            29
+          ],
+          [
+            96,
+            3
+          ],
+          [
+            541,
+            49
+          ],
+          [
+            95,
+            9
+          ],
+          [
+            103,
+            26
+          ],
+          [
+            7,
+            1
+          ],
+          [
+            101,
+            26
+          ],
+          [
+            28,
+            3
+          ],
+          [
+            80,
+            77
+          ],
+          [
+            48,
+            46
+          ],
+          [
+            99,
+            88
+          ],
+          [
+            57,
+            60
+          ],
+          [
+            22,
+            17
+          ],
+          [
+            17,
+            2
+          ],
+          [
+            17,
+            23
+          ],
+          [
+            21,
+            17
+          ],
+          [
+            1,
+            22
+          ],
+          [
+            3,
+            38
+          ],
+          [
+            1,
+            24
+          ],
+          [
+            0,
+            33
+          ],
+          [
+            0,
+            13
+          ],
+          [
+            0,
+            9
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            2,
+            7
+          ]
+        ],
+        "scalar_counts": 48,
+        "slots": [
+          0,
+          3,
+          4,
+          5,
+          9,
+          10,
+          13,
+          14,
+          20,
+          21,
+          22,
+          23,
+          25,
+          26,
+          29,
+          31
+        ],
+        "total_visits": 3600,
+        "transmitted_parameter_bits": 0,
+        "visited_contexts": 24,
+        "visits": [
+          1664,
+          99,
+          590,
+          104,
+          129,
+          8,
+          127,
+          31,
+          157,
+          94,
+          187,
+          117,
+          39,
+          19,
+          40,
+          38,
+          23,
+          41,
+          25,
+          33,
+          13,
+          9,
+          4,
+          9
+        ]
+      },
+      "frame_directory_bits": 256,
+      "hex": "702020a7955620202069882020717f202020202071628d58207d5e202049207d6008279b824463e4cd04f6029336c50828046087e5e92fb011741b69b4754664d4a1123086e1c0d7c206098a8c0ca59ea73b27c8825fd882886ca986c1ee4bec02b95d7875d004624553d2d439bd925f7fac35cbe09be50b01defd4003f0961e2de023204cb0047d19712454f36523f02d802ad69e37220cfaaa8c5bbe55b5981a97e0f8ddf70a5103bb898c284d81acf7eeefcbde8d91923cbc99519a76205c82f70539807b889b5be1419160c7dbf2ff79c7ccc05a93c0004f33c1e53bce5c24694c05e3ec40fafa4f1477c780ed60604e2c67417a044c82b0fda30ed52f0e19600598ab145d96aa2747b664db81440d808c8d844942e7b5b99eb8334d9f19c9808932180710fc62ab8e91565ce6b72dcb36b870b874ed8e0c725391e69a923d2489a607451c7dc627e9523c338b6ee537e520",
+      "indexed_bits": 2460,
+      "physical_bits": 2720,
+      "physical_bytes": 340,
+      "record_bits": 2460,
+      "record_lengths": [
+        115,
+        35,
+        35,
+        170,
+        152,
+        89,
+        35,
+        35,
+        35,
+        108,
+        139,
+        35,
+        35,
+        116,
+        130,
+        35,
+        35,
+        35,
+        35,
+        35,
+        116,
+        101,
+        144,
+        91,
+        35,
+        128,
+        97,
+        35,
+        35,
+        76,
+        35,
+        128
+      ],
+      "sha256": "dafd3111b1dc3c491be63e093168e72c16664a0440c9ac4305c6693d7c518f4a",
+      "table_bits": 0,
+      "table_bits_by_mode": {}
+    },
+    "actual_complete_scales": 160,
+    "bits_per_exact_scale": 15.375,
+    "exact_grids": 32,
+    "exact_pattern_scales": 160,
+    "fields_by_family": {
+      "jagged": {
+        "arithmetic_bits": 1517,
+        "boundary_bits": 240,
+        "boundary_flag_bits": 1,
+        "mode_tag_bits": 142
+      },
+      "parity": {
+        "base_prefix_bits": 32,
+        "boundary_bits": 496,
+        "mode_tag_bits": 32
+      }
+    },
+    "mode_counts": {
+      "StreamKT24": 1,
+      "StreamKT24Boundary": 15,
+      "plaquette": 16
+    },
+    "noisy_full": 0,
+    "partial_by_scale": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "partial_credit": 1.0,
+    "patterns": [
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 115,
+        "family": "jagged",
+        "index": 0,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 1,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 2,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 170,
+        "family": "jagged",
+        "index": 3,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 152,
+        "family": "jagged",
+        "index": 4,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 89,
+        "family": "jagged",
+        "index": 5,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 6,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 7,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 8,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 108,
+        "family": "jagged",
+        "index": 9,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 139,
+        "family": "jagged",
+        "index": 10,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 11,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 12,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 116,
+        "family": "jagged",
+        "index": 13,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 130,
+        "family": "jagged",
+        "index": 14,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 15,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 16,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 17,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 18,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 19,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 116,
+        "family": "jagged",
+        "index": 20,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 101,
+        "family": "jagged",
+        "index": 21,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 144,
+        "family": "jagged",
+        "index": 22,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 91,
+        "family": "jagged",
+        "index": 23,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 24,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 128,
+        "family": "jagged",
+        "index": 25,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 97,
+        "family": "jagged",
+        "index": 26,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 27,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 28,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 76,
+        "family": "jagged",
+        "index": 29,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 30,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 128,
+        "family": "jagged",
+        "index": 31,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      }
+    ],
+    "physical_bits_per_exact_scale": 17.0,
+    "reconstruction_errors": 0,
+    "record_fields": [
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 90,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 115,
+        "score": 5,
+        "slot": 0
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 1
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 2
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 137,
+          "boundary_bits": 24,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 170,
+        "score": 5,
+        "slot": 3
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 124,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 152,
+        "score": 5,
+        "slot": 4
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 66,
+          "boundary_bits": 14,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 89,
+        "score": 5,
+        "slot": 5
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 6
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 7
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 8
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 86,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 108,
+        "score": 5,
+        "slot": 9
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 114,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 139,
+        "score": 5,
+        "slot": 10
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 11
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 12
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 94,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 116,
+        "score": 5,
+        "slot": 13
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 105,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 130,
+        "score": 5,
+        "slot": 14
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 15
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 16
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 17
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 18
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 19
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 94,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 116,
+        "score": 5,
+        "slot": 20
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 73,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 101,
+        "score": 5,
+        "slot": 21
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 122,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 144,
+        "score": 5,
+        "slot": 22
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 69,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 91,
+        "score": 5,
+        "slot": 23
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 24
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 100,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 128,
+        "score": 5,
+        "slot": 25
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 72,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 97,
+        "score": 5,
+        "slot": 26
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 27
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 28
+      },
+      {
+        "boundary_mode": "zero",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 68,
+          "boundary_bits": 0,
+          "boundary_flag_bits": 1,
+          "mode_tag_bits": 7
+        },
+        "mode": "StreamKT24",
+        "record_bits": 76,
+        "score": 5,
+        "slot": 29
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 30
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 103,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 128,
+        "score": 5,
+        "slot": 31
+      }
+    ],
+    "scenario": "Frozen3:all/Frozen24:all",
+    "tables": {},
+    "total_pattern_scales": 160
+  },
+  "budget_bits": 2560,
+  "fixture_sha256": "b3723d759bb05a7ea85da38bb2705b2dd3a0f096a2e0b3a92441ae6e8f340b93",
+  "full": {
+    "accounting": {
+      "byte_padding_bits": 4,
+      "counting": {
+        "boundary_counts_zero_one": [
+          437,
+          43
+        ],
+        "boundary_transmitted_parameter_bits": 0,
+        "context_pairs": 24,
+        "counts_zero_one": [
+          [
+            1635,
+            29
+          ],
+          [
+            96,
+            3
+          ],
+          [
+            541,
+            49
+          ],
+          [
+            95,
+            9
+          ],
+          [
+            103,
+            26
+          ],
+          [
+            7,
+            1
+          ],
+          [
+            101,
+            26
+          ],
+          [
+            28,
+            3
+          ],
+          [
+            80,
+            77
+          ],
+          [
+            48,
+            46
+          ],
+          [
+            99,
+            88
+          ],
+          [
+            57,
+            60
+          ],
+          [
+            22,
+            17
+          ],
+          [
+            17,
+            2
+          ],
+          [
+            17,
+            23
+          ],
+          [
+            21,
+            17
+          ],
+          [
+            1,
+            22
+          ],
+          [
+            3,
+            38
+          ],
+          [
+            1,
+            24
+          ],
+          [
+            0,
+            33
+          ],
+          [
+            0,
+            13
+          ],
+          [
+            0,
+            9
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            2,
+            7
+          ]
+        ],
+        "scalar_counts": 48,
+        "slots": [
+          0,
+          3,
+          4,
+          5,
+          9,
+          10,
+          13,
+          14,
+          20,
+          21,
+          22,
+          23,
+          25,
+          26,
+          29,
+          31
+        ],
+        "total_visits": 3600,
+        "transmitted_parameter_bits": 0,
+        "visited_contexts": 24,
+        "visits": [
+          1664,
+          99,
+          590,
+          104,
+          129,
+          8,
+          127,
+          31,
+          157,
+          94,
+          187,
+          117,
+          39,
+          19,
+          40,
+          38,
+          23,
+          41,
+          25,
+          33,
+          13,
+          9,
+          4,
+          9
+        ]
+      },
+      "frame_directory_bits": 256,
+      "hex": "702020a7955620202069882020717f202020202071628d58207d5e202049207d6008279b824463e4cd04f6029336c50828046087e5e92fb011741b69b4754664d4a1123086e1c0d7c206098a8c0ca59ea73b27c8825fd882886ca986c1ee4bec02b95d7875d004624553d2d439bd925f7fac35cbe09be50b01defd4003f0961e2de023204cb0047d19712454f36523f02d802ad69e37220cfaaa8c5bbe55b5981a97e0f8ddf70a5103bb898c284d81acf7eeefcbde8d91923cbc99519a76205c82f70539807b889b5be1419160c7dbf2ff79c7ccc05a93c0004f33c1e53bce5c24694c05e3ec40fafa4f1477c780ed60604e2c67417a044c82b0fda30ed52f0e19600598ab145d96aa2747b664db81440d808c8d844942e7b5b99eb8334d9f19c9808932180710fc62ab8e91565ce6b72dcb36b870b874ed8e0c725391e69a923d2489a607451c7dc627e9523c338b6ee537e520",
+      "indexed_bits": 2460,
+      "physical_bits": 2720,
+      "physical_bytes": 340,
+      "record_bits": 2460,
+      "record_lengths": [
+        115,
+        35,
+        35,
+        170,
+        152,
+        89,
+        35,
+        35,
+        35,
+        108,
+        139,
+        35,
+        35,
+        116,
+        130,
+        35,
+        35,
+        35,
+        35,
+        35,
+        116,
+        101,
+        144,
+        91,
+        35,
+        128,
+        97,
+        35,
+        35,
+        76,
+        35,
+        128
+      ],
+      "sha256": "dafd3111b1dc3c491be63e093168e72c16664a0440c9ac4305c6693d7c518f4a",
+      "table_bits": 0,
+      "table_bits_by_mode": {}
+    },
+    "actual_complete_scales": 160,
+    "bits_per_exact_scale": 15.375,
+    "exact_grids": 32,
+    "exact_pattern_scales": 160,
+    "fields_by_family": {
+      "jagged": {
+        "arithmetic_bits": 1517,
+        "boundary_bits": 240,
+        "boundary_flag_bits": 1,
+        "mode_tag_bits": 142
+      },
+      "parity": {
+        "base_prefix_bits": 32,
+        "boundary_bits": 496,
+        "mode_tag_bits": 32
+      }
+    },
+    "mode_counts": {
+      "StreamKT24": 1,
+      "StreamKT24Boundary": 15,
+      "plaquette": 16
+    },
+    "noisy_full": 0,
+    "partial_by_scale": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "partial_credit": 1.0,
+    "patterns": [
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 115,
+        "family": "jagged",
+        "index": 0,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 1,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 2,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 170,
+        "family": "jagged",
+        "index": 3,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 152,
+        "family": "jagged",
+        "index": 4,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 89,
+        "family": "jagged",
+        "index": 5,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 6,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 7,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 8,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 108,
+        "family": "jagged",
+        "index": 9,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 139,
+        "family": "jagged",
+        "index": 10,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 11,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 12,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 116,
+        "family": "jagged",
+        "index": 13,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 130,
+        "family": "jagged",
+        "index": 14,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 15,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 16,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 17,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 18,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 19,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 116,
+        "family": "jagged",
+        "index": 20,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 101,
+        "family": "jagged",
+        "index": 21,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 144,
+        "family": "jagged",
+        "index": 22,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 91,
+        "family": "jagged",
+        "index": 23,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 24,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 128,
+        "family": "jagged",
+        "index": 25,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 97,
+        "family": "jagged",
+        "index": 26,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 27,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 28,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 76,
+        "family": "jagged",
+        "index": 29,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 35,
+        "family": "parity",
+        "index": 30,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "plaquette",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      },
+      {
+        "actual_complete_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "bits": 128,
+        "family": "jagged",
+        "index": 31,
+        "known_counts_by_scale": [
+          1,
+          4,
+          16,
+          64,
+          256
+        ],
+        "mode": "StreamKT24Boundary",
+        "nominal_scales": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "partial_by_scale": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "partial_credit": 1.0,
+        "score": 5
+      }
+    ],
+    "physical_bits_per_exact_scale": 17.0,
+    "reconstruction_errors": 0,
+    "record_fields": [
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 90,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 115,
+        "score": 5,
+        "slot": 0
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 1
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 2
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 137,
+          "boundary_bits": 24,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 170,
+        "score": 5,
+        "slot": 3
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 124,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 152,
+        "score": 5,
+        "slot": 4
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 66,
+          "boundary_bits": 14,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 89,
+        "score": 5,
+        "slot": 5
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 6
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 7
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 8
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 86,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 108,
+        "score": 5,
+        "slot": 9
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 114,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 139,
+        "score": 5,
+        "slot": 10
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 11
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 12
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 94,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 116,
+        "score": 5,
+        "slot": 13
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 105,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 130,
+        "score": 5,
+        "slot": 14
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 15
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 16
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 17
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 18
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 19
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 94,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 116,
+        "score": 5,
+        "slot": 20
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 73,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 101,
+        "score": 5,
+        "slot": 21
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 122,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 144,
+        "score": 5,
+        "slot": 22
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 69,
+          "boundary_bits": 13,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 91,
+        "score": 5,
+        "slot": 23
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 24
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 100,
+          "boundary_bits": 19,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 128,
+        "score": 5,
+        "slot": 25
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 72,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 97,
+        "score": 5,
+        "slot": 26
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 27
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 28
+      },
+      {
+        "boundary_mode": "zero",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 68,
+          "boundary_bits": 0,
+          "boundary_flag_bits": 1,
+          "mode_tag_bits": 7
+        },
+        "mode": "StreamKT24",
+        "record_bits": 76,
+        "score": 5,
+        "slot": 29
+      },
+      {
+        "boundary_mode": "raw",
+        "family": "parity",
+        "fields": {
+          "base_prefix_bits": 2,
+          "boundary_bits": 31,
+          "mode_tag_bits": 2
+        },
+        "mode": "plaquette",
+        "record_bits": 35,
+        "score": 5,
+        "slot": 30
+      },
+      {
+        "boundary_mode": "persistent",
+        "family": "jagged",
+        "fields": {
+          "arithmetic_bits": 103,
+          "boundary_bits": 16,
+          "boundary_flag_bits": 0,
+          "mode_tag_bits": 9
+        },
+        "mode": "StreamKT24Boundary",
+        "record_bits": 128,
+        "score": 5,
+        "slot": 31
+      }
+    ],
+    "scenario": "Frozen3:all/Frozen24:all",
+    "tables": {},
+    "total_pattern_scales": 160
+  },
+  "full_retention_bits": 2460,
+  "scenario_summary": [
+    {
+      "baseline": {
+        "budget_bits": 2512,
+        "budget_score": 154,
+        "frontier_156_to_160": {
+          "156": 2616,
+          "157": 2659,
+          "158": 2711,
+          "159": 2781,
+          "160": 2809
+        },
+        "full_bits": 2809
+      },
+      "boundary_only": {
+        "budget_bits": 2510,
+        "budget_score": 157,
+        "frontier_156_to_160": {
+          "156": 2473,
+          "157": 2510,
+          "158": 2562,
+          "159": 2632,
+          "160": 2655
+        },
+        "full_bits": 2655
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:all/Frozen24:all"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2512,
+        "budget_score": 154,
+        "frontier_156_to_160": {
+          "156": 2616,
+          "157": 2659,
+          "158": 2711,
+          "159": 2781,
+          "160": 2809
+        },
+        "full_bits": 2809
+      },
+      "boundary_only": {
+        "budget_bits": 2510,
+        "budget_score": 157,
+        "frontier_156_to_160": {
+          "156": 2473,
+          "157": 2510,
+          "158": 2562,
+          "159": 2632,
+          "160": 2655
+        },
+        "full_bits": 2655
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:all/Frozen24:round9_survivors"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2539,
+        "budget_score": 156,
+        "frontier_156_to_160": {
+          "156": 2539,
+          "157": 2564,
+          "158": 2616,
+          "159": 2686,
+          "160": 2698
+        },
+        "full_bits": 2698
+      },
+      "boundary_only": {
+        "budget_bits": 2542,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2393,
+          "157": 2412,
+          "158": 2464,
+          "159": 2534,
+          "160": 2542
+        },
+        "full_bits": 2542
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:all/Frozen24:nonzero_D_population"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2512,
+        "budget_score": 154,
+        "frontier_156_to_160": {
+          "156": 2616,
+          "157": 2659,
+          "158": 2711,
+          "159": 2781,
+          "160": 2809
+        },
+        "full_bits": 2809
+      },
+      "boundary_only": {
+        "budget_bits": 2510,
+        "budget_score": 157,
+        "frontier_156_to_160": {
+          "156": 2473,
+          "157": 2510,
+          "158": 2562,
+          "159": 2632,
+          "160": 2655
+        },
+        "full_bits": 2655
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:round9_survivors/Frozen24:all"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2512,
+        "budget_score": 154,
+        "frontier_156_to_160": {
+          "156": 2616,
+          "157": 2659,
+          "158": 2711,
+          "159": 2781,
+          "160": 2809
+        },
+        "full_bits": 2809
+      },
+      "boundary_only": {
+        "budget_bits": 2510,
+        "budget_score": 157,
+        "frontier_156_to_160": {
+          "156": 2473,
+          "157": 2510,
+          "158": 2562,
+          "159": 2632,
+          "160": 2655
+        },
+        "full_bits": 2655
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:round9_survivors/Frozen24:round9_survivors"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2539,
+        "budget_score": 156,
+        "frontier_156_to_160": {
+          "156": 2539,
+          "157": 2564,
+          "158": 2616,
+          "159": 2686,
+          "160": 2698
+        },
+        "full_bits": 2698
+      },
+      "boundary_only": {
+        "budget_bits": 2542,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2393,
+          "157": 2412,
+          "158": 2464,
+          "159": 2534,
+          "160": 2542
+        },
+        "full_bits": 2542
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:round9_survivors/Frozen24:nonzero_D_population"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2530,
+        "budget_score": 156,
+        "frontier_156_to_160": {
+          "156": 2530,
+          "157": 2567,
+          "158": 2619,
+          "159": 2689,
+          "160": 2713
+        },
+        "full_bits": 2713
+      },
+      "boundary_only": {
+        "budget_bits": 2556,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2384,
+          "157": 2415,
+          "158": 2467,
+          "159": 2537,
+          "160": 2556
+        },
+        "full_bits": 2556
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:nonzero_D_population/Frozen24:all"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2530,
+        "budget_score": 156,
+        "frontier_156_to_160": {
+          "156": 2530,
+          "157": 2567,
+          "158": 2619,
+          "159": 2689,
+          "160": 2713
+        },
+        "full_bits": 2713
+      },
+      "boundary_only": {
+        "budget_bits": 2556,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2384,
+          "157": 2415,
+          "158": 2467,
+          "159": 2537,
+          "160": 2556
+        },
+        "full_bits": 2556
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:nonzero_D_population/Frozen24:round9_survivors"
+    },
+    {
+      "baseline": {
+        "budget_bits": 2530,
+        "budget_score": 156,
+        "frontier_156_to_160": {
+          "156": 2530,
+          "157": 2564,
+          "158": 2616,
+          "159": 2686,
+          "160": 2698
+        },
+        "full_bits": 2698
+      },
+      "boundary_only": {
+        "budget_bits": 2542,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2384,
+          "157": 2412,
+          "158": 2464,
+          "159": 2534,
+          "160": 2542
+        },
+        "full_bits": 2542
+      },
+      "combined": {
+        "budget_bits": 2460,
+        "budget_score": 160,
+        "frontier_156_to_160": {
+          "156": 2308,
+          "157": 2327,
+          "158": 2379,
+          "159": 2449,
+          "160": 2460
+        },
+        "full_bits": 2460
+      },
+      "scenario": "Frozen3:nonzero_D_population/Frozen24:nonzero_D_population"
+    }
+  ],
+  "score_at_budget": 160,
+  "sequential": {
+    "boundary_counts_zero_one": [
+      437,
+      43
+    ],
+    "byte_padding_bits": 3,
+    "frame_directory_bits": 0,
+    "header_bits": 8,
+    "hex": "b16008279b824463e4cd04f6029336c50828046087e5e92fb011741b69b4754664d4a1123086e1c0d7c206098a8c0ca59ea73b27c8825fd882886ca986c1ee4bec02b95d7875d004624553d2d439bd925f7fac35cbe09be50b01defd4003f0961e2de023204cb0047d19712454f36523f02d802ad69e37220cfaaa8c5bbe55b5981a97e0f8ddf70a5103bb898c284d81acf7eeefcbde8d91923cbc99519a76205c82f70539807b889b5be1419160c7dbf2ff79c7ccc05a93c0004f33c1e53bce5c24694c05e3ec40fafa4f1477c780ed60604e2c67417a044c82b0fda30ed52f0e19600598ab145d96aa2747b664db81440d808c8d844942e7b5b99eb8334d9f19c9808932180710fc62ab8e91565ce6b72dcb36b870b874ed8e0c725391e69a923d2489a607451c7dc627e9523c338b6ee537e528",
+    "indexed_bits": 2460,
+    "interior_counts_zero_one": [
+      [
+        1635,
+        29
+      ],
+      [
+        96,
+        3
+      ],
+      [
+        541,
+        49
+      ],
+      [
+        95,
+        9
+      ],
+      [
+        103,
+        26
+      ],
+      [
+        7,
+        1
+      ],
+      [
+        101,
+        26
+      ],
+      [
+        28,
+        3
+      ],
+      [
+        80,
+        77
+      ],
+      [
+        48,
+        46
+      ],
+      [
+        99,
+        88
+      ],
+      [
+        57,
+        60
+      ],
+      [
+        22,
+        17
+      ],
+      [
+        17,
+        2
+      ],
+      [
+        17,
+        23
+      ],
+      [
+        21,
+        17
+      ],
+      [
+        1,
+        22
+      ],
+      [
+        3,
+        38
+      ],
+      [
+        1,
+        24
+      ],
+      [
+        0,
+        33
+      ],
+      [
+        0,
+        13
+      ],
+      [
+        0,
+        9
+      ],
+      [
+        0,
+        4
+      ],
+      [
+        2,
+        7
+      ]
+    ],
+    "physical_bits": 2472,
+    "physical_bytes": 309,
+    "record_bits": 2460,
+    "record_lengths": [
+      115,
+      35,
+      35,
+      170,
+      152,
+      89,
+      35,
+      35,
+      35,
+      108,
+      139,
+      35,
+      35,
+      116,
+      130,
+      35,
+      35,
+      35,
+      35,
+      35,
+      116,
+      101,
+      144,
+      91,
+      35,
+      128,
+      97,
+      35,
+      35,
+      76,
+      35,
+      128
+    ],
+    "sha256": "a9bd999134d381f399e0f54877bd4e69b402febf543fff7aadaa57fef34d9939",
+    "table_bits": 0,
+    "terminator_bits": 1
+  },
+  "sequential_score": 160
+}

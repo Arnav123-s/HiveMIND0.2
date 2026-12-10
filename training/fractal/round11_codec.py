@@ -1,7 +1,7 @@
 """Round 11 boundary-chain and stream-persistent KT plaquette candidates.
 
-Old records are unchanged. Only the previously reserved 00001 namespace is
-used. Three modes imply a chain-coded boundary; StreamKT24 also has zero
+Old records are unchanged. The original round-11 modes use the previously
+reserved 00001 namespace. Three modes imply a chain-coded boundary; StreamKT24 also has zero
 (0), raw nonzero (10), and chain-coded (11) boundary escapes. A raw boundary
 is followed by the ordinary interior dyadic cell. A chain-coded boundary and
 its interior share a *single* shortest contained dyadic cell; there is no
@@ -14,6 +14,12 @@ No source-fitted boundary statistics or cross-line past are needed. Interior
 StreamKT24 uses round 10's 24 causal contexts; its caller maintains the same
 24 pairs of odd KT weights from stream start to end, updating only for this
 mode. No pattern-specific reset, transmitted counts or source-side training.
+
+The optional recheck candidate uses a previously invalid hybrid prefix and
+the same header width as a coded StreamKT24 record. It replaces only the
+boundary probability model: fair origin and a single persistent difference
+pair shared by both lines. The caller advances that pair from every selected
+counting record (including decoded old escapes), and from no other record.
 """
 from __future__ import annotations
 
@@ -32,6 +38,28 @@ MODES = tuple(TAGS)
 TABLE_MODE = {"CodedFrozen3": "Frozen3", "CodedFrozen24": "Frozen24"}
 CONTEXTS = {"CodedFrozen3": 3, "CodedFrozen24": 24, "CodedKT3": 3, "StreamKT24": 24}
 ESCAPES = {"zero": "0", "raw": "10", "coded": "11"}
+# Previously impossible hybrid prefix: 01 (hybrid), 1 (gamma of 1,
+# zero flips), 0 (invalid base prefix). Use the same nine-bit header
+# width as StreamKT24's coded escape to isolate the boundary model change.
+PERSISTENT_MODE = "StreamKT24Boundary"
+PERSISTENT_TAG = "011000000"
+
+
+def fresh_boundary_weights():
+    return [1, 1]
+
+
+def _check_boundary_weights(weights):
+    if (not isinstance(weights, list) or len(weights) != 2
+            or any(type(w) is not int or w < 1 or w % 2 != 1 for w in weights)):
+        raise ValueError("boundary weights must be one mutable pair of positive odd KT weights")
+
+
+def advance_boundary(weights, boundary):
+    """Train on known differences, not origin, even for old counting escapes."""
+    _check_boundary_weights(weights)
+    for bit in boundary[1:]:
+        weights[bit] += 2
 
 
 def fresh_weights():
@@ -198,14 +226,15 @@ def boundary_interval(boundary, size=SIDE):
     return interval.lo, interval.hi, interval.denominator
 
 
-def counting_candidate(boundary, symbols, weights, chain_interval=None):
+def counting_candidate(boundary, symbols, weights, chain_interval=None, *, persistent_boundary_weights=None):
     """Cheapest StreamKT24 wire (raw/zero or chain), given cached source symbols.
 
     Computes the interior interval once, then composes the chain interval
     with it exactly. The result is bit-for-bit the same as calling encode
-    for each escape from copies of the same prior state. Only that state's
-    interior visit counts are added, irrespective of the boundary escape.
-    Intended for allocator pricing; use the grid wrapper for ordinary calls.
+    for each escape from copies of the same prior state. If the optional
+    boundary pair is provided, also price the new nonzero-boundary candidate
+    and update that pair from the known differences. All variants advance
+    identical interior and boundary state. Intended for allocator pricing.
     """
     _check_weights(weights)
     local = [pair[:] for pair in weights]
@@ -229,9 +258,20 @@ def counting_candidate(boundary, symbols, weights, chain_interval=None):
     span = bh - bl
     coded = tag + "11" + prior._shortest_cell(
         bl * denominator + span * lo, bl * denominator + span * hi, bd * denominator)
+    candidates = [raw, coded]
+    if persistent_boundary_weights is not None:
+        # All selected counting variants have the same next state (including
+        # the zero escape), so keeping only the cheapest remains exact.
+        _check_boundary_weights(persistent_boundary_weights)
+        if any(boundary):
+            bl, bh, bd = persistent_boundary_interval(boundary, persistent_boundary_weights)
+            span = bh - bl
+            candidates.append(PERSISTENT_TAG + prior._shortest_cell(
+                bl * denominator + span * lo, bl * denominator + span * hi, bd * denominator))
+        advance_boundary(persistent_boundary_weights, boundary)
     for pair, updated in zip(weights, local):
         pair[:] = updated
-    return min((raw, coded), key=lambda record: (len(record), record))
+    return min(candidates, key=lambda record: (len(record), record))
 
 
 def best_counting_record(grid, weights, symbols=None):
@@ -315,6 +355,16 @@ def decode(record, table=None, weights=None, *, size=SIDE):
                 previous = inverse.take(transitions[previous], True)
                 bits.append(previous)
         boundary = tuple(bits)
+    grid = _decode_grid(inverse, boundary, local, adaptive, CONTEXTS[name], size)
+    inverse.check()
+    if name == "StreamKT24":
+        for pair, updated in zip(weights, local):
+            pair[:] = updated
+    return grid
+
+
+def _decode_grid(inverse, boundary, local, adaptive, contexts, size):
+    """Shared inverse geometry; only the boundary probabilities differ."""
     grid = [[0] * size for _ in range(size)]
     grid[0][0] = boundary[0]
     for j in range(1, size):
@@ -326,14 +376,86 @@ def decode(record, table=None, weights=None, *, size=SIDE):
         for j in range(1, size):
             northwest, north, west = grid[i-1][j-1], grid[i-1][j], grid[i][j-1]
             context = (north ^ northwest) + (west ^ northwest)
-            if CONTEXTS[name] == 24:
+            if contexts == 24:
                 ur = north ^ grid[i-1][j+1] if j+1 < size else 0
                 context = 8*context + 4*ur + 2*northwest + previous_d
             bit = inverse.take(local[context], adaptive)
             grid[i][j] = northwest ^ north ^ west ^ bit
             previous_d = bit
-    inverse.check()
-    if name == "StreamKT24":
-        for pair, updated in zip(weights, local):
-            pair[:] = updated
     return tuple(map(tuple, grid))
+
+
+def persistent_boundary_interval(boundary, weights):
+    """Fair origin, then one persistent KT model for both lines' differences.
+
+    Return exact endpoints without modifying the supplied prior.
+    """
+    _check_boundary_weights(weights)
+    side = (len(boundary) + 1) // 2
+    old._check_size(side)
+    if len(boundary) != 2 * side - 1 or any(b not in (0, 1) for b in boundary):
+        raise ValueError("invalid boundary")
+    interval = _Interval()
+    interval.append(boundary[0], [1, 1], False)
+    local = weights[:]
+    for bit in boundary[1:]:
+        interval.append(bit, local, True)
+    return interval.lo, interval.hi, interval.denominator
+
+
+def _encode_persistent(grid, weights, boundary_weights, with_ledger):
+    grid = old._binary_grid(grid)
+    local, _ = _parameters("StreamKT24", None, weights)
+    boundary, _ = old.transform(grid)
+    if not any(boundary):
+        raise ValueError("persistent boundary requires nonzero boundary; use zero escape")
+    interval = _Interval()
+    interval.lo, interval.hi, interval.denominator = persistent_boundary_interval(boundary, boundary_weights)
+    if with_ledger:
+        boundary_bits = len(interval.cell())
+    for context, bit in prior.context_symbols(grid, 24):
+        interval.append(bit, local[context], True)
+    payload = interval.cell()
+    record = PERSISTENT_TAG + payload
+    advance_boundary(boundary_weights, boundary)
+    for pair, updated in zip(weights, local):
+        pair[:] = updated
+    if not with_ledger:
+        return record
+    return record, {"mode_tag_bits": len(PERSISTENT_TAG), "boundary_flag_bits": 0,
+                    "boundary_bits": boundary_bits, "arithmetic_bits": len(payload) - boundary_bits,
+                    "total_bits": len(record)}
+
+
+def encode_persistent(grid, weights, boundary_weights):
+    """Encode the extra candidate; advance both shared states on success."""
+    return _encode_persistent(grid, weights, boundary_weights, False)
+
+
+def ledger_persistent(record, grid, weights, boundary_weights):
+    expected, charge = _encode_persistent(grid, [p[:] for p in weights], boundary_weights[:], True)
+    if record != expected:
+        raise ValueError("record does not match canonical persistent boundary encoding")
+    return charge
+
+
+def decode_persistent(record, weights, boundary_weights, *, size=SIDE):
+    """Inverse fair-origin and persistent-difference boundary, then old KT24."""
+    old._check_size(size)
+    _check_record(record)
+    if not record.startswith(PERSISTENT_TAG):
+        raise ValueError("not a persistent boundary record")
+    local, _ = _parameters("StreamKT24", None, weights)
+    _check_boundary_weights(boundary_weights)
+    bw = boundary_weights[:]
+    inverse = _Inverse(record[len(PERSISTENT_TAG):])
+    boundary = (inverse.take([1, 1], False),) + tuple(
+        inverse.take(bw, True) for _ in range(2 * size - 2))
+    if not any(boundary):
+        raise ValueError("persistent boundary requires nonzero boundary; use zero escape")
+    grid = _decode_grid(inverse, boundary, local, True, 24, size)
+    inverse.check()
+    boundary_weights[:] = bw
+    for pair, updated in zip(weights, local):
+        pair[:] = updated
+    return grid

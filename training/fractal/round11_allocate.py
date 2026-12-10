@@ -1,7 +1,7 @@
 """Stateful extension of the round-10 indexed allocator.
 
-A StreamKT24 record updates the stream's 24 KT counts; another record type
-leaves them alone. Consequently a counting candidate's length is not a
+A counting record updates the stream's 24 KT contexts (and the optional
+persistent boundary pair); another record type leaves them alone. Consequently a counting candidate's length is not a
 constant per slot: it depends on the subset of earlier *counting* records.
 This module enumerates that subset state exactly, with no beam or ideal
 likelihood estimates. It retains round 10's score/noisy-full/cost/menu-order
@@ -45,7 +45,7 @@ class CountingCandidates:
         return len(self.rows)
 
 
-def counting_candidates(stream):
+def counting_candidates(stream, *, persistent_boundary=False):
     """Precompute actual cheapest wire records, conditioned on each history.
 
     Masks use bits in jagged-slot order, not absolute slot order. The KT
@@ -56,9 +56,11 @@ def counting_candidates(stream):
     """
     from . import round11_codec
 
-    # Each entry is a flattened (zero, one) weight vector. When a jagged
-    # slot arrives, appending the updated weights doubles the subset table.
-    histories = [tuple([1] * 48)]
+    # Each entry is a flattened (zero, one) weight vector: 48 interior
+    # weights, optionally followed by two boundary weights. Every counting
+    # variant has the same next state. Appending the updated weights doubles
+    # the subset table as each eligible jagged slot arrives.
+    histories = [tuple([1] * (50 if persistent_boundary else 48))]
     stream = tuple(stream)
     remaining = sum(label == "jagged" for label, _ in stream)
     rows = []
@@ -73,15 +75,22 @@ def counting_candidates(stream):
         counts = [0] * 48
         for context, bit in symbols:
             counts[2 * context + bit] += 2
+        if persistent_boundary:
+            counts.extend(2 * boundary[1:].count(b) for b in (0, 1))
         options = {}
         updated = []
         for mask, weights in enumerate(histories):
             state = [list(weights[i:i+2]) for i in range(0, 48, 2)]
-            record = round11_codec.counting_candidate(boundary, symbols, state, chain_interval=chain_interval)
+            bw = list(weights[48:]) if persistent_boundary else None
+            record = round11_codec.counting_candidate(
+                boundary, symbols, state, chain_interval=chain_interval,
+                persistent_boundary_weights=bw)
             # An out-of-range record cannot be serialized by the unchanged
             # one-byte directory. Do not mistake it for a zero-bit option.
             if 3 <= len(record) <= 258:
-                options[mask] = Option(COUNTING_MODE, record, tuple(range(5)))
+                name = (round11_codec.PERSISTENT_MODE if record.startswith(round11_codec.PERSISTENT_TAG)
+                        else COUNTING_MODE)
+                options[mask] = Option(name, record, tuple(range(5)))
             if remaining:
                 updated.append(tuple(a + b for a, b in zip(weights, counts)))
         rows.append(options)
@@ -141,8 +150,8 @@ def _fixed_table_dp(choices, labels, rows, counting, full_score, max_loss, width
                         keep[target] = candidate
             uncounted.append(keep)
 
-            # All boundary variants update precisely the same interior KT
-            # weights. Hence only the cheapest serialized variant is needed.
+            # All boundary variants update precisely the same shared weights.
+            # Hence only the cheapest serialized variant is needed.
             option = counting[slot].get(history)
             if option is None:
                 counted.append([None] * (max_loss + 1))
@@ -205,7 +214,7 @@ def solve(rows, labels, tables, budget=2560, *, counting=None, min_score=156, fu
         for option in row:
             if not 1 <= option.score <= full_score or option.bits < 1:
                 raise ValueError("invalid candidate score or record bits")
-            if option.name == COUNTING_MODE:
+            if option.name in (COUNTING_MODE, "StreamKT24Boundary"):
                 raise ValueError("counting records must be supplied by history")
             if _mask(option) and OPTION_TABLE[option.name] not in tables:
                 raise ValueError("frozen candidate needs a shared table")

@@ -5,6 +5,9 @@ KT state is initialized before the first slot and updated only by StreamKT24
 records, in physical stream order.  Neither fitted records nor fallbacks
 train it; their selection is already evident from the wire.  All table
 requirements likewise follow from parsed prefixes, not allocator metadata.
+The recheck's extra record variant shares the same interior state and uses
+a boundary KT pair advanced from all selected counting records; old record
+bits and old-only accounting are unchanged.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from hashlib import sha256
 
 from . import round10_codec as r10_codec, round11_codec as codec
 from . import round9_codec as legacy
+from .round7_codec import transform
 from .round10_stream import (
     COUNT, SIDE, SCALES, MIN_RECORD_BITS, MAX_RECORD_BITS,
     DIRECTORY_BITS_PER_SLOT, TABLE_WIDTHS, PREFIXES, DecodedRecord,
@@ -20,6 +24,10 @@ from .round10_stream import (
 
 
 def record_mode(record):
+    if isinstance(record, str) and record.startswith(codec.PERSISTENT_TAG):
+        if any(b not in "01" for b in record):
+            raise ValueError("invalid record bits")
+        return codec.PERSISTENT_MODE
     if isinstance(record, str) and record.startswith("00001"):
         return codec.mode(record)
     return old_record_mode(record)
@@ -79,12 +87,18 @@ def decode_stream(data, count=COUNT):
     decoded = []
     weights = codec.fresh_weights()
     counting_slots = []
+    boundary_weights = codec.fresh_boundary_weights()
     for i, (mode, record) in enumerate(zip(modes, records)):
-        if record.startswith("00001"):
+        if mode == codec.PERSISTENT_MODE:
+            grid = codec.decode_persistent(record, weights, boundary_weights, size=SIDE)
+            counting_slots.append(i)
+            decoded.append(DecodedRecord(mode, record, grid, None, tuple(range(SCALES))))
+        elif record.startswith("00001"):
             table = tables.get(table_mode(mode))
             if mode == "StreamKT24":
                 grid = codec.decode(record, table=table, weights=weights, size=SIDE)
                 counting_slots.append(i)
+                codec.advance_boundary(boundary_weights, transform(grid)[0])
             else:
                 grid = codec.decode(record, table=table, size=SIDE)
             decoded.append(DecodedRecord(mode, record, grid, None, tuple(range(SCALES))))
@@ -125,4 +139,13 @@ def decode_stream(data, count=COUNT):
                      "counts_zero_one": counter_counts, "visits": visits,
                      "total_visits": sum(visits), "transmitted_parameter_bits": 0},
     }
+    if codec.PERSISTENT_MODE in modes:
+        boundary_counts = [(w - 1) // 2 for w in boundary_weights]
+        independently_counted = [0, 0]
+        for i in counting_slots:
+            for bit in transform(decoded[i].grid)[0][1:]:
+                independently_counted[bit] += 1
+        assert boundary_counts == independently_counted
+        accounting["counting"]["boundary_counts_zero_one"] = boundary_counts
+        accounting["counting"]["boundary_transmitted_parameter_bits"] = 0
     return DecodedStream(tuple(decoded), tables, accounting)

@@ -122,11 +122,17 @@ def _verify(solution, tables, stream, scenario):
     assert acc["record_bits"] == sum(o.bits for o in allocation)
     assert wire.encode_stream([r.record for r in decoded.records], decoded.tables) == data
     weights = codec.fresh_weights()
+    boundary_weights = codec.fresh_boundary_weights()
     by_family = {}
     fields = []
     for i, ((family,_), rec, option) in enumerate(zip(stream,decoded.records,allocation)):
         assert rec.record == option.record
-        if rec.record.startswith("00001"):
+        if rec.mode == codec.PERSISTENT_MODE:
+            ledger = codec.ledger_persistent(rec.record, rec.grid, weights, boundary_weights)
+            ledger = {k:v for k,v in ledger.items() if k != "total_bits"}
+            boundary_mode = "persistent"
+            assert codec.encode_persistent(rec.grid, weights, boundary_weights) == rec.record
+        elif rec.record.startswith("00001"):
             kw = {"table":decoded.tables.get(wire.table_mode(rec.mode))}
             if rec.mode == "StreamKT24":
                 kw["weights"] = weights
@@ -138,6 +144,7 @@ def _verify(solution, tables, stream, scenario):
                 # the pricing state and verify the byte-derived grid again.
                 check = codec.encode(rec.grid,rec.mode,weights=weights,boundary_mode=boundary_mode)
                 assert check == rec.record
+                codec.advance_boundary(boundary_weights, transform(rec.grid)[0])
         else:
             ledger = round10.record_ledger(option,rec.grid)
             boundary_mode = "raw" if ledger.get("boundary_bits",0) else "zero_or_other"
@@ -147,6 +154,8 @@ def _verify(solution, tables, stream, scenario):
                        "boundary_mode": boundary_mode, "record_bits": rec.bits,
                        "score": rec.score, "fields": ledger})
     assert [[(w-1)//2 for w in p] for p in weights] == acc["counting"]["counts_zero_one"]
+    if "boundary_counts_zero_one" in acc["counting"]:
+        assert [(w-1)//2 for w in boundary_weights] == acc["counting"]["boundary_counts_zero_one"]
     assert sum(sum(c.values()) for c in by_family.values()) == acc["record_bits"]
     measured.update(scenario=scenario, tables=decoded.tables, accounting=acc, record_fields=fields,
                     fields_by_family={f:dict(c) for f,c in by_family.items()},
@@ -183,12 +192,12 @@ def _saving_split(old,new):
             "net_saving":sum(split.values())}
 
 
-def measure():
+def measure(*, persistent_boundary=False):
     stream=round9.streams()["S1"]
     assert round10.digest(stream)==FIXTURE_SHA256
     labels=tuple(f for f,_ in stream)
     assert Counter(labels)=={"jagged":16,"parity":16}
-    counting=allocator.counting_candidates(stream)
+    counting=allocator.counting_candidates(stream, persistent_boundary=persistent_boundary)
     arms={"baseline":[],"boundary_only":[],"combined":[]}
     summary=[]
     for scenario,tables,old,new in menus(stream):
@@ -227,7 +236,7 @@ def measure():
     total=new["accounting"]["indexed_bits"]
     score=results["combined"]["budget"]["exact_pattern_scales"]
     verdict="pass" if saving["net_saving"]>=138 and score==160 else "partial" if saving["net_saving"]>=70 else "kill"
-    return {"base_commit":BASE,"branch":BRANCH,"fixture_sha256":FIXTURE_SHA256,
+    return {"base_commit":BASE,"branch":"codex/fractal-round11-boundary-recheck" if persistent_boundary else BRANCH,"fixture_sha256":FIXTURE_SHA256,
             "budget_bits":BUDGET,"results":results,"scenario_summary":summary,
             "boundary_statistics":_boundary_stats(stream),"saving_split":saving,
             "full_retention_bits":total,"score_at_budget":score,"verdict":verdict,
