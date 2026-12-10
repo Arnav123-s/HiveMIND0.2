@@ -1,0 +1,9 @@
+{
+  "gate_sources": 100,
+  "primary_sources": 200,
+  "primary_verdict": "pass",
+  "replication_sources": 0,
+  "replication_verdict": null,
+  "scope": "independent sealed-byte/scale/history/component and aggregate readback; allocator optimality not re-solved",
+  "verified": true
+}

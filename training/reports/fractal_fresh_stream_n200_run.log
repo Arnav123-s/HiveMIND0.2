@@ -1,0 +1,271 @@
+Frozen original 100-stream gate PASSED; fresh capture authorized.
+Batch 100..299: 200 pending, 0 checkpointed
+100: 2421 full indexed bits, 160/160 at budget
+102: 2224 full indexed bits, 160/160 at budget
+101: 2358 full indexed bits, 160/160 at budget
+103: 2629 full indexed bits, 158/160 at budget
+104: 2125 full indexed bits, 160/160 at budget
+107: 2130 full indexed bits, 160/160 at budget
+106: 2163 full indexed bits, 160/160 at budget
+105: 2378 full indexed bits, 160/160 at budget
+108: 2448 full indexed bits, 160/160 at budget
+109: 2335 full indexed bits, 160/160 at budget
+110: 2438 full indexed bits, 160/160 at budget
+111: 2359 full indexed bits, 160/160 at budget
+112: 2339 full indexed bits, 160/160 at budget
+114: 2218 full indexed bits, 160/160 at budget
+113: 2233 full indexed bits, 160/160 at budget
+115: 2261 full indexed bits, 160/160 at budget
+116: 2339 full indexed bits, 160/160 at budget
+117: 2267 full indexed bits, 160/160 at budget
+118: 2445 full indexed bits, 160/160 at budget
+119: 2095 full indexed bits, 160/160 at budget
+120: 2325 full indexed bits, 160/160 at budget
+121: 2269 full indexed bits, 160/160 at budget
+123: 2247 full indexed bits, 160/160 at budget
+122: 2143 full indexed bits, 160/160 at budget
+124: 2393 full indexed bits, 160/160 at budget
+125: 2361 full indexed bits, 160/160 at budget
+127: 2273 full indexed bits, 160/160 at budget
+126: 2273 full indexed bits, 160/160 at budget
+128: 2209 full indexed bits, 160/160 at budget
+129: 2286 full indexed bits, 160/160 at budget
+131: 2311 full indexed bits, 160/160 at budget
+130: 2229 full indexed bits, 160/160 at budget
+132: 2365 full indexed bits, 160/160 at budget
+133: 2368 full indexed bits, 160/160 at budget
+134: 2326 full indexed bits, 160/160 at budget
+135: 2157 full indexed bits, 160/160 at budget
+136: 2427 full indexed bits, 160/160 at budget
+138: 2488 full indexed bits, 160/160 at budget
+137: 2433 full indexed bits, 160/160 at budget
+139: 2409 full indexed bits, 160/160 at budget
+140: 2622 full indexed bits, 158/160 at budget
+141: 2415 full indexed bits, 160/160 at budget
+142: 2324 full indexed bits, 160/160 at budget
+143: 2291 full indexed bits, 160/160 at budget
+144: 2520 full indexed bits, 160/160 at budget
+145: 2230 full indexed bits, 160/160 at budget
+146: 2343 full indexed bits, 160/160 at budget
+147: 2244 full indexed bits, 160/160 at budget
+150: 2424 full indexed bits, 160/160 at budget
+148: 2158 full indexed bits, 160/160 at budget
+149: 2307 full indexed bits, 160/160 at budget
+151: 2428 full indexed bits, 160/160 at budget
+153: 2281 full indexed bits, 160/160 at budget
+154: 2248 full indexed bits, 160/160 at budget
+152: 2271 full indexed bits, 160/160 at budget
+155: 2309 full indexed bits, 160/160 at budget
+157: 2317 full indexed bits, 160/160 at budget
+156: 2529 full indexed bits, 160/160 at budget
+158: 2192 full indexed bits, 160/160 at budget
+159: 2102 full indexed bits, 160/160 at budget
+161: 2345 full indexed bits, 160/160 at budget
+160: 2445 full indexed bits, 160/160 at budget
+162: 2169 full indexed bits, 160/160 at budget
+163: 2708 full indexed bits, 157/160 at budget
+164: 2149 full indexed bits, 160/160 at budget
+165: 2214 full indexed bits, 160/160 at budget
+166: 2471 full indexed bits, 160/160 at budget
+167: 2311 full indexed bits, 160/160 at budget
+168: 2314 full indexed bits, 160/160 at budget
+169: 2212 full indexed bits, 160/160 at budget
+170: 2268 full indexed bits, 160/160 at budget
+171: 2369 full indexed bits, 160/160 at budget
+172: 2314 full indexed bits, 160/160 at budget
+173: 2382 full indexed bits, 160/160 at budget
+174: 2397 full indexed bits, 160/160 at budget
+175: 2224 full indexed bits, 160/160 at budget
+176: 2312 full indexed bits, 160/160 at budget
+178: 2252 full indexed bits, 160/160 at budget
+177: 2360 full indexed bits, 160/160 at budget
+179: 2481 full indexed bits, 160/160 at budget
+180: 2465 full indexed bits, 160/160 at budget
+182: 2186 full indexed bits, 160/160 at budget
+181: 2308 full indexed bits, 160/160 at budget
+183: 2375 full indexed bits, 160/160 at budget
+184: 2501 full indexed bits, 160/160 at budget
+185: 2263 full indexed bits, 160/160 at budget
+186: 2347 full indexed bits, 160/160 at budget
+187: 2353 full indexed bits, 160/160 at budget
+189: 2223 full indexed bits, 160/160 at budget
+188: 2399 full indexed bits, 160/160 at budget
+190: 2488 full indexed bits, 160/160 at budget
+191: 2370 full indexed bits, 160/160 at budget
+192: 2191 full indexed bits, 160/160 at budget
+193: 2119 full indexed bits, 160/160 at budget
+194: 2223 full indexed bits, 160/160 at budget
+195: 2460 full indexed bits, 160/160 at budget
+196: 2418 full indexed bits, 160/160 at budget
+197: 2557 full indexed bits, 160/160 at budget
+199: 2368 full indexed bits, 160/160 at budget
+198: 2347 full indexed bits, 160/160 at budget
+200: 2435 full indexed bits, 160/160 at budget
+201: 2241 full indexed bits, 160/160 at budget
+202: 2338 full indexed bits, 160/160 at budget
+203: 2253 full indexed bits, 160/160 at budget
+204: 2222 full indexed bits, 160/160 at budget
+206: 2604 full indexed bits, 158/160 at budget
+205: 2317 full indexed bits, 160/160 at budget
+207: 2406 full indexed bits, 160/160 at budget
+208: 2415 full indexed bits, 160/160 at budget
+209: 2345 full indexed bits, 160/160 at budget
+210: 2339 full indexed bits, 160/160 at budget
+211: 2282 full indexed bits, 160/160 at budget
+212: 2169 full indexed bits, 160/160 at budget
+213: 2473 full indexed bits, 160/160 at budget
+214: 2225 full indexed bits, 160/160 at budget
+215: 2357 full indexed bits, 160/160 at budget
+218: 2369 full indexed bits, 160/160 at budget
+216: 2397 full indexed bits, 160/160 at budget
+217: 2394 full indexed bits, 160/160 at budget
+219: 2382 full indexed bits, 160/160 at budget
+220: 2351 full indexed bits, 160/160 at budget
+221: 2318 full indexed bits, 160/160 at budget
+223: 2137 full indexed bits, 160/160 at budget
+222: 2539 full indexed bits, 160/160 at budget
+224: 2142 full indexed bits, 160/160 at budget
+225: 2398 full indexed bits, 160/160 at budget
+226: 2432 full indexed bits, 160/160 at budget
+227: 2213 full indexed bits, 160/160 at budget
+229: 2275 full indexed bits, 160/160 at budget
+228: 2367 full indexed bits, 160/160 at budget
+230: 2345 full indexed bits, 160/160 at budget
+231: 2647 full indexed bits, 158/160 at budget
+232: 2341 full indexed bits, 160/160 at budget
+233: 2418 full indexed bits, 160/160 at budget
+234: 2316 full indexed bits, 160/160 at budget
+235: 2352 full indexed bits, 160/160 at budget
+236: 2266 full indexed bits, 160/160 at budget
+237: 2479 full indexed bits, 160/160 at budget
+238: 2291 full indexed bits, 160/160 at budget
+239: 2271 full indexed bits, 160/160 at budget
+240: 2236 full indexed bits, 160/160 at budget
+241: 2294 full indexed bits, 160/160 at budget
+242: 2235 full indexed bits, 160/160 at budget
+243: 2201 full indexed bits, 160/160 at budget
+244: 2320 full indexed bits, 160/160 at budget
+245: 2292 full indexed bits, 160/160 at budget
+247: 2431 full indexed bits, 160/160 at budget
+246: 2404 full indexed bits, 160/160 at budget
+248: 2200 full indexed bits, 160/160 at budget
+249: 2492 full indexed bits, 160/160 at budget
+251: 2189 full indexed bits, 160/160 at budget
+250: 2404 full indexed bits, 160/160 at budget
+252: 2204 full indexed bits, 160/160 at budget
+253: 2275 full indexed bits, 160/160 at budget
+255: 2440 full indexed bits, 160/160 at budget
+254: 2405 full indexed bits, 160/160 at budget
+256: 2238 full indexed bits, 160/160 at budget
+257: 2241 full indexed bits, 160/160 at budget
+258: 2302 full indexed bits, 160/160 at budget
+259: 2362 full indexed bits, 160/160 at budget
+260: 2273 full indexed bits, 160/160 at budget
+261: 2472 full indexed bits, 160/160 at budget
+262: 2312 full indexed bits, 160/160 at budget
+263: 2224 full indexed bits, 160/160 at budget
+264: 2152 full indexed bits, 160/160 at budget
+265: 2404 full indexed bits, 160/160 at budget
+266: 2250 full indexed bits, 160/160 at budget
+267: 2374 full indexed bits, 160/160 at budget
+268: 2306 full indexed bits, 160/160 at budget
+269: 2380 full indexed bits, 160/160 at budget
+270: 2541 full indexed bits, 160/160 at budget
+271: 2417 full indexed bits, 160/160 at budget
+272: 2500 full indexed bits, 160/160 at budget
+273: 2368 full indexed bits, 160/160 at budget
+274: 2600 full indexed bits, 158/160 at budget
+275: 2497 full indexed bits, 160/160 at budget
+276: 2228 full indexed bits, 160/160 at budget
+277: 2275 full indexed bits, 160/160 at budget
+278: 2235 full indexed bits, 160/160 at budget
+279: 2358 full indexed bits, 160/160 at budget
+280: 2477 full indexed bits, 160/160 at budget
+282: 2214 full indexed bits, 160/160 at budget
+281: 2260 full indexed bits, 160/160 at budget
+283: 2253 full indexed bits, 160/160 at budget
+284: 2476 full indexed bits, 160/160 at budget
+285: 2435 full indexed bits, 160/160 at budget
+286: 2266 full indexed bits, 160/160 at budget
+287: 2300 full indexed bits, 160/160 at budget
+288: 2324 full indexed bits, 160/160 at budget
+289: 2603 full indexed bits, 159/160 at budget
+291: 2117 full indexed bits, 160/160 at budget
+290: 2381 full indexed bits, 160/160 at budget
+292: 2255 full indexed bits, 160/160 at budget
+293: 2274 full indexed bits, 160/160 at budget
+295: 2401 full indexed bits, 160/160 at budget
+294: 2373 full indexed bits, 160/160 at budget
+296: 2352 full indexed bits, 160/160 at budget
+297: 2611 full indexed bits, 158/160 at budget
+298: 2482 full indexed bits, 160/160 at budget
+299: 2313 full indexed bits, 160/160 at budget
+{
+  "primary": {
+    "n": 200,
+    "perfect_count": 192,
+    "overflow_count_uncapped_full": 8,
+    "mean_scales_retained": 159.92,
+    "retention_histogram": {
+      "157": 1,
+      "158": 6,
+      "159": 1,
+      "160": 192
+    },
+    "full_indexed_bits": {
+      "n": 200,
+      "total": 467069,
+      "mean": 2335.345,
+      "minimum": 2095,
+      "maximum": 2708,
+      "median": 2330.5
+    },
+    "full_physical_directory_envelope_bits": {
+      "n": 200,
+      "total": 518968,
+      "mean": 2594.84,
+      "minimum": 2352,
+      "maximum": 2968,
+      "median": 2588.0
+    },
+    "budget_indexed_bits": {
+      "n": 200,
+      "total": 466295,
+      "mean": 2331.475,
+      "minimum": 2095,
+      "maximum": 2557,
+      "median": 2330.5
+    },
+    "budget_physical_directory_envelope_bits": {
+      "n": 200,
+      "total": 518200,
+      "mean": 2591,
+      "minimum": 2352,
+      "maximum": 2816,
+      "median": 2588.0
+    },
+    "full_mode_counts": {
+      "StreamKT24": 716,
+      "StreamKT24Boundary": 2452,
+      "plaquette": 3200,
+      "KT3": 16,
+      "CodedKT3": 10,
+      "CodedFrozen3": 3,
+      "Frozen3": 3
+    },
+    "budget_mode_counts": {
+      "StreamKT24": 716,
+      "StreamKT24Boundary": 2446,
+      "plaquette": 3200,
+      "fallback2": 6,
+      "KT3": 16,
+      "CodedKT3": 8,
+      "fallback1": 1,
+      "CodedFrozen3": 3,
+      "Frozen3": 3,
+      "fallback3": 1
+    },
+    "verdict": "pass"
+  },
+  "replication": null
+}
