@@ -58,8 +58,8 @@ def encode_stream(options, tables=None):
     return int(padded, 2).to_bytes(len(padded) // 8, "big")
 
 
-def decode_stream(data, count=COUNT):
-    """Recover grids/counts and persistent counter visits from bytes alone."""
+def decode_stream(data, count=COUNT, *, force_single=False):
+    """Recover grids/counts and persistent visits using the chosen configuration."""
     if type(data) is not bytes or type(count) is not int or count <= 0:
         raise ValueError("expected immutable bytes and a positive slot count")
     if len(data) < count:
@@ -90,20 +90,23 @@ def decode_stream(data, count=COUNT):
     boundary_weights = codec.fresh_boundary_weights()
     for i, (mode, record) in enumerate(zip(modes, records)):
         if mode == codec.PERSISTENT_MODE:
-            grid = codec.decode_persistent(record, weights, boundary_weights, size=SIDE)
+            grid = codec.decode_persistent(record, weights, boundary_weights, size=SIDE,
+                                           force_single=force_single)
             counting_slots.append(i)
             decoded.append(DecodedRecord(mode, record, grid, None, tuple(range(SCALES))))
         elif record.startswith("00001"):
             table = tables.get(table_mode(mode))
             if mode == "StreamKT24":
-                grid = codec.decode(record, table=table, weights=weights, size=SIDE)
+                grid = codec.decode(record, table=table, weights=weights, size=SIDE,
+                                    force_single=force_single)
                 counting_slots.append(i)
                 codec.advance_boundary(boundary_weights, transform(grid)[0])
             else:
-                grid = codec.decode(record, table=table, size=SIDE)
+                grid = codec.decode(record, table=table, size=SIDE, force_single=force_single)
             decoded.append(DecodedRecord(mode, record, grid, None, tuple(range(SCALES))))
         elif mode in PREFIXES.values():
-            grid = r10_codec.decode(record, table=tables.get(mode), size=SIDE)
+            grid = r10_codec.decode(record, table=tables.get(mode), size=SIDE,
+                                    force_single=force_single)
             decoded.append(DecodedRecord(mode, record, grid, None, tuple(range(SCALES))))
         elif mode.startswith("fallback"):
             scale, fallback = legacy.decode_fallback(record, SIDE)
@@ -116,7 +119,7 @@ def decode_stream(data, count=COUNT):
     # Independent check from the decoded grids, not source or fitter.
     check = [[0, 0] for _ in weights]
     for i in counting_slots:
-        for c, d in r10_codec.context_symbols(decoded[i].grid, 24):
+        for c, d in r10_codec.context_symbols(decoded[i].grid, 24, force_single=force_single):
             check[c][d] += 1
     if check != counter_counts:
         raise AssertionError("decoded KT counts disagree with independent replay")

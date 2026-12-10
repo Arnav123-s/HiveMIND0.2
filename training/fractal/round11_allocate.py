@@ -45,14 +45,16 @@ class CountingCandidates:
         return len(self.rows)
 
 
-def counting_candidates(stream, *, persistent_boundary=False):
+def counting_candidates(stream, *, persistent_boundary=False, force_single=False):
     """Precompute actual cheapest wire records, conditioned on each history.
 
     Masks use bits in jagged-slot order, not absolute slot order. The KT
     integer prior weights are 2*n+1; counts add regardless of the order of
     previous records, so they are exactly determined by the history mask.
     Source-derived counts are used *only* to construct priced candidates;
-    the stream decoder instead replays selected records from bytes.
+    the stream decoder instead replays selected records from bytes. With
+    force_single, only interior context 0 receives visits; the boundary pair
+    still advances identically for every selected counting record.
     """
     from . import round11_codec
 
@@ -69,7 +71,7 @@ def counting_candidates(stream, *, persistent_boundary=False):
             rows.append({})
             continue
         remaining -= 1
-        symbols = tuple(round10_codec.context_symbols(grid, 24))
+        symbols = tuple(round10_codec.context_symbols(grid, 24, force_single=force_single))
         boundary, _ = round7_codec.transform(grid)
         chain_interval = round11_codec.boundary_interval(boundary)
         counts = [0] * 48
@@ -84,7 +86,7 @@ def counting_candidates(stream, *, persistent_boundary=False):
             bw = list(weights[48:]) if persistent_boundary else None
             record = round11_codec.counting_candidate(
                 boundary, symbols, state, chain_interval=chain_interval,
-                persistent_boundary_weights=bw)
+                persistent_boundary_weights=bw, force_single=force_single)
             # An out-of-range record cannot be serialized by the unchanged
             # one-byte directory. Do not mistake it for a zero-bit option.
             if 3 <= len(record) <= 258:
