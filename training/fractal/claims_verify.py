@@ -17,6 +17,7 @@ import sys
 
 BASE = "51e865867e298e5abb88cff2ec5a156ebee6df8c"
 BASE_BRANCH = "codex/fractal-round9"
+FOLLOWUP_BASE = "e6f13b395d060785689d5c625c7cac334c2b8807"
 BRANCH = "codex/fractal-claims-verify"
 ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = ROOT / "training" / "reports"
@@ -30,9 +31,10 @@ def measure():
     from .claims_verify_touch import check_touch
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "base_commit": BASE,
         "base_branch": BASE_BRANCH,
+        "fixed_d_followup_base_commit": FOLLOWUP_BASE,
         "branch": BRANCH,
         "checks": {
             "1_order": check_order(),

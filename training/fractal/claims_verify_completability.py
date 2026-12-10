@@ -335,4 +335,388 @@ def check_completability() -> dict:
         "first_codimension_witness": first_codimension_witness,
         "first_cycle_witness": first_cycle_witness,
         "restricted_d_zero": alternative,
+        "fixed_d": check_fixed_d(),
+    }
+
+
+def _interior_d(array: int) -> int:
+    """Four interior plaquettes, in row-major order, as a 4-bit field."""
+    return sum(((array & corners).bit_count() % 2) << k for k, corners in enumerate(_CORNERS))
+
+
+def _boundary(array: int) -> int:
+    """Five boundary coordinates: X00, top diffs left-to-right, left diffs top-to-bottom."""
+    result = array & 1
+    for j in range(1, _L):
+        result |= (((array >> j) ^ (array >> (j - 1))) & 1) << j
+    for i in range(1, _L):
+        result |= (((array >> (_L * i)) ^ (array >> (_L * (i - 1)))) & 1) << (_L - 1 + i)
+    return result
+
+
+def _from_field(d: int, boundary: int) -> int:
+    """Independently reconstruct X from its five boundary bits and four D bits."""
+    grid = [[0] * _L for _ in range(_L)]
+    grid[0][0] = boundary & 1
+    for j in range(1, _L):
+        grid[0][j] = grid[0][j - 1] ^ ((boundary >> j) & 1)
+    for i in range(1, _L):
+        grid[i][0] = grid[i - 1][0] ^ ((boundary >> (_L - 1 + i)) & 1)
+    for i in range(1, _L):
+        for j in range(1, _L):
+            bit = (d >> ((i - 1) * (_L - 1) + j - 1)) & 1
+            grid[i][j] = bit ^ grid[i - 1][j] ^ grid[i][j - 1] ^ grid[i - 1][j - 1]
+    return sum(grid[i][j] << (_L * i + j) for i in range(_L) for j in range(_L))
+
+
+def _fixed_d_witness(d: int, base: int, mask: int, values: int, solutions: list[int],
+                     pattern: dict, dimension: int | None) -> dict:
+    relative = values ^ (base & mask)
+    cycles = pattern["cycles"]
+    incidence_rank, beta1 = pattern["rank"], pattern["beta1"]
+    return {
+        "interior_d_mask": d,
+        "interior_d_grid": [[(d >> (2 * i + j)) & 1 for j in range(2)] for i in range(2)],
+        "canonical_base_mask": base,
+        "canonical_base_grid": _grid(511, base),
+        "observation_mask": mask,
+        "observation_count": mask.bit_count(),
+        "observed_one_mask": values,
+        "partial_grid": _grid(mask, values),
+        "relative_observed_one_mask": relative,
+        "relative_partial_grid": _grid(mask, relative),
+        "incidence_rank_gf2": incidence_rank,
+        "beta1_cycle_space_dimension": beta1,
+        "cycle_masks": cycles,
+        "observed_cycle_parities": [(values & cycle).bit_count() % 2 for cycle in cycles],
+        "base_cycle_parities": [(base & cycle).bit_count() % 2 for cycle in cycles],
+        "relative_cycle_parities": [(relative & cycle).bit_count() % 2 for cycle in cycles],
+        "full_completion_count": len(solutions),
+        "full_completion_masks": solutions,
+        "example_full_completion": _grid(511, solutions[0]) if solutions else None,
+        "completion_fiber_affine_dimension": dimension,
+        "completion_fiber_codimension_in_5": 5 - dimension if dimension is not None else None,
+        "completion_fiber_codimension_in_9": 9 - dimension if dimension is not None else None,
+        "observation_image_dimension": pattern["image_dimension"],
+        "observation_image_codimension_in_k": mask.bit_count() - pattern["image_dimension"],
+        "relative_solution_masks": pattern["flat_by_values"][relative],
+        "observed_one_masks_in_projected_image": sorted(v ^ (base & mask) for v in pattern["image"]),
+    }
+
+
+def check_fixed_d() -> dict:
+    """Enumerate the fixed-D version, distinguishing fibers from edge images.
+
+    Each D coset is independently obtained by scanning all 512 full arrays;
+    then every partial configuration is matched against *all 32* members.
+    Every possible boundary representative is checked against that coset.
+    Redundant base-relative cases are covered by an exact finite relabeling
+    audit: each of the 32 flat shifts, each observation mask, and every
+    assignment is checked once, then reused for all D and boundary choices.
+    """
+    flat = [x for x in _FULL_ARRAYS if _interior_d(x) == 0]
+    pattern_data = []
+    mismatch_patterns = []
+    relabeling_mismatches = []
+    relabeling_pairs = 0
+    shift_cycle_offset_checks = 0
+    shift_cycle_offset_mismatches = []
+    flat_shift_permutation_mismatches = []
+    for shift in flat:
+        if sorted(x ^ shift for x in flat) != flat:
+            flat_shift_permutation_mismatches.append(shift)
+
+    # Precompute all relative observation fibers and every graph cycle test.
+    # All 32 possible changes of representative are audited against these
+    # exact sets for every observation/assignment, including empty fibers.
+    for mask in _FULL_ARRAYS:
+        k = mask.bit_count()
+        assignments = _submasks(mask)
+        cycles = _cycle_masks(assignments)
+        incidence_rank = rank(edge for cell, edge in enumerate(_EDGE_VECTORS) if mask & (1 << cell))
+        beta1 = k - incidence_rank
+        flat_by_values: dict[int, list[int]] = {v: [] for v in assignments}
+        for x in flat:
+            flat_by_values[x & mask].append(x)
+        image = [v for v in assignments if flat_by_values[v]]
+        image_dimension, image_affine = _affine_profile(image)
+        cycle_pass = {v for v in assignments if all((v & cycle).bit_count() % 2 == 0 for cycle in cycles)}
+        for shift in flat:
+            shift_values = shift & mask
+            # Every individual cycle RHS is invariant, not merely the
+            # conjunction of cycle predicates. XOR by the flat shift changes
+            # each cycle parity by its (zero) offset.
+            for cycle in cycles:
+                shift_cycle_offset_checks += 1
+                if (shift_values & cycle).bit_count() % 2:
+                    shift_cycle_offset_mismatches.append({
+                        "flat_shift_mask": shift, "observation_mask": mask, "cycle_mask": cycle,
+                    })
+            for relative in assignments:
+                relabeling_pairs += 1
+                relabeled = relative ^ shift_values
+                old_fiber = flat_by_values[relative]
+                new_fiber = flat_by_values[relabeled]
+                # New representative B'=B XOR shift: relative solution F'
+                # is F XOR shift. Then B' XOR F'=B XOR F exactly.
+                translated = sorted(x ^ shift for x in old_fiber)
+                same_cycles = (relative in cycle_pass) == (relabeled in cycle_pass)
+                if translated != new_fiber or not same_cycles:
+                    relabeling_mismatches.append({
+                        "flat_shift_mask": shift, "observation_mask": mask,
+                        "old_relative_observed_one_mask": relative,
+                        "new_relative_observed_one_mask": relabeled,
+                        "old_fiber": old_fiber, "translated_old_fiber": translated,
+                        "new_fiber": new_fiber, "same_cycle_predicate": same_cycles,
+                    })
+        # Compact, exact mismatch ledger shared by all D. Translate the
+        # relative assignment list by a per-D canonical base projection.
+        ledger = {
+            "observation_mask": mask,
+            "observed_cells": [[i // 3, i % 3] for i in range(9) if mask & (1 << i)],
+            "observation_count": k,
+            "incidence_rank_gf2": incidence_rank,
+            "beta1_cycle_space_dimension": beta1,
+            "nonempty_cycle_masks": cycles,
+            "image_dimension": image_dimension,
+            "image_affine": image_affine,
+            "relative_completable_observed_one_masks": _compressed_assignments(image, assignments),
+            "relative_completable_assignment_count": len(image),
+            "fiber_beta1_mismatch_D_masks": [],
+            "fiber_beta1_mismatch_case_count": 0,
+            "unshifted_cycle_mismatch_D_masks": [],
+            "unshifted_cycle_mismatch_case_count": 0,
+        }
+        pattern_data.append({
+            "mask": mask, "k": k, "assignments": assignments, "cycles": cycles,
+            "rank": incidence_rank, "beta1": beta1, "flat_by_values": flat_by_values,
+            "image": image, "image_dimension": image_dimension, "cycle_pass": cycle_pass,
+            "ledger": ledger,
+        })
+
+    per_d = []
+    corrected_mismatch_details = []
+    ledger_mismatch_details = []
+    base_mismatch_details = []
+    first_beta1_witness = None
+    first_cyclic_beta1_witness = None
+    first_nonzero_d_shifted_cycle_witness = None
+    all_arrays_scanned = 0
+    base_translation_checks = 0
+    for d in range(1 << len(_CORNERS)):
+        # The brute-force membership oracle does not rely on reconstruction.
+        coset = [x for x in _FULL_ARRAYS if _interior_d(x) == d]
+        all_arrays_scanned += len(_FULL_ARRAYS)
+        bases = [_from_field(d, boundary) for boundary in range(32)]
+        base = bases[0]
+        shifts_seen = []
+        for boundary, representative in enumerate(bases):
+            shift = representative ^ base
+            shifts_seen.append(shift)
+            translated = sorted(representative ^ f for f in flat)
+            base_translation_checks += len(flat)
+            if (_boundary(representative) != boundary or _interior_d(representative) != d
+                    or translated != coset or shift not in flat):
+                base_mismatch_details.append({
+                    "interior_d_mask": d, "boundary_mask": boundary, "base_mask": representative,
+                    "decoded_boundary": _boundary(representative), "decoded_d": _interior_d(representative),
+                    "xor_coset": translated, "brute_force_coset": coset, "relative_shift_mask": shift,
+                })
+        if sorted(bases) != coset or sorted(shifts_seen) != flat:
+            base_mismatch_details.append({
+                "interior_d_mask": d, "bases": bases, "brute_force_coset": coset,
+                "base_shifts": shifts_seen, "expected_flat_shifts": flat,
+            })
+
+        row = {
+            "interior_d_mask": d,
+            "canonical_base_mask": base,
+            "canonical_base_grid": _grid(511, base),
+            "all_boundary_base_masks": bases,
+            "full_coset_masks": coset,
+            "coset_member_count": len(coset),
+            "boundary_choices": len(bases),
+            "partial_configurations": 0,
+            "full_member_comparisons": 0,
+            "completable_configurations": 0,
+            "noncompletable_configurations": 0,
+            "affine_solution_sets": 0,
+            "completion_affine_mismatches": 0,
+            "completion_count_mismatches": 0,
+            "completion_fiber_incidence_rank_mismatches": 0,
+            "completion_fiber_beta1_mismatches": 0,
+            "completion_fiber_beta1_mismatch_patterns": 0,
+            "completion_ambient_9_rank_mismatches": 0,
+            "completion_ambient_9_beta1_mismatches": 0,
+            "shifted_cycle_mismatches": 0,
+            "unshifted_cycle_mismatches": 0,
+            "unshifted_cycle_false_positives": 0,
+            "unshifted_cycle_false_negatives": 0,
+            "solution_set_mismatches_against_relative_flat": 0,
+            "observation_image_patterns": 0,
+            "observation_image_affine_mismatches": 0,
+            "observation_image_incidence_rank_mismatches": 0,
+            "observation_image_beta1_mismatches": 0,
+            "observation_image_set_mismatches_against_relative_flat": 0,
+        }
+        for pattern in pattern_data:
+            mask, k, assignments = pattern["mask"], pattern["k"], pattern["assignments"]
+            incidence_rank, beta1 = pattern["rank"], pattern["beta1"]
+            projected_base = base & mask
+            image = sorted({x & mask for x in coset})
+            image_dim, image_affine = _affine_profile(image)
+            predicted_image = sorted(v ^ projected_base for v in pattern["image"])
+            bad_image_affine = not image_affine
+            bad_image_rank = image_dim != incidence_rank
+            bad_image_beta1 = image_dim is None or k - image_dim != beta1
+            bad_image_set = image != predicted_image
+            row["observation_image_patterns"] += 1
+            row["observation_image_affine_mismatches"] += int(bad_image_affine)
+            row["observation_image_incidence_rank_mismatches"] += int(bad_image_rank)
+            row["observation_image_beta1_mismatches"] += int(bad_image_beta1)
+            row["observation_image_set_mismatches_against_relative_flat"] += int(bad_image_set)
+            if bad_image_affine or bad_image_rank or bad_image_beta1 or bad_image_set:
+                corrected_mismatch_details.append({
+                    "interior_d_mask": d, "observation_mask": mask, "image": image,
+                    "predicted_image": predicted_image, "image_dimension": image_dim,
+                    "image_affine": image_affine, "incidence_rank": incidence_rank, "beta1": beta1,
+                })
+
+            beta1_mismatch_values = []
+            raw_cycle_mismatch_values = []
+            for values in assignments:
+                row["partial_configurations"] += 1
+                solutions = [x for x in coset if x & mask == values]
+                row["full_member_comparisons"] += len(coset)
+                relative = values ^ projected_base
+                predicted_solutions = sorted(base ^ f for f in pattern["flat_by_values"][relative])
+                exists = bool(solutions)
+                dimension, affine = _affine_profile(solutions)
+                shifted_cycle = relative in pattern["cycle_pass"]
+                unshifted_cycle = values in pattern["cycle_pass"]
+                bad_affine = exists and not affine
+                bad_rank = exists and (dimension is None or 5 - dimension != incidence_rank)
+                bad_beta1 = exists and (dimension is None or 5 - dimension != beta1)
+                bad_count = len(solutions) != ((1 << (5 - incidence_rank)) if shifted_cycle else 0)
+                bad_set = solutions != predicted_solutions
+                bad_shifted = exists != shifted_cycle
+                bad_unshifted = exists != unshifted_cycle
+                row["completable_configurations"] += int(exists)
+                row["noncompletable_configurations"] += int(not exists)
+                row["affine_solution_sets"] += int(affine)
+                row["completion_affine_mismatches"] += int(bad_affine)
+                row["completion_count_mismatches"] += int(bad_count)
+                row["completion_fiber_incidence_rank_mismatches"] += int(bad_rank)
+                row["completion_fiber_beta1_mismatches"] += int(bad_beta1)
+                row["completion_ambient_9_rank_mismatches"] += int(exists and 9 - dimension != incidence_rank)
+                row["completion_ambient_9_beta1_mismatches"] += int(exists and 9 - dimension != beta1)
+                row["shifted_cycle_mismatches"] += int(bad_shifted)
+                row["unshifted_cycle_mismatches"] += int(bad_unshifted)
+                row["unshifted_cycle_false_positives"] += int(unshifted_cycle and not exists)
+                row["unshifted_cycle_false_negatives"] += int(exists and not unshifted_cycle)
+                row["solution_set_mismatches_against_relative_flat"] += int(bad_set)
+                if bad_affine or bad_rank or bad_count or bad_set or bad_shifted:
+                    corrected_mismatch_details.append({
+                        **_fixed_d_witness(d, base, mask, values, solutions, pattern, dimension),
+                        "predicted_solutions": predicted_solutions,
+                        "shifted_cycle": shifted_cycle, "affine": affine,
+                    })
+                if bad_beta1:
+                    beta1_mismatch_values.append(values)
+                    if first_beta1_witness is None:
+                        first_beta1_witness = _fixed_d_witness(d, base, mask, values, solutions, pattern, dimension)
+                    if beta1 and first_cyclic_beta1_witness is None:
+                        first_cyclic_beta1_witness = _fixed_d_witness(d, base, mask, values, solutions, pattern, dimension)
+                if bad_unshifted:
+                    raw_cycle_mismatch_values.append(values)
+                    if d and exists and not unshifted_cycle and first_nonzero_d_shifted_cycle_witness is None:
+                        first_nonzero_d_shifted_cycle_witness = _fixed_d_witness(d, base, mask, values, solutions, pattern, dimension)
+
+            # Validate that the compact ledger decodes to exactly the lists
+            # collected by brute force for this D and mask (not just counts).
+            ledger_beta1 = predicted_image if incidence_rank != beta1 else []
+            ledger_raw = sorted(set(predicted_image) ^ set(pattern["cycle_pass"]))
+            if beta1_mismatch_values != ledger_beta1 or raw_cycle_mismatch_values != ledger_raw:
+                ledger_mismatch_details.append({
+                    "interior_d_mask": d, "observation_mask": mask,
+                    "actual_fiber_beta1_mismatch_values": beta1_mismatch_values,
+                    "ledger_fiber_beta1_mismatch_values": ledger_beta1,
+                    "actual_unshifted_cycle_mismatch_values": raw_cycle_mismatch_values,
+                    "ledger_unshifted_cycle_mismatch_values": ledger_raw,
+                })
+            ledger = pattern["ledger"]
+            if beta1_mismatch_values:
+                row["completion_fiber_beta1_mismatch_patterns"] += 1
+                ledger["fiber_beta1_mismatch_D_masks"].append(d)
+                ledger["fiber_beta1_mismatch_case_count"] += len(beta1_mismatch_values)
+            if raw_cycle_mismatch_values:
+                ledger["unshifted_cycle_mismatch_D_masks"].append(d)
+                ledger["unshifted_cycle_mismatch_case_count"] += len(raw_cycle_mismatch_values)
+        per_d.append(row)
+
+    for pattern in pattern_data:
+        ledger = pattern["ledger"]
+        if ledger["fiber_beta1_mismatch_case_count"] or ledger["unshifted_cycle_mismatch_case_count"]:
+            mismatch_patterns.append(ledger)
+    counter_keys = [key for key in per_d[0] if isinstance(per_d[0][key], int)
+                    and key not in ("interior_d_mask", "canonical_base_mask")]
+    totals = {key: sum(row[key] for row in per_d) for key in counter_keys}
+    relabeling_ok = (not relabeling_mismatches and not flat_shift_permutation_mismatches
+                     and not shift_cycle_offset_mismatches)
+    base_ok = not base_mismatch_details
+    representative_counts = None
+    if base_ok and relabeling_ok:
+        representative_counts = {
+            "total": totals["partial_configurations"] * len(flat),
+            "completable": totals["completable_configurations"] * len(flat),
+            "noncompletable": totals["noncompletable_configurations"] * len(flat),
+            "shifted_cycle_mismatches": totals["shifted_cycle_mismatches"] * len(flat),
+            "completion_affine_mismatches": totals["completion_affine_mismatches"] * len(flat),
+            "completion_fiber_beta1_mismatches": totals["completion_fiber_beta1_mismatches"] * len(flat),
+            "completion_fiber_incidence_rank_mismatches": totals["completion_fiber_incidence_rank_mismatches"] * len(flat),
+            "observation_image_pattern_cases": totals["observation_image_patterns"] * len(flat),
+            "observation_image_beta1_mismatches": totals["observation_image_beta1_mismatches"] * len(flat),
+            "unshifted_cycle_mismatches": totals["unshifted_cycle_mismatches"] * len(flat),
+        }
+    return {
+        "model": "For each of the 16 fixed four-bit interior D fields, its 32-array affine coset",
+        "boundary_encoding": "5 bits: X00, two row-0 XOR differences, two column-0 XOR differences",
+        "D_encoding": "4 bits: D(1,1), D(1,2), D(2,1), D(2,2), in that order, LSB first",
+        "fiber_codimension_definition": "5 - dimension of nonempty completion fiber, equals GF(2) incidence rank r",
+        "image_codimension_definition": "k - dimension of observation image in F2^k, equals beta1 = k - r",
+        "shifted_cycle_rule": "For any representative B with fixed D, require even XOR on every cycle of observed values XOR (B & observation_mask)",
+        "ledger_encoding": "Grouped by observation mask. Let I be relative_completable_observed_one_masks (all = all submasks of observation_mask). "
+                           "For each listed fiber_beta1_mismatch_D_masks entry, all and only mismatching observed-one masks are "
+                           "v XOR (per_D canonical_base_mask & observation_mask) for v in I. For each unshifted_cycle_mismatch_D_masks "
+                           "entry, the exact mismatching observed-one masks are the symmetric difference between I and that translated set. "
+                           "This ledger was decoded and compared with the individually encountered brute-force mismatch lists for every D and mask. "
+                           "Complete solution sets can be recovered from per_D full_coset_masks by filtering x & observation_mask == observed_one_mask.",
+        "D_fields": len(per_d),
+        "full_array_membership_checks": all_arrays_scanned,
+        "base_xor_flat_member_checks": base_translation_checks,
+        "base_coset_mismatch_details": base_mismatch_details,
+        "flat_shift_permutation_mismatch_masks": flat_shift_permutation_mismatches,
+        "flat_shift_cycle_offset_checks": shift_cycle_offset_checks,
+        "flat_shift_cycle_offset_mismatch_details": shift_cycle_offset_mismatches,
+        "relative_shift_case_pairs_directly_checked": relabeling_pairs,
+        "relative_shift_case_pair_mismatch_details": relabeling_mismatches,
+        "representative_case_pairs_covered_by_verified_relabeling": (
+            totals["partial_configurations"] * len(flat) if base_ok and relabeling_ok else 0),
+        "representative_case_counts_derived_by_verified_relabeling": representative_counts,
+        "representative_case_coverage_method": "Each of 512 bases equals its canonical base XOR a verified flat shift. "
+                                               "Its entire translated 32-member coset is compared to brute force. All flat shifts "
+                                               "and partial cases are enumerated once with equality of translated fibers and cycle predicates; "
+                                               "every individual cycle parity offset is also checked. "
+                                               "The remaining representative-case pairs are covered by this exact relabeling, not additional full-array scans.",
+        **totals,
+        "distinct_D_case_pairs": totals["partial_configurations"],
+        "corrected_characterization_passed": base_ok and relabeling_ok and not corrected_mismatch_details and not ledger_mismatch_details,
+        "asserted_completion_fiber_beta1_passed": totals["completion_fiber_beta1_mismatches"] == 0,
+        "corrected_mismatch_details": corrected_mismatch_details,
+        "ledger_mismatch_details": ledger_mismatch_details,
+        "mismatch_patterns": mismatch_patterns,
+        "first_beta1_witness": first_beta1_witness,
+        "first_cyclic_beta1_witness": first_cyclic_beta1_witness,
+        "first_nonzero_d_shifted_cycle_witness": first_nonzero_d_shifted_cycle_witness,
+        "per_D": per_d,
     }

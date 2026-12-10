@@ -196,9 +196,153 @@ def _partial_rows(grid):
     return _rows(["".join("?" if v is None else str(v) for v in row) for row in grid])
 
 
+
+def _fixed_d(result):
+    """Explain the two codimensions using exact fixed-D enumeration results."""
+    lines = ["### Fixed-D follow-up — all 16 cosets", "",
+             "**Result:** shifted cycle consistency and affinity pass; the cycle-rank claim is true for the "
+             "codimension of the observed-value image in the ambient edge-label space, not for the codimension "
+             "of a completion fiber inside the coset. The two interpretations are checked independently below.", "",
+             "#### Universe, boundary representatives, and enumeration scope", "",
+             f"Model: {result['model']}. {result['D_encoding']}. Each D has five independent boundary bits "
+             f"({result['boundary_encoding']}); the zero-boundary reconstruction B_D is used as a canonical base. "
+             "For any boundary representative B with that D, the completion universe is B⊕F where F is the "
+             "32-member flat (row-XOR-column) space. The boundary choice names a base, not an additional "
+             "constraint on completions. Fixing D and the completion's boundary simultaneously would give one array.", "",
+             f"For each defect field, scan all 512 grids for the specified D: {result['full_array_membership_checks']:,} "
+             f"membership checks. There are {result['coset_member_count']} total coset members across all "
+             f"{result['D_fields']} distinct cosets. Independently reconstruct all {result['boundary_choices']} "
+             f"(D,boundary) combinations, check the round trip, and compare the complete B⊕F list to the brute-force "
+             f"coset ({result['base_xor_flat_member_checks']:,} XOR-member checks). "
+             f"Base/coset discrepancies: {len(result['base_coset_mismatch_details'])}.", "",
+             f"For every D and every one of the 3⁹ partial configurations, scan *all* 32 members of the fixed-D "
+             f"coset, with no early exit. This is **{result['distinct_D_case_pairs']:,} distinct (D,partial) cases** "
+             f"and **{result['full_member_comparisons']:,} brute-force coset-member comparisons**.", "",
+             "**Every boundary choice.** " + result["representative_case_coverage_method"], "",
+             f"Directly checked {result['relative_shift_case_pairs_directly_checked']:,} pairs of flat shifts and "
+             f"partial configurations (translate the entire relative fiber, including empty fibers, and check the "
+             f"cycle predicate). Relabeling mismatches: {len(result['relative_shift_case_pair_mismatch_details'])}; "
+             f"flat-shift permutation mismatches: {len(result['flat_shift_permutation_mismatch_masks'])}; explicit "
+             f"cycle-offset parity checks for flat shifts: {result['flat_shift_cycle_offset_checks']:,}, mismatches "
+             f"{len(result['flat_shift_cycle_offset_mismatch_details'])}. This covers "
+             f"**{result['representative_case_pairs_covered_by_verified_relabeling']:,}** (D,boundary,partial) cases, "
+             "without pretending that the duplicate cosets were separately brute-scanned.", "",
+             "#### Which codimension?", "",
+             "For an observation mask M with m observed cells (edges), let r be the GF(2) rank of the "
+             "bipartite row-column incidence matrix on all six vertices (including isolated vertices). "
+             "The graph cycle rank is β₁=m−r=m−6+c, where c is its component count. This is also the "
+             "number of independent affine constraints on observed labels. Enumerate every nonempty "
+             "Eulerian edge subset (the full cycle space, not just 4-cycles). Given observed labels y, "
+             "form z=y⊕(B|M); require XOR(z) on each cycle to be zero. Equivalently, raw observed XOR "
+             "on a cycle must equal the base array XOR on that cycle. The RHS is invariant under a flat shift.", "",
+             "There are two different spaces:", "",
+             "- **Completion fiber:** a nonempty preimage of y inside the 5-dimensional fixed-D coset. "
+             "  Its affine dimension is 5−r, so its codimension is **r**, not β₁; it has 2^(5−r) members. "
+             "  Even using all six potential bits with their one-bit gauge redundancy leaves the codimension r.",
+             "- **Observed-label image:** the set of all y attained by the coset in GF(2)^m. Its dimension "
+             "  is r and its codimension in the full m-dimensional edge-label space is **β₁=m−r**. "
+             "  If a single completion fiber is projected into this image, it projects to a point, whose "
+             "  codimension *within* the image is r, not β₁.", "",
+             "Compute both by brute-force solution sets and projected label sets, not just these dimension formulas. "
+             "Translate each nonempty set by one of its points, rank its translated vectors, and verify size equals "
+             "2^rank. Image comparisons are counted per (D,observation pattern) because the image does not depend "
+             "on the particular observed assignment.", ""]
+    lines += _table(("Measured check", "Distinct cases tested", "Mismatches", "Verdict"), (
+        ("Completion iff shifted cycles agree", f"{result['partial_configurations']:,}",
+         f"{result['shifted_cycle_mismatches']:,}", _verdict(result["shifted_cycle_mismatches"] == 0)),
+        ("Nonempty completion set affine", f"{result['completable_configurations']:,}",
+         f"{result['completion_affine_mismatches']:,}", _verdict(result["completion_affine_mismatches"] == 0)),
+        ("Completion count formula (incl. empty)", f"{result['partial_configurations']:,}",
+         f"{result['completion_count_mismatches']:,}", _verdict(result["completion_count_mismatches"] == 0)),
+        ("Exact completion sets vs translated flat fibers", f"{result['partial_configurations']:,}",
+         f"{result['solution_set_mismatches_against_relative_flat']:,}", _verdict(result["solution_set_mismatches_against_relative_flat"] == 0)),
+        ("Completion fiber codim = incidence rank r", f"{result['completable_configurations']:,}",
+         f"{result['completion_fiber_incidence_rank_mismatches']:,}", _verdict(result["completion_fiber_incidence_rank_mismatches"] == 0)),
+        ("Completion fiber codim = cycle rank β₁ (literal assertion)", f"{result['completable_configurations']:,}",
+         f"{result['completion_fiber_beta1_mismatches']:,}", _verdict(result["asserted_completion_fiber_beta1_passed"])),
+        ("Observation image affine", f"{result['observation_image_patterns']:,}",
+         f"{result['observation_image_affine_mismatches']:,}", _verdict(result["observation_image_affine_mismatches"] == 0)),
+        ("Observation image dimension = incidence rank r", f"{result['observation_image_patterns']:,}",
+         f"{result['observation_image_incidence_rank_mismatches']:,}", _verdict(result["observation_image_incidence_rank_mismatches"] == 0)),
+        ("Observation image codim = β₁ (image interpretation)", f"{result['observation_image_patterns']:,}",
+         f"{result['observation_image_beta1_mismatches']:,}", _verdict(result["observation_image_beta1_mismatches"] == 0)),
+        ("Exact observed-label images vs translated flat image", f"{result['observation_image_patterns']:,}",
+         f"{result['observation_image_set_mismatches_against_relative_flat']:,}",
+         _verdict(result["observation_image_set_mismatches_against_relative_flat"] == 0)),
+    ))
+    lines += [f"**{result['completable_configurations']:,}** cases were completable and "
+              f"{result['noncompletable_configurations']:,} noncompletable; all {result['affine_solution_sets']:,} "
+              "nonempty sets were affine. Fiber-codim versus cycle-rank violations occur in "
+              f"{result['completion_fiber_beta1_mismatch_patterns']:,} distinct (D,observation pattern) combinations, "
+              "with no violation on the empty observation pattern. Empty solution sets are not affine spaces "
+              "and are not scored as codimension cases. The original expected zero is achieved for shifted "
+              "completability equivalence and for observed-image codimension, but not for the literal fiber-codim assertion.", "",
+              f"For comparison only, testing unshifted raw parity instead would yield {result['unshifted_cycle_mismatches']:,} "
+              f"errors ({result['unshifted_cycle_false_positives']:,} false positives and "
+              f"{result['unshifted_cycle_false_negatives']:,} false negatives). This is not the fixed-D cycle rule.", "",
+              "#### Per defect field", "",
+              "D masks are decimal using the four-bit LSB-first encoding above. Each row uses all 32 boundary "
+              "representatives and the same 19,683 distinct partial configurations; images use all 512 patterns.", ""]
+    lines += _table(("D mask", "Zero-boundary base", "Members", "Partial cases", "Completable", "Noncompletable",
+                     "Shifted-cycle mismatches", "Affine mismatches", "Fiber r mismatches", "Fiber β₁ mismatches",
+                     "Image β₁ mismatches", "Raw unshifted-cycle errors"),
+                    ((row["interior_d_mask"], _partial_rows(row["canonical_base_grid"]), row["coset_member_count"],
+                      row["partial_configurations"], row["completable_configurations"], row["noncompletable_configurations"],
+                      row["shifted_cycle_mismatches"], row["completion_affine_mismatches"],
+                      row["completion_fiber_incidence_rank_mismatches"], row["completion_fiber_beta1_mismatches"],
+                      row["observation_image_beta1_mismatches"], row["unshifted_cycle_mismatches"]) for row in result["per_D"]))
+    rep = result["representative_case_counts_derived_by_verified_relabeling"]
+    lines += ["#### Boundary-expanded counts (exact verified relabeling, not additional scans)", ""]
+    if rep is None:
+        lines += ["Boundary-expanded totals are unavailable because a base/relabeling check failed.", ""]
+    else:
+        lines += _table(("Quantity", "Representative-expanded count"), ((key.replace("_", " "), f"{value:,}")
+                      for key, value in rep.items()))
+    for title, key in (("Smallest fiber-codim counterexample", "first_beta1_witness"),
+                       ("Cyclic fiber-codim counterexample", "first_cyclic_beta1_witness"),
+                       ("Nonzero-D shifted-cycle witness and counterexample", "first_nonzero_d_shifted_cycle_witness")):
+        w = result[key]
+        if w is None:
+            continue
+        lines += [f"#### {title}", "",
+                  f"D mask {w['interior_d_mask']}, D={_partial_rows(w['interior_d_grid'])}. "
+                  f"Canonical zero-boundary base B={_partial_rows(w['canonical_base_grid'])} "
+                  f"(mask {w['canonical_base_mask']}).", "",
+                  f"Observed partial y=`{_partial_rows(w['partial_grid'])}` (observation mask {w['observation_mask']}, "
+                  f"observed-one mask {w['observed_one_mask']}); relative y⊕B=`{_partial_rows(w['relative_partial_grid'])}` "
+                  f"(observed-one mask {w['relative_observed_one_mask']}). `?` denotes an unobserved cell.", "",
+                  f"m={w['observation_count']}, r={w['incidence_rank_gf2']}, β₁={w['beta1_cycle_space_dimension']}. "
+                  f"Cycle masks `{w['cycle_masks']}`, raw parities `{w['observed_cycle_parities']}`, base parities "
+                  f"`{w['base_cycle_parities']}`, relative parities `{w['relative_cycle_parities']}`. The "
+                  f"{w['full_completion_count']} brute-force completions are listed in full below.", ""]
+        lines += _table(("Full-array mask", "Complete array (row strings)"),
+                        ((x, _rows(["".join(str((x >> (3*i+j)) & 1) for j in range(3)) for i in range(3)]))
+                         for x in w["full_completion_masks"]))
+        lines += [f"Actual completion dimension {w['completion_fiber_affine_dimension']}, actual fiber codimension "
+                  f"**{w['completion_fiber_codimension_in_5']}** in dimension 5 versus claimed β₁="
+                  f"**{w['beta1_cycle_space_dimension']}**. The observed image has dimension "
+                  f"{w['observation_image_dimension']}, codimension {w['observation_image_codimension_in_k']} "
+                  f"in GF(2)^{w['observation_count']}, agreeing with β₁. Its observed-one masks are "
+                  f"`{w['observed_one_masks_in_projected_image']}`. Relative completion masks are "
+                  f"`{w['relative_solution_masks']}`.", ""]
+    lines += ["#### Complete machine-readable evidence", "",
+              f"The JSON `checks.3_completability.fixed_d` records the complete coset, ordered boundary bases and "
+              "counts for each D, plus exact counterexamples, all unexpected corrected-characterization discrepancies "
+              f"({len(result['corrected_mismatch_details'])}), and a lossless ledger of {len(result['mismatch_patterns'])} "
+              "observation masks with fiber or raw-cycle mismatches. " + result["ledger_encoding"], "",
+              f"Ledger decoding mismatches: {len(result['ledger_mismatch_details'])}. Therefore the result is "
+              "not merely a count or a sample of counterexamples; every failing assignment and its entire completion set "
+              "can be reconstructed from actual enumerated data. **Correct fixed-D characterization:** shifted cycle "
+              "consistency iff completable; every nonempty fiber affine of codimension r; observed-label image affine "
+              "of codimension β₁ in its edge-label ambient space.", ""]
+    return lines
+
+
 def _completability(result):
     restricted = result["restricted_d_zero"]
-    lines = ["## 3. Deciding test — " + _verdict(result["passed"]) + " for all 512 full arrays", "",
+    lines = ["## 3. Deciding test — " + _verdict(result["passed"]) + " for all 512 full arrays (unrestricted control)", "",
+             "The fixed-D follow-up below is the clarified intended setting. The earlier unrestricted control "
+             "is retained unchanged as evidence of why that restriction is necessary.", "",
              f"**Universe:** {result['primary_universe']}. For every observation mask (512 subsets) and every "
              f"assignment of its observed bits, the program visited every one of the {result['full_arrays']} full arrays, "
              f"checking `(full & observation_mask) == observed_one_mask`. This is {result['partial_configurations']:,} "
@@ -209,7 +353,7 @@ def _completability(result):
              "vectors in GF(2)^6 and enumerate all nonempty observed edge subsets of even degree at every vertex "
              "(all cycle-space elements, including six-cycles, not just observed 2×2 squares). Compare actual existence "
              "with even XOR around each of these subsets. Incidence rank r=6−c is also cross-checked by connected components c, "
-             "including all isolated vertices. No separate definition of β is supplied: the concrete rank claim is what is tested. "
+             "including all isolated vertices. The original unrestricted brief did not separately define β; here we tested the concrete rank claim. "
              "If β denotes the component count, β−1 would be the dimension of the nonempty solution space *within* the additive model, "
              "not its codimension.", "",
              f"**Expected:** {result['expected_mismatches']} mismatches. **Actual union of mismatching partial configurations: "
@@ -275,9 +419,10 @@ def _completability(result):
         ("Exact solution sets vs independently enumerated potentials", restricted["solution_set_mismatches_against_potentials"]),
         ("Union", restricted["total_mismatches"]),
     ))
-    lines += ["The distinction is structural: if D is unconstrained, arbitrary values are legal. If a fixed nonzero D "
-              "were supplied (not tested), subtracting a particular solution would give a translate of the D=0 space; "
-              "cycle constraints would have offsets, not necessarily zero parity.", ""]
+    lines += ["The distinction is structural: if D is unconstrained, arbitrary values are legal. When D is fixed, "
+              "subtracting a particular solution gives a translate of the D=0 space. Cycle constraints have offsets, "
+              "not necessarily zero raw parity. The following fixed-D audit tests every translate explicitly.", ""]
+    lines += _fixed_d(result["fixed_d"])
     return lines
 
 
@@ -359,18 +504,23 @@ def render_report(result):
     checks = result["checks"]
     order, square, complete, rank, touch = (checks[key] for key in (
         "1_order", "2_squared", "3_completability", "4_rank_bound", "5_touch_count"))
+    fixed = complete["fixed_d"]
+    fixed_summary = (f"{_verdict(fixed['shifted_cycle_mismatches'] == 0 and fixed['observation_image_beta1_mismatches'] == 0)} "
+                     f"shifted cycles and image β₁; {_verdict(fixed['asserted_completion_fiber_beta1_passed'])} fiber β₁")
     equal_failures = sum(r["equal_tilings"]["mismatch_count"] for r in rank["by_size"])
     defect_mismatches = sum(r["defect_rank_bound"]["mismatch_count"] for r in rank["by_size"])
     defect_cases = sum(r["defect_rank_bound"]["cases_checked"] for r in rank["by_size"])
     lines = ["# Fractal claims verification", "",
              f"Base: `{result['base_branch']}` at `{result['base_commit']}`. Branch: `{result['branch']}`.", "",
+             f"Fixed-D follow-up built on prior claims-verification commit `{result['fixed_d_followup_base_commit']}`.", "",
              "Independent offline claims audit; no generation-path wiring, codec changes, approximations, or learned judges. "
              "Results are exact computations for the specified inputs and interpretations. A mathematically false claim is "
              "reported as FAIL even when the tests validating the audit itself pass.", ""]
     lines += _table(("Check", "Verdict", "Evidence"), (
         ("1. Order + addition", _verdict(order["passed"]), f"{order['mismatch_count']} contradictions; exhaustive basis; P⁴E₁₁=P⁸E₁₁=E₁₁ at L=4"),
         ("2. P²", _verdict(square["passed"]) + " under zero-padding", f"{square['mismatch_count']} mismatches"),
-        ("3. Completability", _verdict(complete["passed"]) + " unrestricted", f"{complete['total_mismatches']:,} of {complete['partial_configurations']:,} mismatch cases"),
+        ("3. Completability (unrestricted control)", _verdict(complete["passed"]) + " unrestricted", f"{complete['total_mismatches']:,} of {complete['partial_configurations']:,} mismatch cases"),
+        ("3. Fixed-D follow-up", fixed_summary, f"{fixed['shifted_cycle_mismatches']:,}/{fixed['partial_configurations']:,} cycle mismatches; {fixed['completion_fiber_beta1_mismatches']:,}/{fixed['completable_configurations']:,} fiber-codim mismatches; {fixed['observation_image_beta1_mismatches']:,}/{fixed['observation_image_patterns']:,} image-codim mismatches"),
         ("4. Rank + addition", rank["status"] + " for matrix dimensions", f"{defect_mismatches:,}/{defect_cases:,} substantive mismatches; original vacuous; {equal_failures:,} equal-tiling failures under alternate labels"),
         ("5. Touch", _verdict(touch["passed"]) + " with raw-model qualification", f"{touch['mismatch_count']} mismatches; max 4 total logical touches"),
     ))
@@ -379,8 +529,12 @@ def render_report(result):
     lines += _order(order) + _squared(square) + _completability(complete) + _rank(rank) + _touch(touch)
     lines += _verification(result)
     lines += ["## Disclaimer", "",
-              "**Assumptions.** Use binary unrestricted arrays unless a separate restricted universe is explicitly labeled; "
-              "GF(2) XOR/rank for plaquettes and graph incidence, ordinary rational (equivalently real) rank for integer "
+              "**Assumptions.** Use binary unrestricted arrays unless a separate restricted universe is explicitly labeled. "
+              "Fixed-D means the interior field is fixed while the boundary is free; each of the 32 boundary choices is "
+              "a representative of the same five-dimensional coset. In the graph audit, cycle rank β₁ means m−r "
+              "for m observed edges and GF(2) incidence rank r (all six vertices, including isolates). "
+              "Fiber codimension is measured in the five-dimensional coset, and image codimension in the m-dimensional "
+              "edge-label space. GF(2) XOR/rank for plaquettes and graph incidence, ordinary rational (equivalently real) rank for integer "
               "block counts. P places each logical field bit back at its natural coordinate. The span-2 extension uses "
               "zero padding, equal block tilings are anchored at (0,0), and the raw query experiment assumes a promised "
               "row-XOR-column commitment model with no auxiliary index. Random inputs are seeded and the exact sample pools "
@@ -388,22 +542,29 @@ def render_report(result):
               "**Alternatives rejected and why.** Periodic boundaries or retaining the lag-one boundary for the span-2 map "
               "change the operator; the latter is explicitly disproved by recorded witnesses. Replacing the 512 full arrays "
               "by only the 32 D=0 arrays would change the deciding test, so the constrained model is a separate audit rather "
-              "than a rescue of the literal claim. Calling p,q the numbers of block rows/columns gives a true but trivial "
+              "than a rescue of the literal claim. The follow-up fixes D but does not freeze the boundary as a second "
+              "constraint (that would specify a unique array rather than a coset). We do not identify the codimension "
+              "of a nonempty completion fiber with the codimension of the observed-label image: the enumeration "
+              "distinguishes r from β₁=m−r. Unshifted cycle parity is not the correct predicate for nonzero D. "
+              "Calling p,q the numbers of block rows/columns gives a true but trivial "
               "dimension bound; using them as block cell dimensions matches the prior repository counting convention. "
               "The clarified substantive bound uses matrix dimensions and the original array’s defect count. "
               "Clipped edges are reported separately; arbitrary nonuniform cuts and overlapping windows are not equal-size "
               "partitions. Logical plaquette locality does not establish a bound on compressed-record mutation or real hardware "
               "latency. The raw cross-read lower bound does not apply to indexed commitments, or to unconstrained arrays.", "",
-              "**What could be wrong.** The intended object may include hidden constraints (e.g. fixed or zero D), a different "
-              "serialization/shift convention, specific structured array families, an alternate definition of β, or a distinct "
+              "**What could be wrong.** The follow-up clarifies fixed D; other potential constraints (e.g. a prescribed boundary "
+              "in addition to D), a different serialization/shift convention, specific structured array families, "
+              "a different meaning of codimension/β, or a distinct "
               "meaning of partition. Finite enumerations prove the exact stated finite cases; code or convention errors are "
               "possible despite independent oracles, algebraic cross-checks and the cold-process repeat. The rank sample maxima "
               "are not by themselves universal maxima, and the conditional touch witness is not a general complexity theorem. "
               "The full-project test suite has separate pinned-base collection limitations.", "",
-              "**What evidence would change the verdict.** Provide a precise restriction on allowed full arrays and the "
-              "ambient space for codimension, an explicit β definition and cycle equations, a different span-2 boundary rule, "
-              "or changes to the intended count matrix/family. A restriction like D=0 already changes the "
-              "completability result to zero mismatches in this audit. If instead p,q denote block-cell dimensions, a "
+              "**What evidence would change the verdict.** The fixed-D clarification changes the cycle-consistency verdict "
+              "to a pass, but the fiber codimension is incidence rank r. If the intended β₁ claim concerns the "
+              "codimension of the image in the full observed-edge label space, it passes; if it concerns the set of "
+              "completions inside the coset, explicit counterexamples remain. Further restrictions on allowed arrays, "
+              "different cycle equations/ambient spaces, a different span-2 boundary rule, or changes to the intended "
+              "count matrix/family would define different checks. If instead p,q denote block-cell dimensions, a "
               "universal bound must account for the p=q=1 identity counterexamples. For raw correction complexity, specify the stored data structure "
               "and allowed operations. New evidence should be checked by another exact enumeration rather than by tuning the "
               "test to a desired result.", ""]

@@ -23,6 +23,7 @@ def test_requested_base_and_branch_are_pinned():
     assert audit.BASE == "51e865867e298e5abb88cff2ec5a156ebee6df8c"
     assert audit.BASE_BRANCH == "codex/fractal-round9"
     assert audit.BRANCH == "codex/fractal-claims-verify"
+    assert audit.FOLLOWUP_BASE == "e6f13b395d060785689d5c625c7cac334c2b8807"
 
 
 def test_report_renders_real_measurements_and_distinguishes_claim_failures():
@@ -35,6 +36,11 @@ def test_report_renders_real_measurements_and_distinguishes_claim_failures():
     assert "## 2. P squared — PASS" in report
     assert "## 3. Deciding test — FAIL" in report
     assert "14,384 of 19,683" in report
+    assert "Fixed-D follow-up — all 16 cosets" in report
+    assert "PASS shifted cycles and image β₁; FAIL fiber β₁" in report
+    assert "162,464/162,480 fiber-codim mismatches" in report
+    assert "10,077,696" in report
+    assert "Smallest fiber-codim counterexample" in report
     assert "## 4. Rank bound — PASS" in report
     assert "Addition 1. Convention discriminator" in report
     assert "Addition 2. Substantive defect-rank bound — PASS" in report

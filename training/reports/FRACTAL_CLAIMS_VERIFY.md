@@ -2,13 +2,16 @@
 
 Base: `codex/fractal-round9` at `51e865867e298e5abb88cff2ec5a156ebee6df8c`. Branch: `codex/fractal-claims-verify`.
 
+Fixed-D follow-up built on prior claims-verification commit `e6f13b395d060785689d5c625c7cac334c2b8807`.
+
 Independent offline claims audit; no generation-path wiring, codec changes, approximations, or learned judges. Results are exact computations for the specified inputs and interpretations. A mathematically false claim is reported as FAIL even when the tests validating the audit itself pass.
 
 | Check | Verdict | Evidence |
 | --- | --- | --- |
 | 1. Order + addition | PASS | 0 contradictions; exhaustive basis; P⁴E₁₁=P⁸E₁₁=E₁₁ at L=4 |
 | 2. P² | PASS under zero-padding | 0 mismatches |
-| 3. Completability | FAIL unrestricted | 14,384 of 19,683 mismatch cases |
+| 3. Completability (unrestricted control) | FAIL unrestricted | 14,384 of 19,683 mismatch cases |
+| 3. Fixed-D follow-up | PASS shifted cycles and image β₁; FAIL fiber β₁ | 0/314,928 cycle mismatches; 162,464/162,480 fiber-codim mismatches; 0/8,192 image-codim mismatches |
 | 4. Rank + addition | PASS for matrix dimensions | 0/25,600 substantive mismatches; original vacuous; 621 equal-tiling failures under alternate labels |
 | 5. Touch | PASS with raw-model qualification | 0 mismatches; max 4 total logical touches |
 
@@ -117,11 +120,13 @@ Explicit L=4 counterexample to the mixed rim interpretation, with each array sho
 
 The agreement is exact on the tested bases, not merely statistical agreement on random inputs. The algebra explains the result: writing row/column shifts as Sᵣ and S꜀, P=(I+Sᵣ)(I+S꜀); the shifts commute and all cross terms cancel upon squaring over GF(2).
 
-## 3. Deciding test — FAIL for all 512 full arrays
+## 3. Deciding test — FAIL for all 512 full arrays (unrestricted control)
+
+The fixed-D follow-up below is the clarified intended setting. The earlier unrestricted control is retained unchanged as evidence of why that restriction is necessary.
 
 **Universe:** All 512 unrestricted binary 3x3 arrays; no condition on D. For every observation mask (512 subsets) and every assignment of its observed bits, the program visited every one of the 512 full arrays, checking `(full & observation_mask) == observed_one_mask`. This is 19,683 partial configurations and **10,077,696** matching comparisons, not a sampling run.
 
-For each actual nonempty solution set, translate by one completion, calculate the GF(2) rank of all translated arrays, and check cardinality equals 2^rank; this proves that the set equals its affine span. Assess codimension in the nine-dimensional raw array space. Independently rank the observed-edge incidence vectors in GF(2)^6 and enumerate all nonempty observed edge subsets of even degree at every vertex (all cycle-space elements, including six-cycles, not just observed 2×2 squares). Compare actual existence with even XOR around each of these subsets. Incidence rank r=6−c is also cross-checked by connected components c, including all isolated vertices. No separate definition of β is supplied: the concrete rank claim is what is tested. If β denotes the component count, β−1 would be the dimension of the nonempty solution space *within* the additive model, not its codimension.
+For each actual nonempty solution set, translate by one completion, calculate the GF(2) rank of all translated arrays, and check cardinality equals 2^rank; this proves that the set equals its affine span. Assess codimension in the nine-dimensional raw array space. Independently rank the observed-edge incidence vectors in GF(2)^6 and enumerate all nonempty observed edge subsets of even degree at every vertex (all cycle-space elements, including six-cycles, not just observed 2×2 squares). Compare actual existence with even XOR around each of these subsets. Incidence rank r=6−c is also cross-checked by connected components c, including all isolated vertices. The original unrestricted brief did not separately define β; here we tested the concrete rank claim. If β denotes the component count, β−1 would be the dimension of the nonempty solution space *within* the additive model, not its codimension.
 
 **Expected:** 0 mismatches. **Actual union of mismatching partial configurations: 14,384 of 19,683.**
 
@@ -185,7 +190,158 @@ Re-evaluating all 19,683 partial configurations gives 10,155 completable or affi
 | Exact solution sets vs independently enumerated potentials | 0 |
 | Union | 0 |
 
-The distinction is structural: if D is unconstrained, arbitrary values are legal. If a fixed nonzero D were supplied (not tested), subtracting a particular solution would give a translate of the D=0 space; cycle constraints would have offsets, not necessarily zero parity.
+The distinction is structural: if D is unconstrained, arbitrary values are legal. When D is fixed, subtracting a particular solution gives a translate of the D=0 space. Cycle constraints have offsets, not necessarily zero raw parity. The following fixed-D audit tests every translate explicitly.
+
+### Fixed-D follow-up — all 16 cosets
+
+**Result:** shifted cycle consistency and affinity pass; the cycle-rank claim is true for the codimension of the observed-value image in the ambient edge-label space, not for the codimension of a completion fiber inside the coset. The two interpretations are checked independently below.
+
+#### Universe, boundary representatives, and enumeration scope
+
+Model: For each of the 16 fixed four-bit interior D fields, its 32-array affine coset. 4 bits: D(1,1), D(1,2), D(2,1), D(2,2), in that order, LSB first. Each D has five independent boundary bits (5 bits: X00, two row-0 XOR differences, two column-0 XOR differences); the zero-boundary reconstruction B_D is used as a canonical base. For any boundary representative B with that D, the completion universe is B⊕F where F is the 32-member flat (row-XOR-column) space. The boundary choice names a base, not an additional constraint on completions. Fixing D and the completion's boundary simultaneously would give one array.
+
+For each defect field, scan all 512 grids for the specified D: 8,192 membership checks. There are 512 total coset members across all 16 distinct cosets. Independently reconstruct all 512 (D,boundary) combinations, check the round trip, and compare the complete B⊕F list to the brute-force coset (16,384 XOR-member checks). Base/coset discrepancies: 0.
+
+For every D and every one of the 3⁹ partial configurations, scan *all* 32 members of the fixed-D coset, with no early exit. This is **314,928 distinct (D,partial) cases** and **10,077,696 brute-force coset-member comparisons**.
+
+**Every boundary choice.** Each of 512 bases equals its canonical base XOR a verified flat shift. Its entire translated 32-member coset is compared to brute force. All flat shifts and partial cases are enumerated once with equality of translated fibers and cycle predicates; every individual cycle parity offset is also checked. The remaining representative-case pairs are covered by this exact relabeling, not additional full-array scans.
+
+Directly checked 629,856 pairs of flat shifts and partial configurations (translate the entire relative fiber, including empty fibers, and check the cycle predicate). Relabeling mismatches: 0; flat-shift permutation mismatches: 0; explicit cycle-offset parity checks for flat shifts: 10,752, mismatches 0. This covers **10,077,696** (D,boundary,partial) cases, without pretending that the duplicate cosets were separately brute-scanned.
+
+#### Which codimension?
+
+For an observation mask M with m observed cells (edges), let r be the GF(2) rank of the bipartite row-column incidence matrix on all six vertices (including isolated vertices). The graph cycle rank is β₁=m−r=m−6+c, where c is its component count. This is also the number of independent affine constraints on observed labels. Enumerate every nonempty Eulerian edge subset (the full cycle space, not just 4-cycles). Given observed labels y, form z=y⊕(B|M); require XOR(z) on each cycle to be zero. Equivalently, raw observed XOR on a cycle must equal the base array XOR on that cycle. The RHS is invariant under a flat shift.
+
+There are two different spaces:
+
+- **Completion fiber:** a nonempty preimage of y inside the 5-dimensional fixed-D coset.   Its affine dimension is 5−r, so its codimension is **r**, not β₁; it has 2^(5−r) members.   Even using all six potential bits with their one-bit gauge redundancy leaves the codimension r.
+- **Observed-label image:** the set of all y attained by the coset in GF(2)^m. Its dimension   is r and its codimension in the full m-dimensional edge-label space is **β₁=m−r**.   If a single completion fiber is projected into this image, it projects to a point, whose   codimension *within* the image is r, not β₁.
+
+Compute both by brute-force solution sets and projected label sets, not just these dimension formulas. Translate each nonempty set by one of its points, rank its translated vectors, and verify size equals 2^rank. Image comparisons are counted per (D,observation pattern) because the image does not depend on the particular observed assignment.
+
+| Measured check | Distinct cases tested | Mismatches | Verdict |
+| --- | --- | --- | --- |
+| Completion iff shifted cycles agree | 314,928 | 0 | PASS |
+| Nonempty completion set affine | 162,480 | 0 | PASS |
+| Completion count formula (incl. empty) | 314,928 | 0 | PASS |
+| Exact completion sets vs translated flat fibers | 314,928 | 0 | PASS |
+| Completion fiber codim = incidence rank r | 162,480 | 0 | PASS |
+| Completion fiber codim = cycle rank β₁ (literal assertion) | 162,480 | 162,464 | FAIL |
+| Observation image affine | 8,192 | 0 | PASS |
+| Observation image dimension = incidence rank r | 8,192 | 0 | PASS |
+| Observation image codim = β₁ (image interpretation) | 8,192 | 0 | PASS |
+| Exact observed-label images vs translated flat image | 8,192 | 0 | PASS |
+
+**162,480** cases were completable and 152,448 noncompletable; all 162,480 nonempty sets were affine. Fiber-codim versus cycle-rank violations occur in 8,176 distinct (D,observation pattern) combinations, with no violation on the empty observation pattern. Empty solution sets are not affine spaces and are not scored as codimension cases. The original expected zero is achieved for shifted completability equivalence and for observed-image codimension, but not for the literal fiber-codim assertion.
+
+For comparison only, testing unshifted raw parity instead would yield 91,584 errors (45,792 false positives and 45,792 false negatives). This is not the fixed-D cycle rule.
+
+#### Per defect field
+
+D masks are decimal using the four-bit LSB-first encoding above. Each row uses all 32 boundary representatives and the same 19,683 distinct partial configurations; images use all 512 patterns.
+
+| D mask | Zero-boundary base | Members | Partial cases | Completable | Noncompletable | Shifted-cycle mismatches | Affine mismatches | Fiber r mismatches | Fiber β₁ mismatches | Image β₁ mismatches | Raw unshifted-cycle errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 000 / 000 / 000 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 0 |
+| 1 | 000 / 011 / 011 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 2 | 000 / 001 / 001 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 3 | 000 / 010 / 010 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 4 | 000 / 000 / 011 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 5 | 000 / 011 / 000 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 6 | 000 / 001 / 010 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 7 | 000 / 010 / 001 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 8 | 000 / 000 / 001 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 9 | 000 / 011 / 010 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 10 | 000 / 001 / 000 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 11 | 000 / 010 / 011 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 12 | 000 / 000 / 010 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+| 13 | 000 / 011 / 001 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 14 | 000 / 001 / 011 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 7200 |
+| 15 | 000 / 010 / 000 | 32 | 19683 | 10155 | 9528 | 0 | 0 | 0 | 10154 | 0 | 5376 |
+
+#### Boundary-expanded counts (exact verified relabeling, not additional scans)
+
+| Quantity | Representative-expanded count |
+| --- | --- |
+| completable | 5,199,360 |
+| completion affine mismatches | 0 |
+| completion fiber beta1 mismatches | 5,198,848 |
+| completion fiber incidence rank mismatches | 0 |
+| noncompletable | 4,878,336 |
+| observation image beta1 mismatches | 0 |
+| observation image pattern cases | 262,144 |
+| shifted cycle mismatches | 0 |
+| total | 10,077,696 |
+| unshifted cycle mismatches | 2,930,688 |
+
+#### Smallest fiber-codim counterexample
+
+D mask 0, D=00 / 00. Canonical zero-boundary base B=000 / 000 / 000 (mask 0).
+
+Observed partial y=`0?? / ??? / ???` (observation mask 1, observed-one mask 0); relative y⊕B=`0?? / ??? / ???` (observed-one mask 0). `?` denotes an unobserved cell.
+
+m=1, r=1, β₁=0. Cycle masks `[]`, raw parities `[]`, base parities `[]`, relative parities `[]`. The 16 brute-force completions are listed in full below.
+
+| Full-array mask | Complete array (row strings) |
+| --- | --- |
+| 0 | 000 / 000 / 000 |
+| 56 | 000 / 111 / 000 |
+| 78 | 011 / 100 / 100 |
+| 118 | 011 / 011 / 100 |
+| 146 | 010 / 010 / 010 |
+| 170 | 010 / 101 / 010 |
+| 220 | 001 / 110 / 110 |
+| 228 | 001 / 001 / 110 |
+| 284 | 001 / 110 / 001 |
+| 292 | 001 / 001 / 001 |
+| 338 | 010 / 010 / 101 |
+| 362 | 010 / 101 / 101 |
+| 398 | 011 / 100 / 011 |
+| 438 | 011 / 011 / 011 |
+| 448 | 000 / 000 / 111 |
+| 504 | 000 / 111 / 111 |
+
+Actual completion dimension 4, actual fiber codimension **1** in dimension 5 versus claimed β₁=**0**. The observed image has dimension 1, codimension 0 in GF(2)^1, agreeing with β₁. Its observed-one masks are `[0, 1]`. Relative completion masks are `[0, 56, 78, 118, 146, 170, 220, 228, 284, 292, 338, 362, 398, 438, 448, 504]`.
+
+#### Cyclic fiber-codim counterexample
+
+D mask 0, D=00 / 00. Canonical zero-boundary base B=000 / 000 / 000 (mask 0).
+
+Observed partial y=`00? / 00? / ???` (observation mask 27, observed-one mask 0); relative y⊕B=`00? / 00? / ???` (observed-one mask 0). `?` denotes an unobserved cell.
+
+m=4, r=3, β₁=1. Cycle masks `[27]`, raw parities `[0]`, base parities `[0]`, relative parities `[0]`. The 4 brute-force completions are listed in full below.
+
+| Full-array mask | Complete array (row strings) |
+| --- | --- |
+| 0 | 000 / 000 / 000 |
+| 228 | 001 / 001 / 110 |
+| 292 | 001 / 001 / 001 |
+| 448 | 000 / 000 / 111 |
+
+Actual completion dimension 2, actual fiber codimension **3** in dimension 5 versus claimed β₁=**1**. The observed image has dimension 3, codimension 1 in GF(2)^4, agreeing with β₁. Its observed-one masks are `[0, 3, 9, 10, 17, 18, 24, 27]`. Relative completion masks are `[0, 228, 292, 448]`.
+
+#### Nonzero-D shifted-cycle witness and counterexample
+
+D mask 1, D=10 / 00. Canonical zero-boundary base B=000 / 011 / 011 (mask 432).
+
+Observed partial y=`10? / 00? / ???` (observation mask 27, observed-one mask 1); relative y⊕B=`10? / 01? / ???` (observed-one mask 17). `?` denotes an unobserved cell.
+
+m=4, r=3, β₁=1. Cycle masks `[27]`, raw parities `[1]`, base parities `[1]`, relative parities `[0]`. The 4 brute-force completions are listed in full below.
+
+| Full-array mask | Complete array (row strings) |
+| --- | --- |
+| 1 | 100 / 000 / 000 |
+| 229 | 101 / 001 / 110 |
+| 293 | 101 / 001 / 001 |
+| 449 | 100 / 000 / 111 |
+
+Actual completion dimension 2, actual fiber codimension **3** in dimension 5 versus claimed β₁=**1**. The observed image has dimension 3, codimension 1 in GF(2)^4, agreeing with β₁. Its observed-one masks are `[1, 2, 8, 11, 16, 19, 25, 26]`. Relative completion masks are `[113, 149, 341, 433]`.
+
+#### Complete machine-readable evidence
+
+The JSON `checks.3_completability.fixed_d` records the complete coset, ordered boundary bases and counts for each D, plus exact counterexamples, all unexpected corrected-characterization discrepancies (0), and a lossless ledger of 511 observation masks with fiber or raw-cycle mismatches. Grouped by observation mask. Let I be relative_completable_observed_one_masks (all = all submasks of observation_mask). For each listed fiber_beta1_mismatch_D_masks entry, all and only mismatching observed-one masks are v XOR (per_D canonical_base_mask & observation_mask) for v in I. For each unshifted_cycle_mismatch_D_masks entry, the exact mismatching observed-one masks are the symmetric difference between I and that translated set. This ledger was decoded and compared with the individually encountered brute-force mismatch lists for every D and mask. Complete solution sets can be recovered from per_D full_coset_masks by filtering x & observation_mask == observed_one_mask.
+
+Ledger decoding mismatches: 0. Therefore the result is not merely a count or a sample of counterexamples; every failing assignment and its entire completion set can be reconstructed from actual enumerated data. **Correct fixed-D characterization:** shifted cycle consistency iff completable; every nonempty fiber affine of codimension r; observed-label image affine of codimension β₁ in its edge-label ambient space.
 
 ## 4. Rank bound — PASS (clarified p,q = count matrix dimensions)
 
@@ -531,8 +687,8 @@ python -m training.fractal.claims_verify --record-tests
 
 Two independent Python processes; deep equality and SHA-256 of canonical JSON of every measurement field, including all mismatch records. Test logs are separate and not part of measurement equality.
 
-- First SHA-256: `d5e1512b46f0b32e2800f230500f83627a16c32283bbf782b9190436629c430e`
-- Second SHA-256: `d5e1512b46f0b32e2800f230500f83627a16c32283bbf782b9190436629c430e`
+- First SHA-256: `bde7b072038de311c3780fb3f31ef8347eb5771b6c61a6673113efc2f97ac3d7`
+- Second SHA-256: `bde7b072038de311c3780fb3f31ef8347eb5771b6c61a6673113efc2f97ac3d7`
 - All measurement fields equal: **True**.
 
 The canonical digest uses sorted keys, compact JSON separators and UTF-8 encoding for the complete measurement object before adding `reproducibility` and `verification`; timings and test log text are not measurement results.
@@ -548,8 +704,8 @@ Exit code: **0**.
 stdout:
 
 ```text
-.....................                                                    [100%]
-21 passed in 7.50s
+.........................                                                [100%]
+25 passed in 9.32s
 ```
 
 stderr: (empty)
@@ -565,8 +721,8 @@ Exit code: **0**.
 stdout:
 
 ```text
-.....................                                                    [100%]
-21 passed in 7.40s
+.........................                                                [100%]
+25 passed in 9.09s
 ```
 
 stderr: (empty)
@@ -582,11 +738,12 @@ Exit code: **0**.
 stdout:
 
 ```text
-................................................................ [ 29%]
-.......................................................... [ 55%]
-........................................................................ [ 88%]
-..........................                                               [100%]
-220 passed, 166 subtests passed in 143.11s (0:02:23)
+................................................................ [ 28%]
+............................. [ 41%]
+............................. [ 54%]
+........................................................................ [ 86%]
+..............................                                           [100%]
+224 passed, 166 subtests passed in 143.00s (0:02:22)
 ```
 
 stderr: (empty)
@@ -666,7 +823,7 @@ ERROR tests/test_hours.py - FileNotFoundError: [Errno 2] No such file or dire...
 ERROR tests/test_slice_deadline.py - FileNotFoundError: [Errno 2] No such fil...
 ERROR tests/test_talk_saved.py - FileNotFoundError: [Errno 2] No such file or...
 !!!!!!!!!!!!!!!!!!! Interrupted: 4 errors during collection !!!!!!!!!!!!!!!!!!!!
-4 errors in 4.31s
+4 errors in 4.00s
 ```
 
 stderr: (empty)
@@ -675,10 +832,10 @@ A full-project pass is **not** claimed. The pinned base was also checked before 
 
 ## Disclaimer
 
-**Assumptions.** Use binary unrestricted arrays unless a separate restricted universe is explicitly labeled; GF(2) XOR/rank for plaquettes and graph incidence, ordinary rational (equivalently real) rank for integer block counts. P places each logical field bit back at its natural coordinate. The span-2 extension uses zero padding, equal block tilings are anchored at (0,0), and the raw query experiment assumes a promised row-XOR-column commitment model with no auxiliary index. Random inputs are seeded and the exact sample pools are reproducible; rank results do not exhaust all 2^(L²) arrays.
+**Assumptions.** Use binary unrestricted arrays unless a separate restricted universe is explicitly labeled. Fixed-D means the interior field is fixed while the boundary is free; each of the 32 boundary choices is a representative of the same five-dimensional coset. In the graph audit, cycle rank β₁ means m−r for m observed edges and GF(2) incidence rank r (all six vertices, including isolates). Fiber codimension is measured in the five-dimensional coset, and image codimension in the m-dimensional edge-label space. GF(2) XOR/rank for plaquettes and graph incidence, ordinary rational (equivalently real) rank for integer block counts. P places each logical field bit back at its natural coordinate. The span-2 extension uses zero padding, equal block tilings are anchored at (0,0), and the raw query experiment assumes a promised row-XOR-column commitment model with no auxiliary index. Random inputs are seeded and the exact sample pools are reproducible; rank results do not exhaust all 2^(L²) arrays.
 
-**Alternatives rejected and why.** Periodic boundaries or retaining the lag-one boundary for the span-2 map change the operator; the latter is explicitly disproved by recorded witnesses. Replacing the 512 full arrays by only the 32 D=0 arrays would change the deciding test, so the constrained model is a separate audit rather than a rescue of the literal claim. Calling p,q the numbers of block rows/columns gives a true but trivial dimension bound; using them as block cell dimensions matches the prior repository counting convention. The clarified substantive bound uses matrix dimensions and the original array’s defect count. Clipped edges are reported separately; arbitrary nonuniform cuts and overlapping windows are not equal-size partitions. Logical plaquette locality does not establish a bound on compressed-record mutation or real hardware latency. The raw cross-read lower bound does not apply to indexed commitments, or to unconstrained arrays.
+**Alternatives rejected and why.** Periodic boundaries or retaining the lag-one boundary for the span-2 map change the operator; the latter is explicitly disproved by recorded witnesses. Replacing the 512 full arrays by only the 32 D=0 arrays would change the deciding test, so the constrained model is a separate audit rather than a rescue of the literal claim. The follow-up fixes D but does not freeze the boundary as a second constraint (that would specify a unique array rather than a coset). We do not identify the codimension of a nonempty completion fiber with the codimension of the observed-label image: the enumeration distinguishes r from β₁=m−r. Unshifted cycle parity is not the correct predicate for nonzero D. Calling p,q the numbers of block rows/columns gives a true but trivial dimension bound; using them as block cell dimensions matches the prior repository counting convention. The clarified substantive bound uses matrix dimensions and the original array’s defect count. Clipped edges are reported separately; arbitrary nonuniform cuts and overlapping windows are not equal-size partitions. Logical plaquette locality does not establish a bound on compressed-record mutation or real hardware latency. The raw cross-read lower bound does not apply to indexed commitments, or to unconstrained arrays.
 
-**What could be wrong.** The intended object may include hidden constraints (e.g. fixed or zero D), a different serialization/shift convention, specific structured array families, an alternate definition of β, or a distinct meaning of partition. Finite enumerations prove the exact stated finite cases; code or convention errors are possible despite independent oracles, algebraic cross-checks and the cold-process repeat. The rank sample maxima are not by themselves universal maxima, and the conditional touch witness is not a general complexity theorem. The full-project test suite has separate pinned-base collection limitations.
+**What could be wrong.** The follow-up clarifies fixed D; other potential constraints (e.g. a prescribed boundary in addition to D), a different serialization/shift convention, specific structured array families, a different meaning of codimension/β, or a distinct meaning of partition. Finite enumerations prove the exact stated finite cases; code or convention errors are possible despite independent oracles, algebraic cross-checks and the cold-process repeat. The rank sample maxima are not by themselves universal maxima, and the conditional touch witness is not a general complexity theorem. The full-project test suite has separate pinned-base collection limitations.
 
-**What evidence would change the verdict.** Provide a precise restriction on allowed full arrays and the ambient space for codimension, an explicit β definition and cycle equations, a different span-2 boundary rule, or changes to the intended count matrix/family. A restriction like D=0 already changes the completability result to zero mismatches in this audit. If instead p,q denote block-cell dimensions, a universal bound must account for the p=q=1 identity counterexamples. For raw correction complexity, specify the stored data structure and allowed operations. New evidence should be checked by another exact enumeration rather than by tuning the test to a desired result.
+**What evidence would change the verdict.** The fixed-D clarification changes the cycle-consistency verdict to a pass, but the fiber codimension is incidence rank r. If the intended β₁ claim concerns the codimension of the image in the full observed-edge label space, it passes; if it concerns the set of completions inside the coset, explicit counterexamples remain. Further restrictions on allowed arrays, different cycle equations/ambient spaces, a different span-2 boundary rule, or changes to the intended count matrix/family would define different checks. If instead p,q denote block-cell dimensions, a universal bound must account for the p=q=1 identity counterexamples. For raw correction complexity, specify the stored data structure and allowed operations. New evidence should be checked by another exact enumeration rather than by tuning the test to a desired result.
