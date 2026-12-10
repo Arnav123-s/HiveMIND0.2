@@ -59,35 +59,43 @@ def _boundary_stats(stream):
     return result
 
 
-def _coded_option(grid, mode, table=None):
-    bits = codec.encode(grid, mode, table=table)
-    if codec.decode(bits, table=table) != grid:
+def _coded_option(grid, mode, table=None, *, force_single=False):
+    bits = codec.encode(grid, mode, table=table, force_single=force_single)
+    if codec.decode(bits, table=table, force_single=force_single) != grid:
         raise AssertionError("invalid coded boundary candidate")
     return Option(mode, bits, SCALES)
 
 
-def menus(stream):
-    """Recompute the exact round-10 candidate population and all frozen fits."""
+def menus(stream, *, force_single=False):
+    """Recompute the round-10 menus and fits, optionally ablated to state 0.
+
+    Control populations, fit quantization, table widths, tags and boundary
+    coding are unchanged; only the interior probability context is pooled.
+    The matching round-10 measurement audits all regenerated legacy and
+    contextual record prices in either regime.
+    """
     labels, grids = zip(*stream)
     legacy = tuple(round9.candidate_options(grid) for grid in grids)
     baseline = round9.allocate(legacy, labels, BUDGET)
     pops = {"all": tuple(range(len(stream))),
             "round9_survivors": tuple(i for i, o in enumerate(baseline) if o.score == 5),
             "nonzero_D_population": tuple(i for i, g in enumerate(grids) if transform(g)[1])}
-    fits = round10.fit_tables(grids, pops)
-    old = json.loads((REPORT_DIR / "fractal_round10.json").read_text())["measurement"]["streams"]["S1"]
+    fits = round10.fit_tables(grids, pops, force_single=force_single)
+    reference = "S1_single_state_control" if force_single else "S1"
+    old = json.loads((REPORT_DIR / "fractal_round10.json").read_text())["measurement"]["streams"][reference]
     if round10.canonical(fits) != round10.canonical(old["table_candidates"]):
         raise AssertionError("round-10 fitted tables/populations changed")
-    kt = tuple(round10.contextual_option(g, "KT3") for g in grids)
-    coded_kt = {i: _coded_option(g, "CodedKT3") for i,g in enumerate(grids) if labels[i] == "jagged"}
+    kt = tuple(round10.contextual_option(g, "KT3", force_single=force_single) for g in grids)
+    coded_kt = {i: _coded_option(g, "CodedKT3", force_single=force_single)
+                for i,g in enumerate(grids) if labels[i] == "jagged"}
     per_mode = {}
     coded_mode = {}
     for mode, variants in fits.items():
         for variant in variants:
             table = variant["table"]
             key = mode, variant["population"]
-            per_mode[key] = tuple(round10.contextual_option(g,mode,table) for g in grids)
-            coded_mode[key] = {i: _coded_option(g, "Coded"+mode, table)
+            per_mode[key] = tuple(round10.contextual_option(g,mode,table,force_single=force_single) for g in grids)
+            coded_mode[key] = {i: _coded_option(g, "Coded"+mode, table, force_single=force_single)
                                for i,g in enumerate(grids) if labels[i] == "jagged"}
     for v3, v24 in product(fits["Frozen3"], fits["Frozen24"]):
         variants = {"Frozen3": v3, "Frozen24": v24}
@@ -110,10 +118,10 @@ def menus(stream):
         yield scenario, tables, rows, augmented
 
 
-def _verify(solution, tables, stream, scenario):
+def _verify(solution, tables, stream, scenario, *, force_single=False):
     allocation = solution["allocation"]
     data = wire.encode_stream(allocation, tables)
-    decoded = wire.decode_stream(data, count=len(stream))
+    decoded = wire.decode_stream(data, count=len(stream), force_single=force_single)
     acc = decoded.accounting
     measured = wire.evaluate(decoded, stream)
     assert measured["exact_pattern_scales"] == solution["score"]
@@ -130,13 +138,14 @@ def _verify(solution, tables, stream, scenario):
             kw = {"table":decoded.tables.get(wire.table_mode(rec.mode))}
             if rec.mode == "StreamKT24":
                 kw["weights"] = weights
-            ledger = codec.ledger(rec.record,rec.grid,**kw)
+            ledger = codec.ledger(rec.record,rec.grid,force_single=force_single,**kw)
             ledger = {k:v for k,v in ledger.items() if k != "total_bits"}
             boundary_mode = codec.boundary_mode(rec.record)
             if rec.mode == "StreamKT24":
                 # Ledger uses a copy; replay the actual selected cell to advance
                 # the pricing state and verify the byte-derived grid again.
-                check = codec.encode(rec.grid,rec.mode,weights=weights,boundary_mode=boundary_mode)
+                check = codec.encode(rec.grid,rec.mode,weights=weights,boundary_mode=boundary_mode,
+                                     force_single=force_single)
                 assert check == rec.record
         else:
             ledger = round10.record_ledger(option,rec.grid)

@@ -14,6 +14,10 @@ No source-fitted boundary statistics or cross-line past are needed. Interior
 StreamKT24 uses round 10's 24 causal contexts; its caller maintains the same
 24 pairs of odd KT weights from stream start to end, updating only for this
 mode. No pattern-specific reset, transmitted counts or source-side training.
+
+The externally configured force_single control, as in round 10, uses only
+interior context 0. It preserves every tag, table width, boundary model and
+arithmetic interval rule; even StreamKT24 updates only one shared KT pair.
 """
 from __future__ import annotations
 
@@ -132,7 +136,7 @@ def boundary_cell(boundary, size=SIDE):
     return interval.cell()
 
 
-def _encode(grid, name, table, weights, boundary_choice, *, with_ledger):
+def _encode(grid, name, table, weights, boundary_choice, *, with_ledger, force_single=False):
     grid = old._binary_grid(grid)
     side = len(grid)
     local, adaptive = _parameters(name, table, weights)
@@ -161,7 +165,7 @@ def _encode(grid, name, table, weights, boundary_choice, *, with_ledger):
         _boundary_encode(interval, boundary, side)
         if with_ledger:
             boundary_bits = len(interval.cell())
-    for context, bit in prior.context_symbols(grid, CONTEXTS[name]):
+    for context, bit in prior.context_symbols(grid, CONTEXTS[name], force_single=force_single):
         interval.append(bit, local[context], adaptive)
     payload = interval.cell()
     record = prefix + payload
@@ -182,9 +186,10 @@ def _encode(grid, name, table, weights, boundary_choice, *, with_ledger):
     return record, charge
 
 
-def encode(grid, mode, table=None, weights=None, boundary_mode="coded"):
+def encode(grid, mode, table=None, weights=None, boundary_mode="coded", *, force_single=False):
     """Emit actual bits and update supplied stream weights on success."""
-    return _encode(grid, mode, table, weights, boundary_mode, with_ledger=False)
+    return _encode(grid, mode, table, weights, boundary_mode, with_ledger=False,
+                   force_single=force_single)
 
 
 
@@ -198,7 +203,7 @@ def boundary_interval(boundary, size=SIDE):
     return interval.lo, interval.hi, interval.denominator
 
 
-def counting_candidate(boundary, symbols, weights, chain_interval=None):
+def counting_candidate(boundary, symbols, weights, chain_interval=None, *, force_single=False):
     """Cheapest StreamKT24 wire (raw/zero or chain), given cached source symbols.
 
     Computes the interior interval once, then composes the chain interval
@@ -211,7 +216,7 @@ def counting_candidate(boundary, symbols, weights, chain_interval=None):
     local = [pair[:] for pair in weights]
     lo, hi, denominator = 0, 1, 1
     for context, bit in symbols:
-        pair = local[context]
+        pair = local[0 if force_single else context]
         total = pair[0] + pair[1]
         split = lo * total + (hi - lo) * pair[0]
         if bit:
@@ -234,16 +239,16 @@ def counting_candidate(boundary, symbols, weights, chain_interval=None):
     return min((raw, coded), key=lambda record: (len(record), record))
 
 
-def best_counting_record(grid, weights, symbols=None):
+def best_counting_record(grid, weights, symbols=None, *, force_single=False):
     """Cheapest actual counting record, updating persistent weights once."""
     grid = old._binary_grid(grid)
     boundary, _ = old.transform(grid)
     if symbols is None:
         symbols = prior.context_symbols(grid, 24)
-    return counting_candidate(boundary, symbols, weights)
+    return counting_candidate(boundary, symbols, weights, force_single=force_single)
 
 
-def ledger(record, grid, table=None, weights=None):
+def ledger(record, grid, table=None, weights=None, *, force_single=False):
     """Audit an exact record using its decoded grid and pre-record KT weights.
 
     The input weights are not modified. For a joint cell, the boundary is
@@ -253,7 +258,8 @@ def ledger(record, grid, table=None, weights=None):
     name = mode(record)
     replay_weights = None if weights is None else [list(pair) for pair in weights]
     expected, charge = _encode(grid, name, table, replay_weights,
-                               boundary_mode(record), with_ledger=True)
+                               boundary_mode(record), with_ledger=True,
+                               force_single=force_single)
     if record != expected:
         raise ValueError("record does not match canonical encoding of decoded grid")
     return charge
@@ -285,7 +291,7 @@ class _Inverse:
             raise ValueError("arithmetic cell crosses decoded interval boundary")
 
 
-def decode(record, table=None, weights=None, *, size=SIDE):
+def decode(record, table=None, weights=None, *, size=SIDE, force_single=False):
     """Reconstruct only from stored bits, already-decoded symbols and weights.
 
     The inverse never reads encoder-side source contexts or boundary symbols.
@@ -326,7 +332,9 @@ def decode(record, table=None, weights=None, *, size=SIDE):
         for j in range(1, size):
             northwest, north, west = grid[i-1][j-1], grid[i-1][j], grid[i][j-1]
             context = (north ^ northwest) + (west ^ northwest)
-            if CONTEXTS[name] == 24:
+            if force_single:
+                context = 0
+            elif CONTEXTS[name] == 24:
                 ur = north ^ grid[i-1][j+1] if j+1 < size else 0
                 context = 8*context + 4*ur + 2*northwest + previous_d
             bit = inverse.take(local[context], adaptive)

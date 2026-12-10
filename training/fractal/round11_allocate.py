@@ -45,14 +45,16 @@ class CountingCandidates:
         return len(self.rows)
 
 
-def counting_candidates(stream):
+def counting_candidates(stream, *, force_single=False):
     """Precompute actual cheapest wire records, conditioned on each history.
 
     Masks use bits in jagged-slot order, not absolute slot order. The KT
     integer prior weights are 2*n+1; counts add regardless of the order of
     previous records, so they are exactly determined by the history mask.
     Source-derived counts are used *only* to construct priced candidates;
-    the stream decoder instead replays selected records from bytes.
+    the stream decoder instead replays selected records from bytes. The
+    single-state control forces every interior symbol into context 0 while
+    leaving the same history and coding machinery in place.
     """
     from . import round11_codec
 
@@ -67,7 +69,7 @@ def counting_candidates(stream):
             rows.append({})
             continue
         remaining -= 1
-        symbols = tuple(round10_codec.context_symbols(grid, 24))
+        symbols = tuple(round10_codec.context_symbols(grid, 24, force_single=force_single))
         boundary, _ = round7_codec.transform(grid)
         chain_interval = round11_codec.boundary_interval(boundary)
         counts = [0] * 48
