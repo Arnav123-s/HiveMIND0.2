@@ -385,3 +385,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-09 23:34 H: claim fractal-round8. Owner-requested standalone hybrid plaquette/exception record, exact four-way allocation, fixed S1–S3 lines, crossover and deterministic repeat; no generation-path change.
 
 - 2026-12-09 23:42 H: done fractal-round8. S1 FAIL 144/160 at 2,461 bits; S2 FAIL 138/160 at 2,507 bits (5/16 noisy P/H); S3 PASS 160/160 at 1,482 bits. Exact all-F lower-bound certificate makes S1 (≥2,637 bits) and S2 (≥2,790 bits) infeasible at 2,560 under the pinned record format. All 288 stream lossless candidates and 96 fallback candidates verified; crossover pool 192 observations also checked. Two identical non-runtime measurements; 24 new tests and 171 fractal tests pass (166 subtests); full-suite collection blocked by unchanged pinned-base fixtures.
+
+- 2026-12-10 00:30 H: claim fractal-round10. Owner-requested exact causal plaquette coding, measured frontiers and nulls on pinned round-9 fixtures; verify actual bytes, deterministic repeat and tests, with no generation-path change.
+
+- 2026-12-10 00:38 H: done fractal-round10. S1 147→156/160 indexed (2,530 bits, 15-bit Frozen3 table), full-retention minimum 3,340→2,698; standalone charged byte budget 142→151. S3 160/160, S2 153→154. Full context-removed frontier identical; KT shuffle p=.001; actual independent byte decode, identical fresh runs; 199 prior and 24 new fractal tests pass (166 subtests); full-suite collection blocked by unchanged missing pinned-base fixtures.
