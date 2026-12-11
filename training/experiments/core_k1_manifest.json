@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "base": "5cca0d7ec27b2463e76cca00ffa2f8cb6d45cb21",
+  "trainer": "bin-muonbivote",
+  "dim": 64,
+  "gamma": 0.98,
+  "tau": 64,
+  "seeds": [101, 202, 303],
+  "a_steps": 400,
+  "b_steps": 400,
+  "batch": 64,
+  "context": 8,
+  "patterns_per_stream": 48,
+  "mastery": 0.9,
+  "half_life_sustain": 5,
+  "pass_line": "All three seeds: zero inconsistent causal prefix targets; A accuracy >=90% at A/B boundary and B reaches >=90%; no-training A repeat churn exactly 0; full-state restore/install and next-update replay bit-exact; all trace rows independently validated; actual Colab T4 deterministic runtime. Half-life may be right-censored and forgetting is not a harness failure.",
+  "fail_line": "Any missing seed, contradiction, A or B mastery failure, nonzero no-training churn, restore/replay mismatch, invalid or incomplete trace, non-T4/non-deterministic execution, or exception invalidates the harness. Report NOT RUN if blocked before execution, not a model failure."
+}
