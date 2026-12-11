@@ -45,8 +45,9 @@ Read `engine.plan().decode` and `engine.plan().prefill` for the selected setting
 * Startup times legal backends on a cached decode step and a chunk of all four
   prefill projection shapes, separately. Probes leave KV state intact. Counts
   include powers of two and the limit, plus three on four-core machines. The
-  tuner compares warmed medians, rechecks the top two prefill candidates
-  in separate intervals and stops scheduling probes after 1.55 s.
+  tuner compares the lower quartile of warmed latencies to reduce scheduler
+  noise (median for fewer than eight timings). It rechecks both finalists per
+  workload in separate intervals and stops scheduling probes after 1.55 s.
   An in-flight probe can still finish. Each model locks its choices. A
   process-local cache reuses the most recent plan across loads with the same
   CPU mask, effective limits, weights and workload in the same binary. Reload

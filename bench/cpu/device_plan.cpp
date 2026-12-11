@@ -241,12 +241,17 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
         std::sort(t.times.begin(), t.times.end());
     };
     if (trials.size() > 2) {
-        const auto slice = Milliseconds(std::min<std::size_t>(85, 1150 / trials.size()));
+        const auto slice = Milliseconds(std::min<std::size_t>(85, 1000 / trials.size()));
         for (auto& t : trials) measure(t, slice);
 
-        auto faster = [](const Trial* a, const Trial* b) {
-            return a->times[a->times.size() / 2] < b->times[b->times.size() / 2];
+        // Wall-time samples can include scheduler stalls. The lower quartile
+        // estimates uncontended latency without trusting a single best sample.
+        // For very short series there is too little evidence to discard half.
+        auto latency = [](const Trial* trial) {
+            const auto n = trial->times.size();
+            return trial->times[n < 8 ? n / 2 : n / 4];
         };
+        auto faster = [&](const Trial* a, const Trial* b) { return latency(a) < latency(b); };
         for (bool prefill : {false, true}) {
             std::vector<Trial*> ranked;
             for (auto& t : trials) {
@@ -254,11 +259,10 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
             }
             if (ranked.empty()) continue;
             std::stable_sort(ranked.begin(), ranked.end(), faster);
-            // A single short projection burst can catch a wider team while
-            // the scheduler is still migrating workers. Confirm the fastest
-            // two over separated intervals before locking the prefill count.
-            if (prefill && cpu.workers > 1 && ranked.size() > 1) {
-                for (int i : {0, 1, 0, 1}) measure(*ranked[i], Milliseconds(75));
+            // Give both finalists two more separate intervals to recover
+            // from transient contention before locking each workload.
+            if (cpu.workers > 1 && ranked.size() > 1) {
+                for (int i : {0, 1, 0, 1}) measure(*ranked[i], Milliseconds(55));
                 std::stable_sort(ranked.begin(), ranked.end(), faster);
             }
             (prefill ? result.prefill : result.decode) = ranked.front()->choice;
