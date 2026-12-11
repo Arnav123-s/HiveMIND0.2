@@ -129,3 +129,22 @@ fixed, so this floor does not shrink with seed count.
   an A lower bound above the ceiling, or a measured cost breach.
 * **INCONCLUSIVE** covers other complete comparisons. Invalid inputs, missing
   arms, timeouts, broken matches or nonfinite scores abort without a quality verdict.
+
+## Long Colab runs
+
+The notebook's optional **PERSIST** setting stores the receipts and plan in
+`MyDrive/k15-c1-results`. Choose it at first calibration and on each subsequent
+visit. A resumed session must match the receipts' CPU model and software. Use
+one writer and the same notebook version throughout. `MAX_BLOCKS` can bound the
+work per visit without changing the design. The default zero runs the rest.
+Without persistence, the runtime's temporary directory disappears on reset.
+
+The equivalent local resumable entry point after VERIFY is
+`python training/experiments/k15_c1/sessions/screen.py --out runs/k15-c1 --blocks 1`.
+Choose either this driver or one-shot SCREEN for a given output directory.
+The driver checks the same locks and uses the same workers. Each two-pair
+block starts at an even index to preserve arm order. It chains receipt hashes,
+repeats only interrupted blocks and calls the verdict function once after
+all pairs, including an odd final seed, have completed. Run
+`python training/experiments/k15_c1/sessions/check_resume.py` to exercise
+interruption, corruption and duplicate-decision handling on synthetic rows.

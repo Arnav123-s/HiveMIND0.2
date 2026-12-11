@@ -367,3 +367,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 20:43 UTC M: done K15. Ranked three binary changes with five-pair CPU screens. Embedded preflight passed from both downloaded and local data. Quality trials remain proposed.
 
 - 2026-12-11 21:04 UTC M: claim K15-C1. Build the isolated previous-byte shift CPU harness with independent controls, pre-flight tests and calibration.
+
+- 2026-12-11 21:28 UTC M: done K15-C1. Eight live unit tests and both packed engines passed. Five A/A pairs took 222.39 s elapsed, macro SD 59.755 pp, locked 2,455 pairs. See results/k15-c1-byte-shift/. SCREEN remains off.

@@ -9,6 +9,8 @@ from sources import HERE, code, inputs, sha
 output = HERE.parents[2] / "colab" / "HiveMIND_K15_C1_byte_shift.ipynb"
 payload = io.BytesIO()
 with zipfile.ZipFile(payload, "w") as z:
+    for f in sorted((HERE / "sessions").glob("*.py")):
+        z.writestr(zipfile.ZipInfo("sessions/"+f.name), f.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     for name, data in sorted([*code(), *(("upstream/"+n, b) for n, b in inputs())]):
         z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
 blob = payload.getvalue()
@@ -28,7 +30,12 @@ cell("""
 Choose **Runtime → Change runtime type → CPU**. Run all cells for pre-flight, independent
 control calibration and lock verification. SCREEN stays off until you enable the last form.
 The bundle contains the harness and the four pinned source snapshots needed here. No repository
-credentials or Drive mount are required. Only the checksum-verified Gutenberg ZIP is downloaded.
+credentials or Drive mount are required for a temporary trial. Only the checksum-verified
+Gutenberg ZIP is downloaded. **For a long screen**, enable persistence in the first
+cell on every visit. Use the same folder and only one notebook at a time. Existing
+receipts will be verified and reused on a matching CPU model and software stack.
+The local control study locked 2,455 pairs. Plan for multiple sessions if Colab
+also measures a large spread.
 
 The two full-width workers run five updates each on one core. Leave time for both packed CPU
 engines and ten full control runs. Colab CPU speed varies. Use a fresh runtime and leave it
@@ -36,6 +43,7 @@ idle during measurements. Results go into a new temporary directory printed belo
 """, "markdown")
 
 cell("""
+PERSIST = False #@param {type:"boolean"}
 import base64, hashlib, importlib.util, io, json, os, pathlib, shutil, subprocess, sys, tempfile, zipfile
 if os.environ.get("COLAB_GPU", "0") not in ("0", "") or pathlib.Path("/dev/nvidia0").exists():
     raise RuntimeError("Switch to a CPU runtime before running K15.")
@@ -48,7 +56,11 @@ for package in ("numpy", "scipy", "torch"):
         raise RuntimeError("Install the standard Colab CPU package " + package)
 root = pathlib.Path(tempfile.mkdtemp(prefix="k15-c1-"))
 out = root / "results"
-print(root)
+if PERSIST:
+    from google.colab import drive
+    drive.mount("/content/drive")
+    out = pathlib.Path("/content/drive/MyDrive/k15-c1-results")
+print(root, out)
 """)
 cell('''#@title Restore pinned source files
 payload = base64.b64decode("''' + base64.b64encode(blob).decode() + '''")
@@ -71,7 +83,11 @@ Each row begins with its own current byte. The switch-off path must match stock 
 30 updates and a checkpoint reload. The five-step checkpoint feeds the two packed engines.
 A failed assertion stops the run. Caps apply to individual training phases, prefill and decode.
 """, "markdown")
-cell('run("PREFLIGHT")')
+cell('''subprocess.run([sys.executable, "sessions/check_resume.py"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+if not (out / "preflight.json").exists():
+    run("PREFLIGHT")
+else:
+    print("Existing pre-flight will be checked by VERIFY.")''')
 cell("""
 ## 2 · CALIBRATE
 
@@ -81,7 +97,8 @@ for +0.030 bpb and +3 pp against zero. The confidence-bound PASS rule is stricte
 At true effects exactly on the bars, 80% PASS probability is impossible.
 The component rule uses confidence limits and a loss tolerance of at least 3.162 pp.
 """, "markdown")
-cell('''run("CALIBRATE")
+cell('''if not (out / "calibration.json").exists():
+    run("CALIBRATE")
 run("VERIFY")
 cal = receipt("calibration")
 print("Seconds", cal["wall_s"], "Within five minutes", cal["within_5min_wall"])
@@ -89,14 +106,19 @@ print("Locked SCREEN pairs", cal["result"]["lock"]["n"])''')
 cell("""
 ## 3 · SCREEN once
 
-Enable the checkbox below and run this cell after calibration. A second launch into the
-same folder is refused. Each seed runs two fresh processes. Inspect A and B after the
-task even when the primary result is positive. A PASS still needs replication with replay.
+Enable the checkbox and run this cell after calibration. Each block checkpoints two pairs
+(or the last singleton). Set MAX_BLOCKS to 0 for the entire remaining plan. On reconnect,
+reuse the original folder and run all cells again with persistence enabled. An interrupted
+block repeats its original seeds. No interim verdict is issued. Completed results cannot
+be overwritten. Inspect A and B after the task. A PASS still needs replication with replay.
 """, "markdown")
 cell('''RUN_SCREEN = False #@param {type:"boolean"}
-if RUN_SCREEN:
-    run("SCREEN")
+MAX_BLOCKS = 0 #@param {type:"integer"}
+if (out / "screen.json").exists():
     print(receipt("screen")["result"]["verdict"])
+elif RUN_SCREEN:
+    subprocess.run([sys.executable, "-u", "sessions/screen.py", "--out", str(out),
+                    "--blocks", str(MAX_BLOCKS)], cwd=root, check=True)
 else:
     print("SCREEN is off. Calibration is complete.")''')
 cell('''#@title Save receipts
