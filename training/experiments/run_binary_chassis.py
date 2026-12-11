@@ -46,6 +46,7 @@ ap.add_argument("--tau", type=int, default=64)  # [BIN] BiVote Schmitt threshold
 ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [BIN]
 ap.add_argument("--fast", action="store_true", help="enable all three BiVote speed fixes")
 ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
+ap.add_argument("--device-stats", action="store_true", help="keep BiVote scalar control on device")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
@@ -57,6 +58,8 @@ if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
 a.fast_sync = a.fast or a.fast_sync
 a.fast_fp16 = a.fast or a.fast_fp16
 a.fast_ns3 = a.fast or a.fast_ns3
+if a.device_stats and (a.fast_sync or a.arm != "bivote"):
+    ap.error("--device-stats requires BiVote and is a separate arm from --fast-sync")
 if a.margin_gate and a.arm != "bivote":
     ap.error("--margin-gate requires --arm bivote")
 
@@ -101,21 +104,25 @@ elif a.arm == "binary":  # [BIN]
     trainer = CH.BinaryDirect(model, lr=1e-3, votes=a.votes, offset=a.offset)
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
-                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
+                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
+                        device_stats=a.device_stats)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
 @torch.no_grad()
 def eval_bpb():
     model.eval()
-    tot = 0.0
+    losses = []
     hb = held_blocks.to(dev)
     for i in range(0, len(hb), 32):
         x = hb[i:i + 32]
-        tot += float(F.cross_entropy(model.next_piece(x[:, :-1]).reshape(-1, 256),
-                                     x[:, 1:].reshape(-1), reduction="sum"))
+        loss_sum = F.cross_entropy(model.next_piece(x[:, :-1]).reshape(-1, 256),
+                                   x[:, 1:].reshape(-1), reduction="sum")
+        losses.append(loss_sum if a.device_stats else float(loss_sum))
     model.train()
-    return tot / (held_scored * LN2)
+    if a.device_stats:
+        losses = torch.stack(losses).tolist()
+    return sum(losses) / (held_scored * LN2)
 
 rnd = random.Random(a.seed)
 batches = CH.SequentialBatches(stream, train_end, a.batch, CTX) if a.order == "stream" else None  # [BIN]
@@ -124,9 +131,21 @@ curve.write_text("")
 if a.margin_gate:
     margin_log = OUT / f"margin_{a.arm}.jsonl"
     margin_log.write_text("")
+pending_margins = []
+
+def flush_margins():
+    if not pending_margins:
+        return
+    values = torch.stack([v for _, rho, scale in pending_margins for v in (rho, scale)]).tolist()
+    with margin_log.open("a") as f:
+        for (step, _, _), rho, scale in zip(pending_margins, values[::2], values[1::2]):
+            f.write(json.dumps({"step": step, "rho_t": rho, "s_t": scale}) + "\n")
+    pending_margins.clear()
+
 budget = a.minutes * 60.0
 steps, text_bytes, eval_spent, last_eval = 0, 0, 0.0, 0.0
-bpb0 = eval_bpb()
+last_eval_step = 0
+bpb = bpb0 = eval_bpb()
 rec0 = {"arm": a.arm, "seed": a.seed, "t_train_s": 0.0, "steps": 0, "text_bytes": 0, "held_bpb": bpb0}
 with curve.open("a") as f: f.write(json.dumps(rec0) + "\n")
 t0 = time.time()
@@ -138,37 +157,48 @@ try:
         done = train_elapsed / budget
         CH.EASE[0] = min(1.0, done / 0.5)
         if batches is not None:  # [BIN] no-shuffle stream
-            x = batches.next().to(dev)
+            x = batches.next().to(dev, non_blocking=a.device_stats)
         else:
             at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
-            x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev)
+            x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev, non_blocking=a.device_stats)
         text_bytes += int(x.numel())
         if a.fast_fp16:
             # Autocast only the forward; backward uses the forward's chosen
             # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
             with torch.autocast(device_type=dev, dtype=torch.float16):
                 if a.margin_gate:
-                    loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
+                    loss, rho_t, s_t = CH.chunked_margin_gated_loss(
+                        model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
                     trainer.margin_scale = s_t
                 else:
                     loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
         elif a.margin_gate:
-            loss, rho_t, s_t = CH.chunked_margin_gated_loss(model, x[:, :-1], x[:, 1:])
+            loss, rho_t, s_t = CH.chunked_margin_gated_loss(
+                model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
             trainer.margin_scale = s_t
         else:
             loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
         trainer.step(loss, done)
         steps += 1
-        if a.margin_gate:
+        if a.margin_gate and a.device_stats:
+            pending_margins.append((steps, rho_t, s_t))
+            if len(pending_margins) == 16:
+                flush_margins()
+        elif a.margin_gate:
             with margin_log.open("a") as f:
                 f.write(json.dumps({"step": steps, "rho_t": rho_t, "s_t": s_t}) + "\n")
         train_elapsed = (time.time() - t0) - eval_spent
         if train_elapsed - last_eval >= 300 or train_elapsed >= budget:
             te = time.time(); bpb = eval_bpb(); eval_spent += time.time() - te
             last_eval = train_elapsed
+            last_eval_step = steps
             rec = {"arm": a.arm, "seed": a.seed, "t_train_s": round(train_elapsed, 1),
                    "steps": steps, "text_bytes": text_bytes, "held_bpb": bpb}
             with curve.open("a") as f: f.write(json.dumps(rec) + "\n")
+    flush_margins()
+    if a.device_stats and last_eval_step != steps:
+        # Queued kernels can cross the wall budget between polls.
+        bpb = eval_bpb()
     # [BIN] state accounting: lab-convention mech state + packed weight bytes
     n_lin = sum(m.weight.numel() for m in trainer.layers)
     if a.arm in ("binary", "bivote"):
@@ -193,6 +223,8 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if a.device_stats:
+        final["device_stats"] = True
     if a.margin_gate:
         final["margin_gate"] = True
 except Exception:

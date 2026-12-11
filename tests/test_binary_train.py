@@ -299,3 +299,32 @@ def test_margin_gate_runner_logs_each_step(tmp_path):
         assert row["step"] == i
         assert .05 <= row["rho_t"] <= 1
         assert row["s_t"] == pytest.approx(max(.35, min(1., row["rho_t"] / .25)))
+
+
+def test_device_stats_match_host_governor_and_skip_missing_gradients():
+    torch.set_num_threads(1)
+    torch.manual_seed(0)
+    model = CH.Tiny(layers=2, dim=32)
+    baseline = CH.BiVote(model)
+    # Initialize from identical pre-install weights, including the binary sign test.
+    torch.manual_seed(0)
+    candidate = CH.BiVote(CH.Tiny(layers=2, dim=32), device_stats=True)
+    for step in range(36):
+        x = torch.randint(0, 256, (2, 17))
+        for tr in (baseline, candidate):
+            loss, rho, scale = CH.chunked_margin_gated_loss(
+                tr.model, x[:, :-1], x[:, 1:], chunk=7, device_stats=tr.device_stats)
+            if tr is baseline:
+                reference = float(loss.detach()), float(rho), float(scale)
+            else:
+                assert (float(loss.detach()), float(rho), float(scale)) == reference
+            # Exercise a non-unit, non-FP32-exact compensation and no-flip steps.
+            tr.margin_scale = (.350000012817 if step % 2 else scale)
+            tr.begin()
+            loss.backward()
+            if step % 3 == 0:
+                tr.layers[2].weight.grad = None
+            tr.finish(done=step / 36)
+        assert _digest(candidate) == _digest(baseline)
+        assert candidate.eta_mult.tolist() == baseline.eta_mult
+        assert candidate.flips == baseline.flips

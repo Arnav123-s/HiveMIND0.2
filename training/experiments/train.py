@@ -161,7 +161,7 @@ def chunked_ce_loss(model, x, y, chunk=8192):
     return total / (y != -100).sum().clamp(min=1)
 
 
-def chunked_margin_gated_loss(model, x, y, chunk=8192):
+def chunked_margin_gated_loss(model, x, y, chunk=8192, *, device_stats=False):
     """Detached next-byte margin gates, normalized by supervised token count.
 
     Port of micro_lab._margin_gated_loss at a90dd07, retaining the chassis'
@@ -188,7 +188,13 @@ def chunked_margin_gated_loss(model, x, y, chunk=8192):
             mass = mass + gates.sum()
         total = total + (gates * F.cross_entropy(
             logits, targets, ignore_index=-100, reduction="none")).sum()
-    rho_t = max(eps, min(1.0, (mass / count).item()))
+    ratio = mass / count
+    if device_stats:
+        # The baseline rounds the reduction at its native precision, then uses
+        # Python doubles. min(1.0, NaN) also returns 1.0 in that order.
+        rho = ratio.double().nan_to_num(nan=1.0).clamp(eps, 1.0)
+        return total / count, rho, (rho / rho_0).clamp(s_min, 1.0)
+    rho_t = max(eps, min(1.0, ratio.item()))
     s_t = max(s_min, min(1.0, rho_t / rho_0))
     return total / count, rho_t, s_t
 
@@ -244,19 +250,22 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False):
+                 fast_sync=False, fast_ns3=False, device_stats=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
         self.fast_sync = fast or fast_sync
         self.fast_ns3 = fast or fast_ns3
+        self.device_stats = device_stats
+        if device_stats and self.fast_sync:
+            raise ValueError("device_stats and fast_sync select different governors")
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
         own = {id(m.weight) for m in self.layers}
         self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
         self.eta_mult = []
-        self.flips = 0
+        self._flips = 0
         self.margin_scale = None  # opt-in per-step compensation
         gen = torch.Generator().manual_seed(seed)  # CPU draws: device-independent init
         with torch.no_grad():
@@ -270,13 +279,21 @@ class BiVote:
                     torch.full((rows,), -1.0 / math.sqrt(n), device=w0.device)))
                 self.bits.append((w0 > 0).to(torch.uint8))
                 self.evid.append(torch.randint(-32, 33, w0.shape, dtype=torch.int16,
-                                               generator=gen).to(torch.int8).to(w0.device))
+                                               generator=gen).to(torch.int8).to(w0.device, non_blocking=device_stats))
                 self.eta_mult.append(1.0)
         shared = [p for p in model.parameters() if id(p) not in own]
         # One group per layer: every row of a layer starts at the same fan-in scale.
         groups = [{"params": shared, "lr": lr}]
-        for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
-            groups.append({"params": [a, b], "lr": LOCKED["ab_lr_scale"] * a0[0].item(),
+        if device_stats and self.layers:
+            dev = self.layers[0].weight.device
+            self.eta_mult = torch.ones(len(self.layers), device=dev, dtype=torch.float64)
+            self._sizes = torch.tensor([b.numel() for b in self.bits], device=dev)
+            self._flips = torch.zeros((), dtype=torch.int64, device=dev)
+            initial_scales = torch.stack([a[0] for a in self.alpha_0]).tolist()
+        else:
+            initial_scales = [a[0].item() for a in self.alpha_0]
+        for a, b, scale in zip(self.alpha, self.beta, initial_scales):
+            groups.append({"params": [a, b], "lr": LOCKED["ab_lr_scale"] * scale,
                            "weight_decay": 0.0, "betas": LOCKED["ab_betas"], "eps": 1e-8})
         self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
         dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
@@ -318,8 +335,14 @@ class BiVote:
                     stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
                     votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
                     del stacked
-            if self.fast_sync:
+            if self.fast_sync or self.device_stats:
                 counts, active = [], []
+            if self.device_stats and self.layers:
+                # Scalar products round in binary64 before entering FP32 tensor math.
+                eta_by_layer = eta * self.eta_mult
+            scale = self.margin_scale
+            if scale is not None:
+                gamma_t = 1 - scale * (1 - self.gamma)
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None:
@@ -331,13 +354,12 @@ class BiVote:
                 gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
-                if self.margin_scale is None:
-                    val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                eta_i = eta_by_layer[i] if self.device_stats else eta * self.eta_mult[i]
+                if scale is None:
+                    val = self.gamma * self.evid[i].float() + eta_i * gt
                 else:
                     # After NS-3 and clipping, slow the leak and scale the vote together.
-                    scale = self.margin_scale
-                    gamma_t = 1 - scale * (1 - self.gamma)
-                    val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
+                    val = gamma_t * self.evid[i].float() + eta_i * (gt * scale)
                 fl = torch.floor(val)
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()
@@ -348,22 +370,36 @@ class BiVote:
                                            torch.where(dn, torch.zeros_like(st), st))
                 e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
                 self.evid[i] = e
-                if self.fast_sync:
+                if self.fast_sync or self.device_stats:
                     counts.append((up | dn).sum())
                     active.append(i)
                     continue
                 nf = int((up | dn).sum())
-                self.flips += nf
+                self._flips += nf
                 rho = nf / st.numel()
                 if rho > 0.015:
                     self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2:
                     self.eta_mult[i] *= 1.05
+            if self.device_stats and counts:
+                # A missing gradient skips both flips and governor updates, even
+                # after the low-rate branch is enabled. Avoid CUDA advanced indexing.
+                present = dict(zip(active, counts))
+                missing = self._flips.new_full((), -1) if len(active) < len(self.layers) else None
+                n = torch.stack([present.get(i, missing) for i in range(len(self.layers))])
+                self._flips += n.clamp_min(0).sum()
+                mult = self.eta_mult
+                down = n * 1000 > self._sizes * 15
+                updated = torch.where(down, mult * 0.85, mult)
+                if done > 0.2:
+                    up = (n >= 0) & (n * 100000 < self._sizes)
+                    updated = torch.where(up, mult * 1.05, updated)
+                self.eta_mult = updated
             if self.fast_sync and counts:
                 # One transfer rather than a host sync for each layer. Keep the
                 # original Python governor arithmetic and layer/RNG order.
                 for i, nf in zip(active, torch.stack(counts).tolist()):
-                    self.flips += nf
+                    self._flips += nf
                     rho = nf / self.bits[i].numel()
                     if rho > 0.015:
                         self.eta_mult[i] *= 0.85
@@ -375,6 +411,10 @@ class BiVote:
                 a.clamp_(min=lo * a0, max=hi * a0)
                 b.clamp_(min=-2 * a, max=a)
         self.install()
+
+    @property
+    def flips(self):
+        return int(self._flips)
 
     def balance(self):
         return round(float(torch.cat([s.reshape(-1).float() for s in self.bits]).mean()), 4)
