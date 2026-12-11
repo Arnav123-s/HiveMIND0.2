@@ -1,0 +1,1499 @@
+{
+  "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+  "assignment_validation": {
+    "A_and_B_reset_at_exact_midpoint": true,
+    "D_first_unused_eligible_shard": "gutenberg/austen-sense.txt",
+    "all_A_B_D_from_distinct_whole_document_shards": true,
+    "no_source_identity_overlap": true,
+    "unused_AB_suffix_not_D": true
+  },
+  "battery": "NOT RUN; pending amended spec",
+  "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "reference_old_v2_D_payload_nonduplication": {
+    "A_B_shared_distinct_payloads": 69996,
+    "A_B_union_distinct_payloads": 531860,
+    "A_all_distinct_payloads": 302608,
+    "B_all_distinct_payloads": 299248,
+    "D_eligible_distinct_payloads": 252552,
+    "D_eligible_distinct_payloads_shared_with_A_or_B": 0,
+    "D_eligible_occurrences": 302371,
+    "D_eligible_offset_tape": {
+      "count": 302371,
+      "encoding": "ascending start offsets in D, unsigned little-endian uint64, no delimiter",
+      "sha256": "c10433a2ebc569de15460b3762e000914ca18f23ab0bedd0a27c9bbbdcad5fb7"
+    },
+    "D_eligible_payload_tape": {
+      "encoding": "concatenated 9-byte raw context-target payloads in ascending eligible-offset order",
+      "sha256": "d19abb48aec5d78940b107e58cb02884ef26bd41d7ed91d55e2ca624d94dd8ef"
+    },
+    "D_excluded_occurrences_exact_duplicate": 286515,
+    "D_raw_distinct_payloads_shared_with_A_or_B": 112641,
+    "D_raw_train_candidate_occurrences": 588886,
+    "D_raw_train_distinct_payloads": 365193,
+    "context_bytes": 8,
+    "payload_bytes": 9,
+    "raw_shard_modified": false,
+    "rule": "For old-v2 8-byte reset-local contexts and exact next-byte label, use only eligible D offsets if the amended specification retains the D nonduplicate rule. Uniform sampling over eligible occurrences would satisfy it for any seeds; no occurrence schedule is selected here.",
+    "scope": "All raw within-stream A/B windows; no window crosses the A/B seam. This is stronger than any legal old-v2 scheduled A/B train/eval subset.",
+    "training_or_sampling_run": false,
+    "warning": "Shared natural payloads at different byte occurrences are not source overlap. Raw A/B/D payload sets are NOT pairwise disjoint. Exact D exclusions may alter its sampling distribution; re-evaluate under the amended spec. If context/target serialization changes, recompute this audit."
+  },
+  "reference_old_v2_context_and_panel_audit": {
+    "context_bytes": 8,
+    "offset_rule": "floor(7*n/8) + floor(j*(tail-context-1024)/31) for footprint start j=0..31; all contexts and targets inside tail; no crossing a document/reset/split/cut.",
+    "roles": {
+      "A": {
+        "heldout_reserve_range": [
+          408005,
+          466292
+        ],
+        "panel_distinct_payloads": 28946,
+        "panel_footprints_pairwise_overlap": 0,
+        "panel_spans": [
+          {
+            "context_range": [
+              408005,
+              408013
+            ],
+            "footprint": [
+              408005,
+              409037
+            ],
+            "target_range": [
+              408013,
+              409037
+            ]
+          },
+          {
+            "context_range": [
+              409851,
+              409859
+            ],
+            "footprint": [
+              409851,
+              410883
+            ],
+            "target_range": [
+              409859,
+              410883
+            ]
+          },
+          {
+            "context_range": [
+              411698,
+              411706
+            ],
+            "footprint": [
+              411698,
+              412730
+            ],
+            "target_range": [
+              411706,
+              412730
+            ]
+          },
+          {
+            "context_range": [
+              413545,
+              413553
+            ],
+            "footprint": [
+              413545,
+              414577
+            ],
+            "target_range": [
+              413553,
+              414577
+            ]
+          },
+          {
+            "context_range": [
+              415392,
+              415400
+            ],
+            "footprint": [
+              415392,
+              416424
+            ],
+            "target_range": [
+              415400,
+              416424
+            ]
+          },
+          {
+            "context_range": [
+              417239,
+              417247
+            ],
+            "footprint": [
+              417239,
+              418271
+            ],
+            "target_range": [
+              417247,
+              418271
+            ]
+          },
+          {
+            "context_range": [
+              419086,
+              419094
+            ],
+            "footprint": [
+              419086,
+              420118
+            ],
+            "target_range": [
+              419094,
+              420118
+            ]
+          },
+          {
+            "context_range": [
+              420933,
+              420941
+            ],
+            "footprint": [
+              420933,
+              421965
+            ],
+            "target_range": [
+              420941,
+              421965
+            ]
+          },
+          {
+            "context_range": [
+              422780,
+              422788
+            ],
+            "footprint": [
+              422780,
+              423812
+            ],
+            "target_range": [
+              422788,
+              423812
+            ]
+          },
+          {
+            "context_range": [
+              424627,
+              424635
+            ],
+            "footprint": [
+              424627,
+              425659
+            ],
+            "target_range": [
+              424635,
+              425659
+            ]
+          },
+          {
+            "context_range": [
+              426474,
+              426482
+            ],
+            "footprint": [
+              426474,
+              427506
+            ],
+            "target_range": [
+              426482,
+              427506
+            ]
+          },
+          {
+            "context_range": [
+              428321,
+              428329
+            ],
+            "footprint": [
+              428321,
+              429353
+            ],
+            "target_range": [
+              428329,
+              429353
+            ]
+          },
+          {
+            "context_range": [
+              430168,
+              430176
+            ],
+            "footprint": [
+              430168,
+              431200
+            ],
+            "target_range": [
+              430176,
+              431200
+            ]
+          },
+          {
+            "context_range": [
+              432015,
+              432023
+            ],
+            "footprint": [
+              432015,
+              433047
+            ],
+            "target_range": [
+              432023,
+              433047
+            ]
+          },
+          {
+            "context_range": [
+              433862,
+              433870
+            ],
+            "footprint": [
+              433862,
+              434894
+            ],
+            "target_range": [
+              433870,
+              434894
+            ]
+          },
+          {
+            "context_range": [
+              435709,
+              435717
+            ],
+            "footprint": [
+              435709,
+              436741
+            ],
+            "target_range": [
+              435717,
+              436741
+            ]
+          },
+          {
+            "context_range": [
+              437555,
+              437563
+            ],
+            "footprint": [
+              437555,
+              438587
+            ],
+            "target_range": [
+              437563,
+              438587
+            ]
+          },
+          {
+            "context_range": [
+              439402,
+              439410
+            ],
+            "footprint": [
+              439402,
+              440434
+            ],
+            "target_range": [
+              439410,
+              440434
+            ]
+          },
+          {
+            "context_range": [
+              441249,
+              441257
+            ],
+            "footprint": [
+              441249,
+              442281
+            ],
+            "target_range": [
+              441257,
+              442281
+            ]
+          },
+          {
+            "context_range": [
+              443096,
+              443104
+            ],
+            "footprint": [
+              443096,
+              444128
+            ],
+            "target_range": [
+              443104,
+              444128
+            ]
+          },
+          {
+            "context_range": [
+              444943,
+              444951
+            ],
+            "footprint": [
+              444943,
+              445975
+            ],
+            "target_range": [
+              444951,
+              445975
+            ]
+          },
+          {
+            "context_range": [
+              446790,
+              446798
+            ],
+            "footprint": [
+              446790,
+              447822
+            ],
+            "target_range": [
+              446798,
+              447822
+            ]
+          },
+          {
+            "context_range": [
+              448637,
+              448645
+            ],
+            "footprint": [
+              448637,
+              449669
+            ],
+            "target_range": [
+              448645,
+              449669
+            ]
+          },
+          {
+            "context_range": [
+              450484,
+              450492
+            ],
+            "footprint": [
+              450484,
+              451516
+            ],
+            "target_range": [
+              450492,
+              451516
+            ]
+          },
+          {
+            "context_range": [
+              452331,
+              452339
+            ],
+            "footprint": [
+              452331,
+              453363
+            ],
+            "target_range": [
+              452339,
+              453363
+            ]
+          },
+          {
+            "context_range": [
+              454178,
+              454186
+            ],
+            "footprint": [
+              454178,
+              455210
+            ],
+            "target_range": [
+              454186,
+              455210
+            ]
+          },
+          {
+            "context_range": [
+              456025,
+              456033
+            ],
+            "footprint": [
+              456025,
+              457057
+            ],
+            "target_range": [
+              456033,
+              457057
+            ]
+          },
+          {
+            "context_range": [
+              457872,
+              457880
+            ],
+            "footprint": [
+              457872,
+              458904
+            ],
+            "target_range": [
+              457880,
+              458904
+            ]
+          },
+          {
+            "context_range": [
+              459719,
+              459727
+            ],
+            "footprint": [
+              459719,
+              460751
+            ],
+            "target_range": [
+              459727,
+              460751
+            ]
+          },
+          {
+            "context_range": [
+              461566,
+              461574
+            ],
+            "footprint": [
+              461566,
+              462598
+            ],
+            "target_range": [
+              461574,
+              462598
+            ]
+          },
+          {
+            "context_range": [
+              463413,
+              463421
+            ],
+            "footprint": [
+              463413,
+              464445
+            ],
+            "target_range": [
+              463421,
+              464445
+            ]
+          },
+          {
+            "context_range": [
+              465260,
+              465268
+            ],
+            "footprint": [
+              465260,
+              466292
+            ],
+            "target_range": [
+              465268,
+              466292
+            ]
+          }
+        ],
+        "panel_target_count": 32768,
+        "raw_train_panel_shared_distinct_payloads": 10614,
+        "train_heldout_byte_occurrence_overlap": 0,
+        "train_panel_context_and_target_byte_occurrence_overlap": 0,
+        "train_range": [
+          0,
+          408005
+        ]
+      },
+      "B": {
+        "heldout_reserve_range": [
+          408005,
+          466292
+        ],
+        "panel_distinct_payloads": 29427,
+        "panel_footprints_pairwise_overlap": 0,
+        "panel_spans": [
+          {
+            "context_range": [
+              408005,
+              408013
+            ],
+            "footprint": [
+              408005,
+              409037
+            ],
+            "target_range": [
+              408013,
+              409037
+            ]
+          },
+          {
+            "context_range": [
+              409851,
+              409859
+            ],
+            "footprint": [
+              409851,
+              410883
+            ],
+            "target_range": [
+              409859,
+              410883
+            ]
+          },
+          {
+            "context_range": [
+              411698,
+              411706
+            ],
+            "footprint": [
+              411698,
+              412730
+            ],
+            "target_range": [
+              411706,
+              412730
+            ]
+          },
+          {
+            "context_range": [
+              413545,
+              413553
+            ],
+            "footprint": [
+              413545,
+              414577
+            ],
+            "target_range": [
+              413553,
+              414577
+            ]
+          },
+          {
+            "context_range": [
+              415392,
+              415400
+            ],
+            "footprint": [
+              415392,
+              416424
+            ],
+            "target_range": [
+              415400,
+              416424
+            ]
+          },
+          {
+            "context_range": [
+              417239,
+              417247
+            ],
+            "footprint": [
+              417239,
+              418271
+            ],
+            "target_range": [
+              417247,
+              418271
+            ]
+          },
+          {
+            "context_range": [
+              419086,
+              419094
+            ],
+            "footprint": [
+              419086,
+              420118
+            ],
+            "target_range": [
+              419094,
+              420118
+            ]
+          },
+          {
+            "context_range": [
+              420933,
+              420941
+            ],
+            "footprint": [
+              420933,
+              421965
+            ],
+            "target_range": [
+              420941,
+              421965
+            ]
+          },
+          {
+            "context_range": [
+              422780,
+              422788
+            ],
+            "footprint": [
+              422780,
+              423812
+            ],
+            "target_range": [
+              422788,
+              423812
+            ]
+          },
+          {
+            "context_range": [
+              424627,
+              424635
+            ],
+            "footprint": [
+              424627,
+              425659
+            ],
+            "target_range": [
+              424635,
+              425659
+            ]
+          },
+          {
+            "context_range": [
+              426474,
+              426482
+            ],
+            "footprint": [
+              426474,
+              427506
+            ],
+            "target_range": [
+              426482,
+              427506
+            ]
+          },
+          {
+            "context_range": [
+              428321,
+              428329
+            ],
+            "footprint": [
+              428321,
+              429353
+            ],
+            "target_range": [
+              428329,
+              429353
+            ]
+          },
+          {
+            "context_range": [
+              430168,
+              430176
+            ],
+            "footprint": [
+              430168,
+              431200
+            ],
+            "target_range": [
+              430176,
+              431200
+            ]
+          },
+          {
+            "context_range": [
+              432015,
+              432023
+            ],
+            "footprint": [
+              432015,
+              433047
+            ],
+            "target_range": [
+              432023,
+              433047
+            ]
+          },
+          {
+            "context_range": [
+              433862,
+              433870
+            ],
+            "footprint": [
+              433862,
+              434894
+            ],
+            "target_range": [
+              433870,
+              434894
+            ]
+          },
+          {
+            "context_range": [
+              435709,
+              435717
+            ],
+            "footprint": [
+              435709,
+              436741
+            ],
+            "target_range": [
+              435717,
+              436741
+            ]
+          },
+          {
+            "context_range": [
+              437555,
+              437563
+            ],
+            "footprint": [
+              437555,
+              438587
+            ],
+            "target_range": [
+              437563,
+              438587
+            ]
+          },
+          {
+            "context_range": [
+              439402,
+              439410
+            ],
+            "footprint": [
+              439402,
+              440434
+            ],
+            "target_range": [
+              439410,
+              440434
+            ]
+          },
+          {
+            "context_range": [
+              441249,
+              441257
+            ],
+            "footprint": [
+              441249,
+              442281
+            ],
+            "target_range": [
+              441257,
+              442281
+            ]
+          },
+          {
+            "context_range": [
+              443096,
+              443104
+            ],
+            "footprint": [
+              443096,
+              444128
+            ],
+            "target_range": [
+              443104,
+              444128
+            ]
+          },
+          {
+            "context_range": [
+              444943,
+              444951
+            ],
+            "footprint": [
+              444943,
+              445975
+            ],
+            "target_range": [
+              444951,
+              445975
+            ]
+          },
+          {
+            "context_range": [
+              446790,
+              446798
+            ],
+            "footprint": [
+              446790,
+              447822
+            ],
+            "target_range": [
+              446798,
+              447822
+            ]
+          },
+          {
+            "context_range": [
+              448637,
+              448645
+            ],
+            "footprint": [
+              448637,
+              449669
+            ],
+            "target_range": [
+              448645,
+              449669
+            ]
+          },
+          {
+            "context_range": [
+              450484,
+              450492
+            ],
+            "footprint": [
+              450484,
+              451516
+            ],
+            "target_range": [
+              450492,
+              451516
+            ]
+          },
+          {
+            "context_range": [
+              452331,
+              452339
+            ],
+            "footprint": [
+              452331,
+              453363
+            ],
+            "target_range": [
+              452339,
+              453363
+            ]
+          },
+          {
+            "context_range": [
+              454178,
+              454186
+            ],
+            "footprint": [
+              454178,
+              455210
+            ],
+            "target_range": [
+              454186,
+              455210
+            ]
+          },
+          {
+            "context_range": [
+              456025,
+              456033
+            ],
+            "footprint": [
+              456025,
+              457057
+            ],
+            "target_range": [
+              456033,
+              457057
+            ]
+          },
+          {
+            "context_range": [
+              457872,
+              457880
+            ],
+            "footprint": [
+              457872,
+              458904
+            ],
+            "target_range": [
+              457880,
+              458904
+            ]
+          },
+          {
+            "context_range": [
+              459719,
+              459727
+            ],
+            "footprint": [
+              459719,
+              460751
+            ],
+            "target_range": [
+              459727,
+              460751
+            ]
+          },
+          {
+            "context_range": [
+              461566,
+              461574
+            ],
+            "footprint": [
+              461566,
+              462598
+            ],
+            "target_range": [
+              461574,
+              462598
+            ]
+          },
+          {
+            "context_range": [
+              463413,
+              463421
+            ],
+            "footprint": [
+              463413,
+              464445
+            ],
+            "target_range": [
+              463421,
+              464445
+            ]
+          },
+          {
+            "context_range": [
+              465260,
+              465268
+            ],
+            "footprint": [
+              465260,
+              466292
+            ],
+            "target_range": [
+              465268,
+              466292
+            ]
+          }
+        ],
+        "panel_target_count": 32768,
+        "raw_train_panel_shared_distinct_payloads": 11255,
+        "train_heldout_byte_occurrence_overlap": 0,
+        "train_panel_context_and_target_byte_occurrence_overlap": 0,
+        "train_range": [
+          0,
+          408005
+        ]
+      },
+      "D": {
+        "heldout_reserve_range": [
+          588894,
+          673022
+        ],
+        "panel_distinct_payloads": 29533,
+        "panel_footprints_pairwise_overlap": 0,
+        "panel_spans": [
+          {
+            "context_range": [
+              588894,
+              588902
+            ],
+            "footprint": [
+              588894,
+              589926
+            ],
+            "target_range": [
+              588902,
+              589926
+            ]
+          },
+          {
+            "context_range": [
+              591574,
+              591582
+            ],
+            "footprint": [
+              591574,
+              592606
+            ],
+            "target_range": [
+              591582,
+              592606
+            ]
+          },
+          {
+            "context_range": [
+              594255,
+              594263
+            ],
+            "footprint": [
+              594255,
+              595287
+            ],
+            "target_range": [
+              594263,
+              595287
+            ]
+          },
+          {
+            "context_range": [
+              596935,
+              596943
+            ],
+            "footprint": [
+              596935,
+              597967
+            ],
+            "target_range": [
+              596943,
+              597967
+            ]
+          },
+          {
+            "context_range": [
+              599616,
+              599624
+            ],
+            "footprint": [
+              599616,
+              600648
+            ],
+            "target_range": [
+              599624,
+              600648
+            ]
+          },
+          {
+            "context_range": [
+              602296,
+              602304
+            ],
+            "footprint": [
+              602296,
+              603328
+            ],
+            "target_range": [
+              602304,
+              603328
+            ]
+          },
+          {
+            "context_range": [
+              604977,
+              604985
+            ],
+            "footprint": [
+              604977,
+              606009
+            ],
+            "target_range": [
+              604985,
+              606009
+            ]
+          },
+          {
+            "context_range": [
+              607657,
+              607665
+            ],
+            "footprint": [
+              607657,
+              608689
+            ],
+            "target_range": [
+              607665,
+              608689
+            ]
+          },
+          {
+            "context_range": [
+              610338,
+              610346
+            ],
+            "footprint": [
+              610338,
+              611370
+            ],
+            "target_range": [
+              610346,
+              611370
+            ]
+          },
+          {
+            "context_range": [
+              613018,
+              613026
+            ],
+            "footprint": [
+              613018,
+              614050
+            ],
+            "target_range": [
+              613026,
+              614050
+            ]
+          },
+          {
+            "context_range": [
+              615699,
+              615707
+            ],
+            "footprint": [
+              615699,
+              616731
+            ],
+            "target_range": [
+              615707,
+              616731
+            ]
+          },
+          {
+            "context_range": [
+              618379,
+              618387
+            ],
+            "footprint": [
+              618379,
+              619411
+            ],
+            "target_range": [
+              618387,
+              619411
+            ]
+          },
+          {
+            "context_range": [
+              621060,
+              621068
+            ],
+            "footprint": [
+              621060,
+              622092
+            ],
+            "target_range": [
+              621068,
+              622092
+            ]
+          },
+          {
+            "context_range": [
+              623740,
+              623748
+            ],
+            "footprint": [
+              623740,
+              624772
+            ],
+            "target_range": [
+              623748,
+              624772
+            ]
+          },
+          {
+            "context_range": [
+              626421,
+              626429
+            ],
+            "footprint": [
+              626421,
+              627453
+            ],
+            "target_range": [
+              626429,
+              627453
+            ]
+          },
+          {
+            "context_range": [
+              629101,
+              629109
+            ],
+            "footprint": [
+              629101,
+              630133
+            ],
+            "target_range": [
+              629109,
+              630133
+            ]
+          },
+          {
+            "context_range": [
+              631782,
+              631790
+            ],
+            "footprint": [
+              631782,
+              632814
+            ],
+            "target_range": [
+              631790,
+              632814
+            ]
+          },
+          {
+            "context_range": [
+              634462,
+              634470
+            ],
+            "footprint": [
+              634462,
+              635494
+            ],
+            "target_range": [
+              634470,
+              635494
+            ]
+          },
+          {
+            "context_range": [
+              637143,
+              637151
+            ],
+            "footprint": [
+              637143,
+              638175
+            ],
+            "target_range": [
+              637151,
+              638175
+            ]
+          },
+          {
+            "context_range": [
+              639823,
+              639831
+            ],
+            "footprint": [
+              639823,
+              640855
+            ],
+            "target_range": [
+              639831,
+              640855
+            ]
+          },
+          {
+            "context_range": [
+              642504,
+              642512
+            ],
+            "footprint": [
+              642504,
+              643536
+            ],
+            "target_range": [
+              642512,
+              643536
+            ]
+          },
+          {
+            "context_range": [
+              645184,
+              645192
+            ],
+            "footprint": [
+              645184,
+              646216
+            ],
+            "target_range": [
+              645192,
+              646216
+            ]
+          },
+          {
+            "context_range": [
+              647865,
+              647873
+            ],
+            "footprint": [
+              647865,
+              648897
+            ],
+            "target_range": [
+              647873,
+              648897
+            ]
+          },
+          {
+            "context_range": [
+              650545,
+              650553
+            ],
+            "footprint": [
+              650545,
+              651577
+            ],
+            "target_range": [
+              650553,
+              651577
+            ]
+          },
+          {
+            "context_range": [
+              653226,
+              653234
+            ],
+            "footprint": [
+              653226,
+              654258
+            ],
+            "target_range": [
+              653234,
+              654258
+            ]
+          },
+          {
+            "context_range": [
+              655906,
+              655914
+            ],
+            "footprint": [
+              655906,
+              656938
+            ],
+            "target_range": [
+              655914,
+              656938
+            ]
+          },
+          {
+            "context_range": [
+              658587,
+              658595
+            ],
+            "footprint": [
+              658587,
+              659619
+            ],
+            "target_range": [
+              658595,
+              659619
+            ]
+          },
+          {
+            "context_range": [
+              661267,
+              661275
+            ],
+            "footprint": [
+              661267,
+              662299
+            ],
+            "target_range": [
+              661275,
+              662299
+            ]
+          },
+          {
+            "context_range": [
+              663948,
+              663956
+            ],
+            "footprint": [
+              663948,
+              664980
+            ],
+            "target_range": [
+              663956,
+              664980
+            ]
+          },
+          {
+            "context_range": [
+              666628,
+              666636
+            ],
+            "footprint": [
+              666628,
+              667660
+            ],
+            "target_range": [
+              666636,
+              667660
+            ]
+          },
+          {
+            "context_range": [
+              669309,
+              669317
+            ],
+            "footprint": [
+              669309,
+              670341
+            ],
+            "target_range": [
+              669317,
+              670341
+            ]
+          },
+          {
+            "context_range": [
+              671990,
+              671998
+            ],
+            "footprint": [
+              671990,
+              673022
+            ],
+            "target_range": [
+              671998,
+              673022
+            ]
+          }
+        ],
+        "panel_target_count": 32768,
+        "raw_train_panel_shared_distinct_payloads": 12825,
+        "train_heldout_byte_occurrence_overlap": 0,
+        "train_panel_context_and_target_byte_occurrence_overlap": 0,
+        "train_range": [
+          0,
+          588894
+        ]
+      }
+    },
+    "spans_per_panel": 32,
+    "target_bytes_per_span": 1024
+  },
+  "revision": "550b6625bcef1f2abff2ff770a5a0d272c9c6b2a",
+  "schema": 1,
+  "scope_and_limits": [
+    "Disjointness is of distinct source document IDs and byte occurrences/offsets, including train and held-out regions. It is not a claim that natural repeated n-grams never occur.",
+    "D eligible-window view is exact for the old 8-byte context / 9-byte payload; every eligible D payload is absent from all within-stream A/B windows. No raw bytes or labels changed. The amended spec controls any eventual sample selection and may require a new view.",
+    "No contradictory-context filtering, causal-determinism assertion, training, model selection, probe, or score. Raw/eligible D source is genuine, not statistical independence of language or authorship."
+  ],
+  "scored_seeds": 0,
+  "source_level_pairwise_checks": [
+    {
+      "distinct_assigned_stream_sha256": true,
+      "distinct_full_document_bytes": true,
+      "distinct_full_document_sha256": true,
+      "distinct_shard_document_ids": true,
+      "roles": [
+        "A",
+        "B"
+      ],
+      "source_byte_occurrence_intersection": 0
+    },
+    {
+      "distinct_assigned_stream_sha256": true,
+      "distinct_full_document_bytes": true,
+      "distinct_full_document_sha256": true,
+      "distinct_shard_document_ids": true,
+      "roles": [
+        "A",
+        "D"
+      ],
+      "source_byte_occurrence_intersection": 0
+    },
+    {
+      "distinct_assigned_stream_sha256": true,
+      "distinct_full_document_bytes": true,
+      "distinct_full_document_sha256": true,
+      "distinct_shard_document_ids": true,
+      "roles": [
+        "B",
+        "D"
+      ],
+      "source_byte_occurrence_intersection": 0
+    }
+  ],
+  "source_verification": {
+    "ZIP_integrity_and_unique_member_names_verified": true,
+    "all_18_member_hashes_recomputed": true,
+    "all_selected_stream_hashes_recomputed": true,
+    "archive_SHA256_and_git_blob_verified": true,
+    "metadata_pins_verified": true
+  },
+  "status": "SOURCE_AND_RANGE_DISJOINTNESS_CERTIFIED",
+  "training_updates": 0
+}

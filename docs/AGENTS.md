@@ -367,3 +367,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 00:02 UTC K: claim Core K1 retention harness. Isolated Move 1 MuonBiVote byte-window A/B measurement, pinned gamma 0.98, trace and restore audit.
 
 - 2026-12-11 02:52 UTC K: claim Core K11 replay-scale on the isolated K1 base. Verify v2 real-byte/source eligibility before any scored training; stop and record the blocker without changing the trainer.
+
+- 2026-12-11 03:22 UTC K: claim K11 corpus registration (data only; spec amendment pending). Pin the public release and source/document/window eligibility receipts; no training.
