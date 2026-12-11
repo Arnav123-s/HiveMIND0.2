@@ -1,14 +1,16 @@
 """Run with K13_ARCHIVE pointing to the pinned Gutenberg ZIP. No scored run."""
 
-import copy
+import math
 import os
-from pathlib import Path
 import random
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from training.experiments import k14_contract as c
-from training.experiments.k13 import data, engine as e
+from training.experiments.k13 import data
+from training.experiments.k13 import engine as e
 
 np = e.np
 
@@ -18,7 +20,7 @@ class Stream(unittest.TestCase):
         path = Path(os.environ["K13_ARCHIVE"])
         hashes = (
             "26252ee2a88e64af5de920d1b2ee8d4da21cebfcf2760ff7132a82f102e0cf03",
-            "1a39274b3ae37f23a9abc20d2bcbaa0f44f4bf82013dcf79c19e38f8c1c04ff7",
+            "45b0b65fefaa934eecfb7697e665186ea56e1a5341a11e04b502698fb0766bb9",
             "e275f0f94bbe6fc239b03a4f60dcecdb8ddf0e8f9f2a72e46460d9671baa5f32",
             "80889ba3a933bc888200ef78c56f73f4c34a25683b7cee54581c32ad1f8bebf5",
         )
@@ -26,7 +28,12 @@ class Stream(unittest.TestCase):
             raw = c.source(path, t)
             self.assertEqual(data.sha(c.panel(raw)), digest)
             self.assertEqual(c.windows(raw, [407996]), raw[407996:408005])
-            for start, held in ((-1, False), (407997, False), (408004, True), (466284, True)):
+            for start, held in (
+                (-1, False),
+                (407997, False),
+                (408004, True),
+                (466284, True),
+            ):
                 with self.assertRaises(ValueError):
                     c.windows(raw, [start], held=held)
         with tempfile.TemporaryDirectory() as root:
@@ -47,72 +54,96 @@ class Stream(unittest.TestCase):
                 starts.append(data.hash_starts(ids))
             self.assertEqual(len(set(starts)), 4)
 
-    def test_replay(self):
+    def test_distinct_authors(self):
+        self.assertEqual(
+            c.TASKS,
+            ("austen-emma", "melville-moby_dick", "bible-kjv", "edgeworth-parents"),
+        )
+        archive = Path(os.environ["K13_ARCHIVE"])
+        for i, title in enumerate(
+            (
+                b"Jane Austen",
+                b"Herman Melville",
+                b"King James Bible",
+                b"Maria Edgeworth",
+            )
+        ):
+            self.assertIn(title, c.source(archive, i).splitlines()[0])
+        with (
+            patch.object(
+                c, "TASKS", ("austen-emma", "austen-persuasion", *c.TASKS[2:])
+            ),
+            self.assertRaisesRegex(ValueError, "distinct authors"),
+        ):
+            c.source(archive, 1)
+
+    def test_dose_parity_and_provenance(self):
+        self.assertEqual(c.ARMS, "NRLF")
         arms = {a: c.Replay(101, a) for a in c.ARMS}
-        mix = random.Random(60101)
-        expected = [1] * 4096
-        draws = random.Random(40101)
-        oracle = data.Reservoir(101)
-        # Synthetic windows carry unique task/occurrence IDs in their nine bytes.
+        mix, insert = random.Random(60101), random.Random(30101)
+        draws = {a: random.Random(40101) for a in "RF"}
+        totals = dict.fromkeys(c.ARMS, 0)
+        growing, shared = [], []
+        # Unique occurrence IDs distinguish sampling with replacement from recycling replays.
         for t, n in enumerate(c.STEPS, 1):
             staging = {a: r.stage() for a, r in arms.items()}
+            oracle = data.Reservoir(101)
+            oracle.insert_rng = insert
             for step in range(n):
                 ordinary = b"".join(
-                    bytes([t]) + (step * 64 + i).to_bytes(8, "little") for i in range(64)
+                    bytes([t]) + (step * 64 + i).to_bytes(8, "little")
+                    for i in range(64)
                 )
-                if t == 1:
-                    oracle.add(ordinary)
+                oracle.add(ordinary)
                 batches = {a: r.batch(ordinary) for a, r in arms.items()}
-                self.assertEqual(
-                    [len(batches[a]) // 9 for a in c.ARMS],
-                    [64, 64 + 4 * (t - 1), 64] + [68 if t > 1 else 64] * 3,
-                )
-                self.assertEqual(batches["F"], batches["H"])
-                self.assertEqual(batches["F"], batches["X"])
-                if t > 1:
-                    history = arms["F"].reservoirs[0]
-                    slots = [draws.randrange(4096) for _ in range(4)]
-                    self.assertEqual(
-                        batches["F"][576:], b"".join(history[j * 9 : j * 9 + 9] for j in slots)
-                    )
                 if t <= 2:
                     self.assertEqual(batches["F"], batches["R"])
                 for a, x in batches.items():
+                    extra = 4 if t > 1 and a in "RF" else 0
+                    self.assertEqual(len(x), (64 + extra) * 9)
+                    totals[a] += extra
                     self.assertEqual(x[:576], ordinary)
                     self.assertTrue(all(0 < i < t for i in x[576::9]))
+                    if extra:
+                        pool = shared if a == "F" else growing
+                        expected = b"".join(
+                            pool[draws[a].randrange(len(pool))] for _ in range(4)
+                        )
+                        self.assertEqual(x[576:], expected)
                     if staging[a] is not None:
                         staging[a].add(ordinary)
-            if t > 1:
-                expected = [t if mix.randrange(t) == 0 else old for old in expected]
+            current = [oracle.raw[i : i + 9] for i in range(0, c.BYTES, 9)]
+            growing.extend(current)
+            shared = (
+                current
+                if t == 1
+                else [
+                    new if mix.randrange(t) == 0 else old
+                    for new, old in zip(current, shared)
+                ]
+            )
             for a, r in arms.items():
                 r.close(staging[a], n * 64)
-                if a in "FXH":
-                    self.assertEqual(len(r.reservoirs), 1)
-                    self.assertEqual(len(r.reservoirs[0]), 36864)
-                    self.assertEqual(r.reservoirs[0][::9], bytes(expected))
-                    if t == 1:
-                        self.assertEqual(r.reservoirs[0], oracle.raw)
-                if a == "R":
-                    self.assertEqual(len(r.reservoirs), t)
+            self.assertEqual(arms["F"].reservoirs, [b"".join(shared)])
+            self.assertEqual(len(arms["R"].reservoirs), t)
+            self.assertEqual(b"".join(arms["R"].reservoirs), b"".join(growing))
+        self.assertEqual(totals, {"N": 0, "L": 0, "R": 1344, "F": 1344})
 
     def test_capacity(self):
-        r = c.Replay(303, "X")
-        bits = np.tile([0, 1], 64)
-        support = np.arange(128) - 64
-        old = {a: np.zeros(128, bool) for a in "LXH"}
-        rng = random.Random(303)
+        r = c.Replay(303, "F")
         for t in range(1, 65):
             buf = r.stage()
+            self.assertLessEqual(len(buf.raw) + sum(map(len, r.reservoirs)), 73728)
+            with self.assertRaisesRegex(ValueError, "duplicate staging"):
+                r.stage()
             buf.add(bytes([t]) * c.BYTES)
             r.close(buf, 4096)
             self.assertEqual(len(r.reservoirs), 1)
+            self.assertEqual(len(r.reservoirs[0]), 36864)
             self.assertEqual(len(r.batch(bytes(576))), 68 * 9)
-            for a in old:
-                new = c.mask(bits, support, old[a], a, rng)
-                self.assertEqual(int(new.sum()), min(t * 16, 128) if a == "L" else 16)
-                if a != "L":
-                    self.assertLessEqual(int((new & old[a]).sum()), 8)
-                old[a] = new
+        r.reservoirs.append(bytearray(c.BYTES))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            r.batch(bytes(576))
 
 
 class Switches(unittest.TestCase):
@@ -121,23 +152,31 @@ class Switches(unittest.TestCase):
         votes = np.zeros(64, dtype="int16")
         votes[:4] = [-127, 127, 127, -127]
         for seed in c.SEEDS:
-            truth = e.lock_mask(b, votes, seed=seed + 55000)
-            for arm in ("L", "X"):
-                m = c.mask(b, votes, np.zeros_like(b), arm, data.tape(seed, "lock"))
-                np.testing.assert_array_equal(m, truth)
-                self.assertEqual(m[:4].tolist(), [True, True, False, False])
-                np.testing.assert_array_equal(e.unpack(e.packed(m), m.shape), m)
-        tiny = np.ones(7, dtype=int)
-        self.assertFalse(c.mask(tiny, tiny, tiny, "X", random.Random(0)).any())
+            truth, info = e.lock_mask(b, votes, seed=seed + 55000, receipt=True)
+            groups = []
+            m = c.mask(
+                b, votes, np.zeros_like(b), "L", data.tape(seed, "lock"), groups=groups
+            )
+            np.testing.assert_array_equal(m, truth)
+            self.assertEqual(m[:4].tolist(), [True, True, False, False])
+            for actual, expected in zip(groups, info):
+                self.assertEqual({key: actual[key] for key in expected}, expected)
+            np.testing.assert_array_equal(e.unpack(e.packed(m), m.shape), m)
 
-    def test_replacement_and_deferral(self):
-        b = np.ones(32, dtype=int)
-        old = np.arange(32) < 4
-        support = np.arange(32)
-        for arm in ("H", "X"):
-            m = c.mask(b, support, old, arm, random.Random(33))
-            self.assertEqual((m.sum(), (m & old).sum()), (4, 2))
-        self.assertEqual(np.flatnonzero(m).tolist(), [2, 3, 30, 31])
+    def test_static_union_and_deferral(self):
+        bits = np.tile([0, 1], 64)
+        support = np.arange(128) - 64
+        old = np.zeros(128, bool)
+        rng = random.Random(303)
+        for t in range(1, 12):
+            groups = []
+            new = c.mask(bits, support, old, "L", rng, groups=groups)
+            self.assertEqual(int(new.sum()), min(t * 16, 128))
+            self.assertTrue(new[old].all())
+            self.assertEqual(
+                sum(g["added"] for g in groups), int(new.sum() - old.sum())
+            )
+            old = new
         result = e.forced_crossing()
         self.assertEqual(result["after_bits"], [0, 1])
         self.assertEqual(result["after_evidence"], [80, 32])
@@ -148,7 +187,7 @@ class Switches(unittest.TestCase):
         x = bytes(range(9)) * 64
         c.update(model, x)
         snap, digest = model.snapshot(), model.digest()
-        model.evaluate(x)
+        c.evaluate(model, x)
         self.assertEqual(digest, model.digest())
         pairs = []
         for _ in range(2):
@@ -157,96 +196,76 @@ class Switches(unittest.TestCase):
             rng = data.tape(101, "lock")
             packed = []
             for b, ev in zip(model.switch_arrays(), model.bi.evid):
-                packed.append(e.packed(c.mask(b, ev.numpy(), np.zeros_like(b), "X", rng)))
+                packed.append(
+                    e.packed(c.mask(b, ev.numpy(), np.zeros_like(b), "L", rng))
+                )
             policy = e.PackedPolicy(packed)
             self.assertEqual(policy.bytes, 73728)
             self.assertEqual(policy.masks, e.build_policy(model, "L", 101)[0].masks)
-            for size in (64, 68, 72, 76):
-                c.update(model, bytes(range(9)) * size, policy if size == 68 else None)
-            self.assertEqual((model.bi.total, model.bi.t, model.bi.step_n), (736, 5, 5))
+            for size in (64, 68):
+                stats = c.update(
+                    model, bytes(range(9)) * size, policy if size == 64 else None
+                )
+                self.assertEqual(
+                    stats["proposed"], stats["committed"] + stats["vetoed"]
+                )
+            self.assertEqual((model.bi.total, model.bi.t, model.bi.step_n), (736, 3, 3))
             pairs.append(model.digest())
         self.assertEqual(*pairs)
-        with self.assertRaises(ValueError):
-            c.update(model, bytes(65 * 9))
+        for size in (65, 72, 76):
+            with self.assertRaises(ValueError):
+                c.update(model, bytes(size * 9))
 
+    def test_constant_bcd_vote_and_adam_rates(self):
+        # Inspect the real scalar reaching _vote_evidence in all 12 matrices.
+        model = c.new_engine(101)
+        trainer = model.bi
+        fixed = 12.0 - 10.5 * (400 / 736)
+        self.assertEqual({c.eta_at(i) for i in range(401, 737)}, {fixed})
+        for tick in (1, 400, 401, 512, 513, 624, 625, 736):
+            trainer.t = trainer.step_n = tick - 1
+            expected = 12.0 - 10.5 / 736 if tick == 1 else fixed
+            with patch.object(
+                trainer, "_vote_evidence", wraps=trainer._vote_evidence
+            ) as votes:
+                stats = c.update(model, bytes(range(9)) * 64)
+            self.assertEqual(
+                [call.args[2] for call in votes.call_args_list], [expected] * 12
+            )
+            self.assertEqual(stats["eta"], expected)
+            self.assertEqual(stats["lrs"], [1e-3, 3e-4])
+            self.assertEqual(stats["step"], tick)
 
-class Decision(unittest.TestCase):
-    def rows(self, arm="X"):
-        values = c.LINES.copy()
-        if arm == "F":
-            del values["placement"]
-        return [
-            [s, values.copy(), 128, 32, [0.05] * 3, 120, 100, 350_000_000, 300_000_000] for s in c.SEEDS
-        ]
+    def test_eight_causal_predictions_per_window(self):
+        model = c.new_engine(101)
+        # Equal logits choose byte zero. A final-position-only scorer would get 0%.
+        rows = (bytes([255] + [0] * 7 + [1])) * 65
+        with patch.object(
+            model.model, "forward", side_effect=lambda x: e.torch.zeros((*x.shape, 256))
+        ):
+            result = c.evaluate(model, rows)
+        self.assertTrue(model.model.training)
+        self.assertEqual(result["n"], 520)
+        self.assertEqual(result["correct_bits"], "7f" * 65)
+        self.assertEqual(result["prediction_sha256"], data.sha(bytes(520)))
+        self.assertEqual(result["top1"], 7 / 8)
+        self.assertAlmostEqual(result["bpb"], 8)
+        # The bpb sum also includes position zero, with double log-softmax.
+        logits = e.torch.zeros((1, 8, 256))
+        logits[0, 0, 0] = 12
+        model.model.eval()
+        with patch.object(model.model, "forward", return_value=logits):
+            scored = c.evaluate(model, rows[:9])
+            first = math.log2(1 + 255 * math.exp(-12))
+            self.assertAlmostEqual(scored["bpb"], (7 * 8 + first) / 8, places=12)
+            logits[0, 0, 0] = float("nan")
+            with self.assertRaisesRegex(ValueError, "nonfinite"):
+                c.evaluate(model, rows[:9])
+        self.assertFalse(model.model.training)
 
-    def test_effects(self):
-        p = {j + i: 0.5 for n, j in enumerate("ABCD") for i in "ABCD"[: n + 1]}
-        row = {a: (p.copy(), dict.fromkeys("ABCD", 3.0), 0.4) for a in c.ARMS}
-        row["X"][0].update(DA=0.56, DC=0.53, CB=0.48, BB=0.47)
-        row["X"][1]["C"] = 3.03
-        row["H"][0]["DA"] = 0.53
-        d = c.effects(row, "X")
-        for key, expected in dict(
-            old=0.03,
-            vs_controls=0.03,
-            worst=-0.02,
-            anchor=0.0,
-            current=-0.03,
-            plasticity=-0.03,
-            placement=0.02,
-        ).items():
-            self.assertAlmostEqual(d[key], expected)
-        self.assertNotIn("placement", c.effects(row, "F"))
-        row["R"][1]["D"] = float("nan")
-        with self.assertRaises(ValueError):
-            c.effects(row, "F")
-
-    def test_lines(self):
-        for arm in ("F", "X"):
-            rows = self.rows(arm)
-            self.assertEqual(c.decide(arm, rows, valid=True), "PASS")
-            for name in rows[0][1]:
-                bad = copy.deepcopy(rows)
-                for row in bad:
-                    row[1][name] -= 0.001
-                self.assertEqual(c.decide(arm, bad, valid=True), "KILL")
-                bad[0][1][name] += 0.008
-                self.assertEqual(c.decide(arm, bad, valid=True), "INCONCLUSIVE")
-        self.assertAlmostEqual(c.limits(list(range(8)))[1], 3.5 + 2.3646242516 * (6 / 8) ** 0.5)
-
-    def test_fail_closed(self):
-        for key, value in ((0, 202), (2, 127), (3, 31), (4, [0.049] * 3), (6, 0)):
-            rows = self.rows()
-            rows[0][key] = value
-            self.assertEqual(c.decide("X", rows, valid=True), "INCONCLUSIVE")
-        self.assertEqual(c.decide("X", self.rows()[:-1], valid=True), "INCONCLUSIVE")
-        for bad in (None, float("nan")):
-            rows = self.rows()
-            rows[1][1]["current"] = bad
-            self.assertEqual(c.decide("X", rows, valid=True), "INCONCLUSIVE")
-        self.assertEqual(c.decide("X", self.rows(), valid=False), "INCONCLUSIVE")
-        self.assertEqual(c.decide("X", [], valid=False, over_budget=True), "KILL")
-        for key, value in ((5, 121), (7, 350_000_001), (7, 10**9)):
-            rows = self.rows()
-            rows[0][key] = value
-            self.assertEqual(c.decide("X", rows, valid=True), "KILL")
-
-    def test_budget(self):
-        self.assertAlmostEqual(c.projected(80, 0.11, 0.65, 2.5, 0.125), 3102.448)
+    def test_supervised_budget(self):
         with c.supervised_job() as job:
             self.assertEqual(job.memory_receipt()["job_ceiling_bytes"], 9_000_000_000)
             self.assertEqual(job.budget.hard_seconds, 3600)
             self.assertEqual(job.budget.reserve_seconds, 60)
         self.assertEqual(c.k.JOB_BYTES, 10_000_000_000)
-        self.assertTrue(c.may_launch(3240, 3240, 8999999999, passed=True, swap=0))
-        for cpu, wall, peak, ok, swap in (
-            (3240.1, 1, 1, True, 0),
-            (1, 3241, 1, True, 0),
-            (1, 1, 9 * 10**9, True, 0),
-            (1, 1, 1, False, 0),
-            (1, 1, 1, True, 1),
-            (float("nan"), 1, 1, True, 0),
-        ):
-            self.assertFalse(c.may_launch(cpu, wall, peak, passed=ok, swap=swap))
-        with self.assertRaises(ValueError):
-            c.projected(20, 0, 0.5, 1, 0.1)
