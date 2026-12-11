@@ -381,3 +381,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 20:33 UTC M: claim Core K14 continual retention on core/k13-switch-retention at a892d07. Specify paired four-task controls, fixed memory and CPU limits, decision rules and executable test cases. Design only.
 
 - 2026-12-11 20:48 UTC M: done Core K14 design. Two candidates and four controls over eight paired seeds. All 28 K13/K14 pre-flight checks passed with zero skips under the supervisor. Peak 443,408,384 bytes in pre-flight. Planned 3,102.448 CPU-seconds. No scored screen.
+
+- 2026-12-11 21:07 UTC N: claim Core K14-F on core/k14-f-reservoir at 3669870. Verify four paired CPU arms with the K13 and K14-F pre-flight suites and a local timing pilot. No scored run.
