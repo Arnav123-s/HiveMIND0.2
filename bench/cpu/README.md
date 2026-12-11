@@ -63,3 +63,39 @@ sums NLL over 511 targets per block and checks both results against 2.17034
 within 0.0005 bpb. It also requires identical SHA-256 digests of all scored
 FP32 logits per shard. The engine's regular throughput benchmark still
 compares all available backends.
+
+### S-W4 prefix cache
+
+Engine B already had position-based KV steps. The new `decode_prefix(tokens, len, out)`
+takes a complete prefix and returns the final logit row. A cold prompt uses
+batched prefill. An extension runs only the missing steps. A changed suffix
+reuses the exact common prefix, and a shorter prompt truncates the valid range.
+Calling `forward_sequence` replaces the cache. Explicit steps can rewind but
+cannot leave gaps. Reset, reload, backend changes and precision changes discard
+the valid range. Use a separate engine for each concurrent stream.
+
+Keys and values are contiguous in time per head. Each engine reserves 36 MiB
+for FP32 K/V at context 512, 512 KiB of logit rows for rewinds, and a small
+score workspace per worker. Reset changes only the valid length. It does not
+scrub the buffers.
+
+    make -j4 selftest decode-check
+    python3 p3b_gate.py /path/to/speed-p3b-export decode.json --jobs 4 --decode
+    python3 race.py /path/to/speed-p3b-export w4.json --cpu 0
+
+The small checkpoint test needs Python 3.9+ and no exported weights. The
+P3b commands need NumPy and AVX-512 VPOPCNTDQ. The decode score feeds 511
+growing prefixes per block with a reset between blocks. Compare its shard
+digests to the batched run. The race builds the candidate and baseline from
+Git (default HEAD and HEAD^). Run it on the S-W4 commit or pass both refs.
+
+The uncached baseline runs the prerequisite build's full causal sequence for
+every growing prefix. The separate old_step control uses its existing
+position-based cache. The candidate handles a full prefix at each call.
+All three see the same six 384-byte prompts, in all six execution orders.
+Each process warms both paths, resets, times prefill, then times eight greedy
+decode calls individually with a monotonic clock. Selection of the next byte
+is outside the timer. Report median and nearest-rank p95 across all calls,
+median prefill time and Linux peak RSS. Reject differing hashes of the
+prompt's final logits and every decoded row. The comparison uses
+uncached latency, with old_step recorded separately.

@@ -57,8 +57,12 @@ public:
     void set_runtime(ExecBackend backend, int num_threads, int bitplanes);
 
     void reset_kv_cache();
+    std::size_t cached_tokens() const { return cache_length_; }
 
-    // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).
+    // Return only the last row. Reuse the common prefix, even on a branch or rewind.
+    void decode_prefix(const std::uint8_t* tokens, std::size_t len, float* logits_out);
+
+    // Single-token causal step using KV cache at pos <= cached_tokens(). Replacing a token truncates the suffix.
     // Writes `vocab` (256) logits into `logits_out`.
     void forward_step(std::uint8_t token, std::size_t pos, float* logits_out);
 
@@ -68,13 +72,17 @@ public:
 
     // Compute held-out bits-per-byte (BPB) over `n_blocks` contiguous 512-byte blocks.
     double evaluate_bpb(const std::uint8_t* blocks_512, std::size_t n_blocks,
-                        double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
+                        double* total_nll_out = nullptr, std::string* logits_sha = nullptr,
+                        bool decode = false);
 
     const EngineConfig& config() const { return cfg_; }
     bool using_avx512() const { return active_avx512_; }
     const std::string& packed_sha256() const { return packed_sha256_; }
 
 private:
+    void rotate_and_cache(std::size_t layer, std::size_t pos, float* qkv);
+    void attend(std::size_t layer, std::size_t head, std::size_t pos, const float* q,
+                float scale, float* scores, float* out) const;
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,
                          std::size_t m, float* y);
     void layernorm_forward(const LayerNormParams& ln, const float* x,
@@ -91,7 +99,12 @@ private:
     std::vector<float> rope_cos_; // [ctx * (head_dim/2)]
     std::vector<float> rope_sin_; // [ctx * (head_dim/2)]
 
-    // KV cache: [layers * ctx * dim]
+    // Each head scans contiguous positions. Only [0, cache_length_) is valid.
+    std::size_t cache_length_ = 0;
+    std::vector<std::uint8_t> cache_tokens_;
+    std::vector<float> cache_logits_; // last-row lookup after any rewind
+    std::vector<float> ws_scores_;    // one context per worker
+    // KV cache: [layers, heads, ctx, head_dim]
     std::vector<float> k_cache_;
     std::vector<float> v_cache_;
 

@@ -41,11 +41,12 @@ def prepare(export, shared):
             f.write(value.tobytes())
 
 
-def summarize(rows):
+def summarize(rows, mode="prefill"):
     rows = sorted(rows, key=lambda r: r["held_out_bpb_offset"])
     offsets = [r["held_out_bpb_offset"] for r in rows]
     if offsets != list(range(0, BLOCKS, SHARD)) or any(
         r["held_out_bpb_blocks"] != SHARD or r["packed_sha256"] != HASHES["p3b_packed_weights.bin"]
+        or r.get("held_out_mode", "prefill") != mode
         or r["bitplanes"] != 16 or len(r["held_out_logits_sha256"]) != 64
         or r["active_primary_backend"] != rows[0]["active_primary_backend"] for r in rows
     ):
@@ -64,7 +65,9 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--decode", action="store_true", help="score by growing each prefix token by token")
     args = parser.parse_args()
+    mode = "decode" if args.decode else "prefill"
     engine = Path(__file__).resolve().with_name("binary_engine")
     backends = ("scalar", "avx512")
     with tempfile.TemporaryDirectory() as tmp:
@@ -79,7 +82,7 @@ def main():
                 "--expected-sha256", HASHES["p3b_packed_weights.bin"],
                 "--scales", args.export / "p3b_scales.json", "--shared", shared,
                 "--held", args.export / "p3b_eval_slice.bin", "--threads", "1",
-                "--eval-bpb", "--eval-backend", backend, "--bpb-offset", str(offset),
+                "--decode-bpb" if args.decode else "--eval-bpb", "--eval-backend", backend, "--bpb-offset", str(offset),
                 "--bpb-blocks", str(SHARD), "--json-out", dest,
             ], check=True)
             return backend, json.loads(dest.read_text())
@@ -87,9 +90,9 @@ def main():
         jobs = [(b, i) for i in range(0, BLOCKS, SHARD) for b in backends]
         with ThreadPoolExecutor(args.jobs) as pool:
             results = list(pool.map(score, jobs))
-    paths = {b: summarize([row for tag, row in results if tag == b]) for b in backends}
+    paths = {b: summarize([row for tag, row in results if tag == b], mode) for b in backends}
     exact = paths["scalar"]["shards"] == paths["avx512"]["shards"]
-    report = dict(hashes=HASHES, reference_bpb=REFERENCE, paths=paths, bit_exact=exact)
+    report = dict(hashes=HASHES, mode=mode, reference_bpb=REFERENCE, paths=paths, bit_exact=exact)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     if not exact or not all(p["passed"] for p in paths.values()):
         raise SystemExit("P3b gate failed")

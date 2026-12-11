@@ -484,7 +484,7 @@ int main(int argc, char** argv) {
         std::string held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path, json_out_path;
         bool do_self_test = false;
         bool do_parity = false;
-        bool do_bpb = false;
+        bool do_bpb = false, decode_bpb = false;
         bool do_bench = false;
         ExecBackend eval_backend = ExecBackend::Auto;
         int bitplanes = 16;
@@ -501,6 +501,7 @@ int main(int argc, char** argv) {
             };
             if (arg == "--self-test") do_self_test = true;
             else if (arg == "--parity") do_parity = true;
+            else if (arg == "--decode-bpb") do_bpb = decode_bpb = true;
             else if (arg == "--eval-bpb") do_bpb = true;
             else if (arg == "--bench") do_bench = true;
             else if (arg == "--packed") packed_path = next_val();
@@ -603,14 +604,16 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("held file too small for requested --bpb-offset + --bpb-blocks");
             }
             const auto tb0 = std::chrono::steady_clock::now();
-            held_bpb = engine.evaluate_bpb(held_all.data() + bpb_offset * 512, bpb_blocks, &held_total_nll, &logits_sha);
+            held_bpb = engine.evaluate_bpb(held_all.data() + bpb_offset * 512, bpb_blocks,
+                                           &held_total_nll, &logits_sha, decode_bpb);
             bpb_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tb0).count();
             std::cout << std::setprecision(6);
             std::cout << "[Held-Out Eval] offset=" << bpb_offset << " blocks=" << bpb_blocks
                       << " (" << (bpb_blocks * 511) << " scored bytes) | bpb = " << held_bpb
                       << " | total_nll = " << held_total_nll
                       << " | time = " << bpb_seconds << " s ("
-                      << (static_cast<double>(bpb_blocks * 512) / bpb_seconds) << " prefill tok/s)\n";
+                      << (static_cast<double>(bpb_blocks * (decode_bpb ? 511 : 512)) / bpb_seconds)
+                      << (decode_bpb ? " decode" : " prefill") << " tok/s)\n";
         }
 
         double tok_s_1t = 0.0;
@@ -680,7 +683,8 @@ int main(int argc, char** argv) {
                << "    \"max_abs_logit_diff\": " << pm.gen_max_abs_logit_diff << "\n"
                << "  },\n"
                << "  \"held_out_bpb\": " << held_bpb << ",\n"
-               << "  \"held_out_logits_sha256\": " << "\"" << logits_sha << "\"" << ",\n"
+               << "  \"held_out_mode\": \"" << (decode_bpb ? "decode" : "prefill") << "\",\n"
+               << "  \"held_out_logits_sha256\": \"" << logits_sha << "\",\n"
                << "  \"held_out_total_nll\": " << held_total_nll << ",\n"
                << "  \"held_out_bpb_offset\": " << bpb_offset << ",\n"
                << "  \"held_out_bpb_blocks\": " << bpb_blocks << ",\n"

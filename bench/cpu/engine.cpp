@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <omp.h>
 #include <sstream>
 #include <stdexcept>
 
@@ -230,27 +231,24 @@ void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, 
     if (bitplanes < 1 || bitplanes > MAX_BITPLANES) {
         throw std::runtime_error("bitplanes must be between 1 and 24");
     }
-    cfg_.backend = backend;
-    cfg_.num_threads = std::max(1, num_threads);
-    cfg_.bitplanes = bitplanes;
-
     const bool hw_avx512 = cpu_has_avx512_vpopcntdq();
-    if (backend == ExecBackend::AVX512) {
-        if (!hw_avx512) {
-            throw std::runtime_error("Requested AVX-512 backend, but CPU lacks avx512f + avx512vpopcntdq");
-        }
-        active_avx512_ = true;
-    } else if (backend == ExecBackend::Scalar) {
-        active_avx512_ = false;
-    } else {
-        active_avx512_ = hw_avx512;
+    if (backend == ExecBackend::AVX512 && !hw_avx512) {
+        throw std::runtime_error("Requested AVX-512 backend, but CPU lacks avx512f + avx512vpopcntdq");
     }
+    const int workers = std::max(1, num_threads);
+    ws_scores_.resize(cfg_.ctx * workers);
+    if (backend != cfg_.backend || bitplanes != cfg_.bitplanes) reset_kv_cache();
+    cfg_.backend = backend;
+    cfg_.num_threads = workers;
+    cfg_.bitplanes = bitplanes;
+    active_avx512_ = hw_avx512 && backend != ExecBackend::Scalar;
 }
 
 void BinaryTransformerEngine::load(const std::string& packed_weights_path,
                                    const std::string& scales_json_path,
                                    const std::string& shared_fp32_path,
                                    const EngineConfig& cfg) {
+    reset_kv_cache();
     cfg_ = cfg;
     set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
 
@@ -365,6 +363,8 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     }
 
     // 5. Preallocate KV cache and fixed-size inference scratch buffers.
+    cache_tokens_.resize(cfg_.ctx);
+    cache_logits_.resize(cfg_.ctx * cfg_.vocab);
     k_cache_.assign(cfg_.layers * cfg_.ctx * cfg_.dim, 0.0f);
     v_cache_.assign(cfg_.layers * cfg_.ctx * cfg_.dim, 0.0f);
 
@@ -385,8 +385,23 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
 }
 
 void BinaryTransformerEngine::reset_kv_cache() {
-    std::fill(k_cache_.begin(), k_cache_.end(), 0.0f);
-    std::fill(v_cache_.begin(), v_cache_.end(), 0.0f);
+    cache_length_ = 0; // Every position must be written before it can be read.
+}
+
+void BinaryTransformerEngine::decode_prefix(const std::uint8_t* tokens, std::size_t len,
+                                             float* logits_out) {
+    if (!len || len > cfg_.ctx) throw std::runtime_error("Invalid decode prefix length");
+    const auto end = tokens + std::min(len, cache_length_);
+    const std::size_t common = std::mismatch(tokens, end, cache_tokens_.begin()).first - tokens;
+    if (common == 0 && len > 1) {
+        forward_sequence(tokens, len, cache_logits_.data());
+    } else {
+        cache_length_ = common;
+        for (std::size_t pos = common; pos < len; ++pos) {
+            forward_step(tokens[pos], pos, cache_logits_.data() + pos * cfg_.vocab);
+        }
+    }
+    std::copy_n(cache_logits_.data() + (len - 1) * cfg_.vocab, cfg_.vocab, logits_out);
 }
 
 void BinaryTransformerEngine::layernorm_forward(const LayerNormParams& ln,
@@ -486,83 +501,76 @@ void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
     }
 }
 
+void BinaryTransformerEngine::rotate_and_cache(std::size_t layer, std::size_t pos, float* qkv) {
+    const std::size_t d = cfg_.dim, hd = d / cfg_.heads, half = hd / 2;
+    const float* c = rope_cos_.data() + pos * half;
+    const float* s = rope_sin_.data() + pos * half;
+    for (std::size_t h = 0; h < cfg_.heads; ++h) {
+        float* q = qkv + h * hd;
+        float* k = q + d;
+        for (std::size_t j = 0; j < half; ++j) {
+            const float q1 = q[j], q2 = q[j + half];
+            const float k1 = k[j], k2 = k[j + half];
+            q[j] = q1 * c[j] - q2 * s[j];
+            q[j + half] = q1 * s[j] + q2 * c[j];
+            k[j] = k1 * c[j] - k2 * s[j];
+            k[j + half] = k1 * s[j] + k2 * c[j];
+        }
+        const std::size_t offset = ((layer * cfg_.heads + h) * cfg_.ctx + pos) * hd;
+        std::copy_n(k, hd, k_cache_.data() + offset);
+        std::copy_n(k + d, hd, v_cache_.data() + offset);
+    }
+}
+
+void BinaryTransformerEngine::attend(std::size_t layer, std::size_t head, std::size_t pos,
+                                     const float* q, float scale, float* scores, float* out) const {
+    const std::size_t hd = cfg_.dim / cfg_.heads;
+    const std::size_t offset = (layer * cfg_.heads + head) * cfg_.ctx * hd;
+    float max_score = -1e30f;
+    for (std::size_t s = 0; s <= pos; ++s) {
+        const float* k = k_cache_.data() + offset + s * hd;
+        double dot = 0.0;
+        for (std::size_t j = 0; j < hd; ++j) dot += double(q[j]) * double(k[j]);
+        scores[s] = static_cast<float>(dot) * scale;
+        max_score = std::max(max_score, scores[s]);
+    }
+    double sum_exp = 0.0;
+    for (std::size_t s = 0; s <= pos; ++s) {
+        scores[s] = std::exp(scores[s] - max_score);
+        sum_exp += scores[s];
+    }
+    const float inv_sum = static_cast<float>(1.0 / sum_exp);
+    std::fill_n(out, hd, 0.0f);
+    for (std::size_t s = 0; s <= pos; ++s) {
+        const float p = scores[s] * inv_sum;
+        const float* v = v_cache_.data() + offset + s * hd;
+        for (std::size_t j = 0; j < hd; ++j) out[j] += p * v[j];
+    }
+}
+
 void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, float* logits_out) {
     if (pos >= cfg_.ctx) {
         throw std::runtime_error("Position exceeds context window");
     }
+    if (pos > cache_length_) throw std::runtime_error("Gap in KV cache");
+    cache_length_ = pos;
     const std::size_t d = cfg_.dim;
     const std::size_t heads = cfg_.heads;
     const std::size_t hd = d / heads;
-    const std::size_t half = hd / 2;
     const float attn_scale = 1.0f / std::sqrt(static_cast<float>(hd));
 
     // Token embedding lookup
     std::memcpy(ws_h_.data(), tok_weight_.data() + static_cast<std::size_t>(token) * d, d * sizeof(float));
-
-    const float* cos_p = rope_cos_.data() + pos * half;
-    const float* sin_p = rope_sin_.data() + pos * half;
-
-    std::vector<float> scores(pos + 1);
 
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
         layernorm_forward(blk.ln1, ws_h_.data(), 1, ws_ln_.data());
         qlinear_forward(blk.qkv, ws_ln_.data(), 1, ws_qkv_.data());
 
-        float* q = ws_qkv_.data();
-        float* k = ws_qkv_.data() + d;
-        const float* v = ws_qkv_.data() + 2 * d;
-
-        // Apply RoPE to Q and K across all heads
+        rotate_and_cache(l, pos, ws_qkv_.data());
         for (std::size_t h = 0; h < heads; ++h) {
-            float* qh = q + h * hd;
-            float* kh = k + h * hd;
-            for (std::size_t j = 0; j < half; ++j) {
-                const float q1 = qh[j], q2 = qh[j + half];
-                qh[j]        = q1 * cos_p[j] - q2 * sin_p[j];
-                qh[j + half] = q1 * sin_p[j] + q2 * cos_p[j];
-
-                const float k1 = kh[j], k2 = kh[j + half];
-                kh[j]        = k1 * cos_p[j] - k2 * sin_p[j];
-                kh[j + half] = k1 * sin_p[j] + k2 * cos_p[j];
-            }
-        }
-
-        // Write K and V into KV cache at (l, pos)
-        float* kc_layer = k_cache_.data() + l * cfg_.ctx * d;
-        float* vc_layer = v_cache_.data() + l * cfg_.ctx * d;
-        std::memcpy(kc_layer + pos * d, k, d * sizeof(float));
-        std::memcpy(vc_layer + pos * d, v, d * sizeof(float));
-
-        // Causal attention over [0..pos]
-        for (std::size_t h = 0; h < heads; ++h) {
-            const float* qh = q + h * hd;
-            float max_score = -1e30f;
-            for (std::size_t s = 0; s <= pos; ++s) {
-                const float* kh = kc_layer + s * d + h * hd;
-                double dot = 0.0;
-                for (std::size_t j = 0; j < hd; ++j) {
-                    dot += static_cast<double>(qh[j]) * static_cast<double>(kh[j]);
-                }
-                const float sc = static_cast<float>(dot) * attn_scale;
-                scores[s] = sc;
-                if (sc > max_score) max_score = sc;
-            }
-            double sum_exp = 0.0;
-            for (std::size_t s = 0; s <= pos; ++s) {
-                scores[s] = std::exp(scores[s] - max_score);
-                sum_exp += scores[s];
-            }
-            const float inv_sum = static_cast<float>(1.0 / sum_exp);
-            float* out_h = ws_attn_.data() + h * hd;
-            std::fill(out_h, out_h + hd, 0.0f);
-            for (std::size_t s = 0; s <= pos; ++s) {
-                const float p = scores[s] * inv_sum;
-                const float* vh = vc_layer + s * d + h * hd;
-                for (std::size_t j = 0; j < hd; ++j) {
-                    out_h[j] += p * vh[j];
-                }
-            }
+            attend(l, h, pos, ws_qkv_.data() + h * hd, attn_scale,
+                   ws_scores_.data(), ws_attn_.data() + h * hd);
         }
 
         qlinear_forward(blk.proj, ws_attn_.data(), 1, ws_proj_.data());
@@ -614,6 +622,10 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
             logits_out[v] = static_cast<float>(dot);
         }
     }
+    cache_tokens_[pos] = token;
+    float* row = cache_logits_.data() + pos * cfg_.vocab;
+    if (logits_out != row) std::copy_n(logits_out, cfg_.vocab, row);
+    cache_length_ = pos + 1;
 }
 
 void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
@@ -622,10 +634,10 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
     if (seq_len == 0 || seq_len > cfg_.ctx) {
         throw std::runtime_error("Invalid sequence length in forward_sequence");
     }
+    reset_kv_cache();
     const std::size_t d = cfg_.dim;
     const std::size_t heads = cfg_.heads;
     const std::size_t hd = d / heads;
-    const std::size_t half = hd / 2;
     const float attn_scale = 1.0f / std::sqrt(static_cast<float>(hd));
 
     for (std::size_t t = 0; t < seq_len; ++t) {
@@ -639,73 +651,21 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
         layernorm_forward(blk.ln1, ws_h_.data(), seq_len, ws_ln_.data());
         qlinear_forward(blk.qkv, ws_ln_.data(), seq_len, ws_qkv_.data());
 
-        float* kc_layer = k_cache_.data() + l * cfg_.ctx * d;
-        float* vc_layer = v_cache_.data() + l * cfg_.ctx * d;
-
         for (std::size_t t = 0; t < seq_len; ++t) {
-            float* qt = ws_qkv_.data() + t * 3 * d;
-            float* kt = qt + d;
-            const float* vt = qt + 2 * d;
-            const float* cos_p = rope_cos_.data() + t * half;
-            const float* sin_p = rope_sin_.data() + t * half;
-
-            for (std::size_t h = 0; h < heads; ++h) {
-                float* qh = qt + h * hd;
-                float* kh = kt + h * hd;
-                for (std::size_t j = 0; j < half; ++j) {
-                    const float q1 = qh[j], q2 = qh[j + half];
-                    qh[j]        = q1 * cos_p[j] - q2 * sin_p[j];
-                    qh[j + half] = q1 * sin_p[j] + q2 * cos_p[j];
-
-                    const float k1 = kh[j], k2 = kh[j + half];
-                    kh[j]        = k1 * cos_p[j] - k2 * sin_p[j];
-                    kh[j + half] = k1 * sin_p[j] + k2 * cos_p[j];
-                }
-            }
-            std::memcpy(kc_layer + t * d, kt, d * sizeof(float));
-            std::memcpy(vc_layer + t * d, vt, d * sizeof(float));
+            rotate_and_cache(l, t, ws_qkv_.data() + t * 3 * d);
         }
 
-        // Parallelize causal multi-head attention across (t, h) pairs
         const std::size_t th_total = seq_len * heads;
-        auto compute_head = [&](std::size_t th) {
-            const std::size_t t = th / heads;
-            const std::size_t h = th % heads;
-            const float* qh = ws_qkv_.data() + t * 3 * d + h * hd;
-            std::vector<float> scores(t + 1);
-            float max_score = -1e30f;
-            for (std::size_t s = 0; s <= t; ++s) {
-                const float* kh = kc_layer + s * d + h * hd;
-                double dot = 0.0;
-                for (std::size_t j = 0; j < hd; ++j) {
-                    dot += static_cast<double>(qh[j]) * static_cast<double>(kh[j]);
-                }
-                const float sc = static_cast<float>(dot) * attn_scale;
-                scores[s] = sc;
-                if (sc > max_score) max_score = sc;
-            }
-            double sum_exp = 0.0;
-            for (std::size_t s = 0; s <= t; ++s) {
-                scores[s] = std::exp(scores[s] - max_score);
-                sum_exp += scores[s];
-            }
-            const float inv_sum = static_cast<float>(1.0 / sum_exp);
-            float* out_h = ws_attn_.data() + t * d + h * hd;
-            std::fill(out_h, out_h + hd, 0.0f);
-            for (std::size_t s = 0; s <= t; ++s) {
-                const float p = scores[s] * inv_sum;
-                const float* vh = vc_layer + s * d + h * hd;
-                for (std::size_t j = 0; j < hd; ++j) {
-                    out_h[j] += p * vh[j];
-                }
-            }
+        auto compute_head = [&](std::size_t th, int worker) {
+            const std::size_t t = th / heads, h = th % heads;
+            attend(l, h, t, ws_qkv_.data() + t * 3 * d + h * hd, attn_scale,
+                   ws_scores_.data() + worker * cfg_.ctx, ws_attn_.data() + t * d + h * hd);
         };
-
         if (cfg_.num_threads > 1 && th_total >= 16) {
             #pragma omp parallel for schedule(dynamic, 4) num_threads(cfg_.num_threads)
-            for (std::size_t th = 0; th < th_total; ++th) compute_head(th);
+            for (std::size_t th = 0; th < th_total; ++th) compute_head(th, omp_get_thread_num());
         } else {
-            for (std::size_t th = 0; th < th_total; ++th) compute_head(th);
+            for (std::size_t th = 0; th < th_total; ++th) compute_head(th, 0);
         }
 
         qlinear_forward(blk.proj, ws_attn_.data(), seq_len, ws_proj_.data());
@@ -754,11 +714,17 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
     } else {
         for (std::size_t t = 0; t < seq_len; ++t) compute_head_row(t);
     }
+    std::copy_n(tokens, seq_len, cache_tokens_.data());
+    if (all_logits_out != cache_logits_.data()) {
+        std::copy_n(all_logits_out, seq_len * cfg_.vocab, cache_logits_.data());
+    }
+    cache_length_ = seq_len;
 }
 
 double BinaryTransformerEngine::evaluate_bpb(const std::uint8_t* blocks_512,
                                              std::size_t n_blocks,
-                                             double* total_nll_out, std::string* logits_sha) {
+                                             double* total_nll_out, std::string* logits_sha,
+                                             bool decode) {
     const std::size_t T = cfg_.ctx; // 512
     const std::size_t V = cfg_.vocab; // 256
     std::vector<float> logits(T * V);
@@ -768,7 +734,14 @@ double BinaryTransformerEngine::evaluate_bpb(const std::uint8_t* blocks_512,
 
     for (std::size_t b = 0; b < n_blocks; ++b) {
         const std::uint8_t* blk = blocks_512 + b * T;
-        forward_sequence(blk, T, logits.data());
+        if (decode) {
+            reset_kv_cache();
+            for (std::size_t t = 0; t + 1 < T; ++t) {
+                decode_prefix(blk, t + 1, logits.data() + t * V);
+            }
+        } else {
+            forward_sequence(blk, T, logits.data());
+        }
         if (logits_sha) digest.update(reinterpret_cast<const std::uint8_t*>(logits.data()),
                                       (T - 1) * V * sizeof(float));
         for (std::size_t t = 0; t + 1 < T; ++t) {

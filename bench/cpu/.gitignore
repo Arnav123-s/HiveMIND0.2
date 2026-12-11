@@ -1,3 +1,4 @@
 /cpu_bench
 /binary_engine
 /*.o
+/check_decode
