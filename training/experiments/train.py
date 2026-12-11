@@ -210,16 +210,21 @@ def ns3(g, steps=3):
 
 
 def ns3_batched(g, steps=3):
-    """Independent FP32 NS-3 for a stack of same-shape matrices."""
+    """Independent FP32 NS-3 for [batch, rows, cols] of one matrix shape.
+
+    Normalize each gradient separately, and use the same transpose rule,
+    coefficients and polynomial as ns3. Each GEMM is one batched GEMM; the
+    group dimension is never reduced or mixed into the matrix dimensions.
+    """
     a, b, c = 3.4445, -4.7750, 2.0315
     x = g / (g.flatten(1).norm(dim=1)[:, None, None] + 1e-8)
     transposed = x.shape[-2] > x.shape[-1]
     if transposed:
         x = x.transpose(-2, -1)
     for _ in range(steps):
-        A = x @ x.transpose(-2, -1)
-        B = b * A + c * (A @ A)
-        x = a * x + B @ x
+        A = torch.bmm(x, x.transpose(-2, -1))
+        B = b * A + c * torch.bmm(A, A)
+        x = a * x + torch.bmm(B, x)
     return x.transpose(-2, -1) if transposed else x
 
 
@@ -300,6 +305,28 @@ class BiVote:
         loss.backward()
         self.finish(done=done)
 
+    def _grouped_ns3_votes(self):
+        # QLinear shapes are fixed for the life of the trainer. Build the plan
+        # only on the opt-in path: Tiny(12, d) has four groups of twelve,
+        # (3*d,d), (d,d), (4*d,d), and (d,4*d) in first-layer order.
+        if not hasattr(self, "_ns3_groups"):
+            groups = {}
+            for i, m in enumerate(self.layers):
+                groups.setdefault(tuple(m.weight.shape), []).append(i)
+            self._ns3_groups = tuple(tuple(indices) for indices in groups.values())
+
+        votes = {}
+        for group in self._ns3_groups:
+            indices = [i for i in group if self.layers[i].weight.grad is not None]
+            if not indices:
+                continue
+            stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
+            votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind(0)))
+            del stacked
+        # The caller still consumes votes, draws SR randomness, and updates
+        # alpha/beta, evidence, bits and governors in original layer order.
+        return votes
+
     def finish(self, model=None, done=0.0):
         self.step_n += 1
         frac = min(1.0, self.step_n / self.total) if self.total else min(1.0, max(0.0, done))
@@ -309,15 +336,7 @@ class BiVote:
         # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
             if self.fast_ns3:
-                groups = {}
-                for i, m in enumerate(self.layers):
-                    if m.weight.grad is not None:
-                        groups.setdefault(m.weight.shape, []).append(i)
-                votes = {}
-                for indices in groups.values():
-                    stacked = torch.stack([self.layers[i].weight.grad.float() for i in indices])
-                    votes.update(zip(indices, ns3_batched(stacked, LOCKED["ns_steps"]).unbind()))
-                    del stacked
+                votes = self._grouped_ns3_votes()
             if self.fast_sync:
                 counts, active = [], []
             for i, m in enumerate(self.layers):

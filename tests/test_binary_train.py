@@ -299,3 +299,86 @@ def test_margin_gate_runner_logs_each_step(tmp_path):
         assert row["step"] == i
         assert .05 <= row["rho_t"] <= 1
         assert row["s_t"] == pytest.approx(max(.35, min(1., row["rho_t"] / .25)))
+
+
+@pytest.mark.parametrize("fast_ns3", [False, True])
+def test_ns3_dispatch_has_four_batches_of_twelve(monkeypatch, fast_ns3):
+    """The shipping 12-block geometry: 48 scalar NS-3s or four batched ones."""
+    torch.set_num_threads(1)
+    model = CH.Tiny(layers=12, dim=16, rotary=True)
+    trainer = CH.BiVote(model, **({"fast_ns3": True} if fast_ns3 else {}))
+    assert trainer.fast_ns3 is fast_ns3
+    scalar, batched, gemms = [], [], []
+    ns3, ns3_batched, bmm = CH.ns3, CH.ns3_batched, torch.bmm
+
+    def scalar_spy(g, steps):
+        scalar.append((tuple(g.shape), steps))
+        return ns3(g, steps)
+
+    def batch_spy(g, steps):
+        batched.append((tuple(g.shape), steps))
+        return ns3_batched(g, steps)
+
+    def bmm_spy(a, b):
+        gemms.append((a.shape[0], b.shape[0]))
+        return bmm(a, b)
+
+    monkeypatch.setattr(CH, "ns3", scalar_spy)
+    monkeypatch.setattr(CH, "ns3_batched", batch_spy)
+    monkeypatch.setattr(torch, "bmm", bmm_spy)
+    gen = torch.Generator().manual_seed(42)
+    for layer in trainer.layers:
+        layer.weight.grad = torch.randn(layer.weight.shape, generator=gen)
+    trainer.finish(done=0.)
+
+    shapes = [(48, 16), (16, 16), (64, 16), (16, 64)]
+    if fast_ns3:
+        assert scalar == []
+        assert batched == [((12, *shape), 3) for shape in shapes]
+        assert gemms == [(12, 12)] * (4 * 3 * 3)
+        assert trainer._ns3_groups == tuple(tuple(range(i, 48, 4)) for i in range(4))
+    else:
+        assert batched == gemms == []
+        assert scalar == [(shape, 3) for shape in shapes * 12]
+        assert not hasattr(trainer, "_ns3_groups")
+
+
+@pytest.mark.parametrize("shape", [(48, 16), (16, 16), (64, 16), (16, 64)])
+def test_batched_ns3_independent_formula(shape):
+    """Math/shape check, not an exact training parity claim (see SHA runner)."""
+    gen = torch.Generator().manual_seed(321)
+    stacked = torch.randn((12, *shape), generator=gen)
+    stacked[0].zero_()
+    before = stacked.clone()
+    reference = torch.stack([CH.ns3(g) for g in stacked])
+    result = CH.ns3_batched(stacked)
+    assert result.shape == stacked.shape and result.dtype == stacked.dtype
+    assert torch.equal(stacked, before)
+    assert torch.equal(result[0], stacked[0])
+    torch.testing.assert_close(result, reference, rtol=2e-5, atol=2e-6)
+
+
+def test_grouped_ns3_preserves_layer_order_with_missing_gradients(monkeypatch):
+    """Isolate grouping/unbinding from floating-point GEMM kernel differences."""
+    model = CH.Tiny(layers=12, dim=16, rotary=True)
+    base = CH.BiVote(copy.deepcopy(model))
+    fast = CH.BiVote(copy.deepcopy(model), fast_ns3=True)
+    monkeypatch.setattr(CH, "ns3", lambda g, steps: g)
+    monkeypatch.setattr(CH, "ns3_batched", lambda g, steps: g)
+    gen = torch.Generator().manual_seed(42)
+    plan = None
+    for step in range(2):
+        for i, (a, b) in enumerate(zip(base.layers, fast.layers)):
+            # An entirely inactive shape group, plus holes in other groups.
+            g = None if step and (i % 4 == 2 or i % 7 == 0) else torch.randn(a.weight.shape, generator=gen)
+            a.weight.grad = g
+            b.weight.grad = None if g is None else g.clone()
+        base.finish(done=step / 2)
+        fast.finish(done=step / 2)
+        assert _digest(base) == _digest(fast)
+        assert base.eta_mult == fast.eta_mult and base.flips == fast.flips
+        assert torch.equal(base.rng.get_state(), fast.rng.get_state())
+        if step == 0:
+            plan = fast._ns3_groups
+        else:
+            assert fast._ns3_groups is plan
