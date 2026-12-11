@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PyTorch reference forward, P3 weight loader, and end-to-end parity/BPB driver
+"""PyTorch reference forward, P3-family weight loader, and end-to-end parity/BPB driver
 for the 85M binary model (dim=768, layers=12, heads=12, ctx=512, vocab=256, rotary).
 
 Matches commit cb3909eaee8dd3aee69f972aab0ebeba32c65287 (training/experiments/train.py)
@@ -19,9 +19,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from checkpoint_inputs import (LEGACY_P3_SHA256, checked_sha256, directory_inputs,
+                               read_manifest, resolve_packed_sha256, sha256_file)
+
 VOCAB = 256
 CTX = 512
-EXPECTED_P3_SHA256 = "a6c84d2aab6c638c1f73d3a850466e259415996d91229e8fcf2391790e4f282f"
+EXPECTED_P3_SHA256 = LEGACY_P3_SHA256
 
 
 class QLinear(nn.Module):
@@ -105,29 +108,67 @@ class Tiny(nn.Module):
         return [m for m in self.modules() if isinstance(m, QLinear)]
 
 
-def load_p3_model(packed_path: Path, scales_path: Path, shared_ckpt: Path | None = None) -> Tiny:
-    """Reconstruct PyTorch reference model from p3_packed_weights.bin + p3_scales.json.
+def _load_shared_fp32(model: Tiny, path: Path) -> None:
+    """Load every trained embedding/LayerNorm tensor without a seeded fallback."""
+    names = ["tok.weight", "lnf.weight", "lnf.bias"] + [
+        f"blocks.{i}.{ln}.{param}" for i in range(len(model.blocks))
+        for ln in ("ln1", "ln2") for param in ("weight", "bias")
+    ]
+    shapes = model.state_dict()
 
-    Note on P3 saved artifacts:
-    - Per-row beta offsets live inside p3_scales.json under `layer_{0..47}_beta`
-      alongside `layer_{0..47}_alpha` (165,888 total values across 48 QLinear layers).
-    - P3's export cell saved only the 48 QLinear binary matrices + alpha/beta and did
-      not save a separate state_dict for the non-binary shared FP32 parameters
-      (`tok.weight` [256, 768] and 25 LayerNorms = 235,008 params). Unless `shared_ckpt`
-      is provided, those stay at P3's deterministic `torch.manual_seed(0)` init.
+    def install(state):
+        missing = [name for name in names if name not in state]
+        if missing:
+            raise ValueError("Missing trained shared FP32 tensors: " + ", ".join(missing))
+        shared = {}
+        for name in names:
+            value = state[name]
+            if isinstance(value, np.ndarray):
+                value = torch.from_numpy(value)
+            if (not isinstance(value, torch.Tensor) or value.dtype != torch.float32
+                    or value.shape != shapes[name].shape or not bool(value.isfinite().all())):
+                raise ValueError(f"Invalid trained FP32 tensor {name}: expected finite {shapes[name].shape}")
+            shared[name] = value.detach().cpu()
+        # QLinear weights are installed from the packed bits and scales below.
+        model.load_state_dict(shared, strict=False)
+
+    path = Path(path)
+    if path.suffix == ".npz":
+        with np.load(path, allow_pickle=False) as state:
+            install(state)
+    else:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        if isinstance(state, dict) and "state_dict" in state:
+            state = state["state_dict"]
+        if not isinstance(state, dict):
+            raise ValueError("Shared checkpoint must be a state_dict mapping")
+        install(state)
+
+
+def load_p3_model(packed_path: Path, scales_path: Path, shared_ckpt: Path | None = None,
+                  *, expected_packed_sha256: str = EXPECTED_P3_SHA256) -> Tiny:
+    """Load packed projections and exact shared state from a P3-family export.
+
+    Only the historical incomplete P3 export may use the old seeded shared
+    state fallback. Regenerated exports such as P3b require the trained NPZ
+    or state dict and an externally supplied expected packed digest.
     """
-    torch.manual_seed(0)
-    model = Tiny(layers=12, dim=768, rotary=True)
-    if shared_ckpt is not None:
-        sd = torch.load(shared_ckpt, map_location="cpu")
-        model.load_state_dict(sd, strict=False)
+    expected_packed_sha256 = checked_sha256(expected_packed_sha256)
 
     raw = packed_path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
-    if sha != EXPECTED_P3_SHA256:
-        raise ValueError(f"SHA-256 mismatch on {packed_path}: got {sha}, expected {EXPECTED_P3_SHA256}")
+    if sha != expected_packed_sha256:
+        raise ValueError(f"SHA-256 mismatch on {packed_path}: got {sha}, expected {expected_packed_sha256}")
 
     scales = json.loads(scales_path.read_text())
+    if not isinstance(scales, dict) or scales.get("packed_sha256") != sha:
+        raise ValueError("Scales packed_sha256 does not match the verified packed weights")
+    if shared_ckpt is None and sha != EXPECTED_P3_SHA256:
+        raise ValueError("Regenerated export requires trained shared FP32 tensors (.npz or .pt)")
+    torch.manual_seed(0)
+    model = Tiny(layers=12, dim=768, rotary=True)
+    if shared_ckpt is not None:
+        _load_shared_fp32(model, shared_ckpt)
     unpacked = np.unpackbits(np.frombuffer(raw, dtype=np.uint8))
     if len(unpacked) != scales["n_bits"]:
         raise ValueError(f"Unpacked bit count {len(unpacked)} != {scales['n_bits']}")
@@ -163,9 +204,20 @@ def export_shared_fp32(model: Tiny, out_path: Path) -> None:
         f.write(model.lnf.bias.detach().cpu().to(torch.float32).contiguous().numpy().tobytes())
 
 
-def ensure_heldout_bytes(work_dir: Path, data_file: Path | None = None) -> Path:
+def ensure_heldout_bytes(work_dir: Path, data_file: Path | None = None, *,
+                         heldout_file: Path | None = None, expected_eval_sha256=None) -> Path:
+    # A supplied export must take precedence over any cached/reconstructed data.
+    if heldout_file is not None:
+        if heldout_file.stat().st_size not in (256 * 512, 2 * 1024 * 1024):
+            raise ValueError("Held file must contain 131072 scored bytes or the full 2 MiB eval tail")
+        if expected_eval_sha256 is not None and sha256_file(heldout_file) != expected_eval_sha256:
+            raise ValueError("Eval slice SHA-256 mismatch")
+        return heldout_file
+
     held_path = work_dir / "held_256x512.u8"
-    if held_path.exists() and held_path.stat().st_size == 256 * 512:
+    if expected_eval_sha256 is not None and (data_file is None or not data_file.is_file()):
+        raise ValueError("Manifest requires the exact exported eval slice or original data file")
+    if data_file is None and held_path.exists() and held_path.stat().st_size == 256 * 512:
         return held_path
 
     raw_stream_path = data_file if data_file is not None else (work_dir / "bytes.u8")
@@ -182,6 +234,9 @@ def ensure_heldout_bytes(work_dir: Path, data_file: Path | None = None) -> Path:
 
     stream = np.memmap(raw_stream_path, dtype=np.uint8, mode="r")
     train_end = len(stream) - 2 * 1024 * 1024
+    if expected_eval_sha256 is not None:
+        if train_end < 0 or hashlib.sha256(stream[train_end:].tobytes()).hexdigest() != expected_eval_sha256:
+            raise ValueError("Eval slice SHA-256 mismatch in data file")
     held = np.asarray(stream[train_end : train_end + 256 * 512], dtype=np.uint8)
     held_path.write_bytes(held.tobytes())
     return held_path
@@ -189,11 +244,18 @@ def ensure_heldout_bytes(work_dir: Path, data_file: Path | None = None) -> Path:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--p3-dir", type=Path, required=True,
-                    help="Directory containing p3_packed_weights.bin and p3_scales.json")
+    ap.add_argument("--p3-dir", "--export-dir", type=Path, required=True,
+                    help="Directory containing the p3/p3b export")
+    ap.add_argument("--export-prefix", help="Select an export family if the directory contains several")
+    ap.add_argument("--manifest", type=Path, help="Export summary JSON containing packed_sha256")
+    ap.add_argument("--expected-packed-sha256", "--expected-sha256",
+                    help="Expected packed file digest (defaults to original P3)")
+    ap.add_argument("--shared", type=Path, help="Exact trained shared state (.npz or .pt)")
     ap.add_argument("--work-dir", type=Path, default=Path("/tmp/hivemind_w2b_work"))
-    ap.add_argument("--data-file", type=Path, default=None,
-                    help="Optional pre-downloaded 367014333-byte FineWeb-Edu bytes.u8")
+    data = ap.add_mutually_exclusive_group()
+    data.add_argument("--data-file", type=Path, default=None,
+                      help="Optional pre-downloaded 367014333-byte FineWeb-Edu bytes.u8")
+    data.add_argument("--heldout-file", type=Path, help="Exact first 131072 bytes or full 2 MiB eval tail")
     ap.add_argument("--bitplanes", type=int, default=16)
     ap.add_argument("--bpb-blocks", type=int, default=256)
     ap.add_argument("--bench-tokens", type=int, default=256)
@@ -202,16 +264,34 @@ def main():
     ap.add_argument("--json-out", type=Path, default=None)
     args = ap.parse_args()
 
+    try:
+        inputs = directory_inputs(args.p3_dir, args.export_prefix)
+        manifest_path = args.manifest or inputs["manifest"]
+        manifest = read_manifest(manifest_path)
+        expected_sha = resolve_packed_sha256(args.expected_packed_sha256, manifest)
+        shared_ckpt = args.shared or inputs["shared"]
+        heldout_file = args.heldout_file or (inputs["heldout"] if args.data_file is None else None)
+        if expected_sha != EXPECTED_P3_SHA256 and heldout_file is None and args.data_file is None:
+            raise ValueError("Regenerated export requires its exact eval slice or original data file")
+        if (expected_sha != EXPECTED_P3_SHA256 and args.data_file is not None
+                and not args.data_file.is_file()):
+            raise ValueError("Regenerated export requires an existing original data file; no reconstruction")
+    except (OSError, ValueError) as exc:
+        ap.error(str(exc))
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    packed_path = args.p3_dir / "p3_packed_weights.bin"
-    scales_path = args.p3_dir / "p3_scales.json"
+    packed_path = inputs["packed"]
+    scales_path = inputs["scales"]
 
-    model = load_p3_model(packed_path, scales_path)
-    shared_path = args.work_dir / "p3_shared_fp32.bin"
+    model = load_p3_model(packed_path, scales_path, shared_ckpt,
+                          expected_packed_sha256=expected_sha)
+    shared_path = args.work_dir / f"{inputs['prefix']}_shared_fp32.bin"
     export_shared_fp32(model, shared_path)
 
-    held_path = ensure_heldout_bytes(args.work_dir, args.data_file)
+    held_path = ensure_heldout_bytes(args.work_dir, args.data_file, heldout_file=heldout_file,
+                                    expected_eval_sha256=manifest.get("eval_slice_sha256"))
     held = np.frombuffer(held_path.read_bytes(), dtype=np.uint8)
+    if not 1 <= args.bpb_blocks <= len(held) // CTX or len(held) < 256:
+        raise ValueError("Held file too short for requested --bpb-blocks")
 
     # 1. PyTorch 256-token teacher-forced reference
     ref_tf_path = args.work_dir / "ref_256_tf_logits.f32"
@@ -266,6 +346,7 @@ def main():
         "--bench-tokens", str(args.bench_tokens),
         "--bitplanes", str(args.bitplanes),
         "--packed", str(packed_path),
+        "--expected-packed-sha256", expected_sha,
         "--scales", str(scales_path),
         "--shared", str(shared_path),
         "--held", str(held_path),
@@ -276,11 +357,16 @@ def main():
     ]
     subprocess.run(cmd, check=True)
 
+    rec = json.loads(json_out.read_text())
+    rec["expected_packed_sha256"] = expected_sha
+    rec["export_manifest"] = str(manifest_path) if manifest_path is not None else None
+    rec["shared_checkpoint"] = str(shared_ckpt) if shared_ckpt is not None else None
+    rec["eval_file_sha256"] = sha256_file(held_path)
+    rec["gpu_reference_held_out_bpb"] = manifest.get("held_bpb_final")
     if pytorch_bpb is not None:
-        rec = json.loads(json_out.read_text())
         rec["pytorch_reference_held_out_bpb"] = pytorch_bpb
         rec["bpb_abs_diff_vs_pytorch"] = abs(rec["held_out_bpb"] - pytorch_bpb)
-        json_out.write_text(json.dumps(rec, indent=2) + "\n")
+    json_out.write_text(json.dumps(rec, indent=2) + "\n")
 
 
 if __name__ == "__main__":

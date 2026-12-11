@@ -418,7 +418,7 @@ static double benchmark_prefill_tok_per_s(BinaryTransformerEngine& engine,
 int main(int argc, char** argv) {
     std::cout.setf(std::ios::unitbuf);
     try {
-        std::string packed_path, scales_path, shared_path;
+        std::string packed_path, scales_path, shared_path, expected_packed_sha256;
         std::string held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path, json_out_path;
         bool do_self_test = false;
         bool do_parity = false;
@@ -441,6 +441,17 @@ int main(int argc, char** argv) {
             else if (arg == "--eval-bpb") do_bpb = true;
             else if (arg == "--bench") do_bench = true;
             else if (arg == "--packed") packed_path = next_val();
+            else if (arg == "--expected-packed-sha256" || arg == "--expected-sha256") {
+                expected_packed_sha256 = next_val();
+                if (expected_packed_sha256.size() != 64 ||
+                    expected_packed_sha256.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+                    throw std::runtime_error("Expected packed SHA-256 must be 64 hexadecimal digits");
+                }
+                std::transform(expected_packed_sha256.begin(), expected_packed_sha256.end(),
+                               expected_packed_sha256.begin(), [](char c) {
+                    return c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c;
+                });
+            }
             else if (arg == "--scales") scales_path = next_val();
             else if (arg == "--shared") shared_path = next_val();
             else if (arg == "--held") held_path = next_val();
@@ -485,9 +496,13 @@ int main(int argc, char** argv) {
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
         engine.load(packed_path, scales_path, shared_path, cfg);
+        if (!expected_packed_sha256.empty() && engine.packed_sha256() != expected_packed_sha256) {
+            throw std::runtime_error("Packed weights SHA-256 mismatch: got " + engine.packed_sha256() +
+                                     ", expected " + expected_packed_sha256);
+        }
         const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
         std::cout << std::fixed << std::setprecision(4);
-        std::cout << "Loaded P3 weights (SHA-256 " << engine.packed_sha256()
+        std::cout << "Loaded packed weights (SHA-256 " << engine.packed_sha256()
                   << ") in " << load_s << " s | bitplanes=" << bitplanes
                   << " | active_backend=" << (engine.using_avx512() ? "AVX-512-VPOPCNTDQ" : "Scalar-64bit") << "\n";
 
