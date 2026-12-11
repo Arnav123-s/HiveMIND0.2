@@ -41,6 +41,23 @@ must match the pinned revision. The selector checks the full manifest hash,
 including the offsets and separate train/probe hashes. This checks novelty
 relative to documented development data. Pretraining membership is unknown.
 
+## Guard on persisted updates
+
+S-W8b fixes row means but its scale clamps are broad. Persistent Adam steps
+can move all three scale vectors far from their original values. The store
+now projects each of the three vectors separately after every moving step.
+For fan-in `k`, let `d = alpha - alpha_P3b` and `R = (2 / sqrt(k)) / 8`.
+If `rms(d) > R`, install `alpha_P3b + d * R / rms(d)`. Recompute beta with
+the existing mean anchor. This preserves the direction of the displacement
+and keeps individual scale clamps intact. The radius is fixed in units of
+the trainer's initialization scale, independent of the stream and session.
+This is a bound on parameter movement. The bpb limit is checked empirically.
+
+Standalone S-W8b stays unchanged. The store still takes two moment-only
+steps and six moving steps, and retains both Adam moments and clocks. The
+guard needs no serialized state. Loading or rolling back a pre-guard object
+reproduces it exactly. The next moving step enforces the radius.
+
 ## Checks and accounting
 
 Each interpreter loads the last durable HEAD, performs eight updates on

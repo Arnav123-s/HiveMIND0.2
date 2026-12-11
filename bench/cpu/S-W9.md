@@ -4,6 +4,10 @@ S-W9 is opt-in. It uses the verified [P3b inputs](S-W8.md) and the
 [S-W8b update](S-W8b.md). The model in the original export stays immutable.
 Use Python 3.13, CPU PyTorch 2.15, NumPy and pytest on Linux.
 
+On the S-W9b branch, persisted updates also use the
+[row-scale guard](S-W9b.md). To reproduce the original 25-session numbers,
+use commit `758afd5`. Both versions read the same snapshot format.
+
 ## Run an update or roll it back
 
 Use a dedicated, private directory on a local filesystem supporting flock,

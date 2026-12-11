@@ -232,3 +232,56 @@ def test_100_interrupted_publications_never_tear(tmp_path, monkeypatch):
     driver.start()
     driver.join()
     assert driver.exitcode == 0
+
+
+def test_repeated_updates_bound_displacement_without_freezing(factory):
+    # A repeated stream pushes the same rows in similar directions. Reloading
+    # must keep the original P3b centre even after reaching the boundary.
+    s = factory()
+    reached = False
+    for session in range(1, 13):
+        before = [a.detach().clone() for a in s.update.alpha[1:]]
+        s.advance(DATA)
+        u = s.update
+        for i, (_, base, _) in enumerate(u.anchors, 1):
+            delta = (u.alpha[i].detach() - base) / u.alpha_0[i]
+            rms = delta.square().mean().sqrt().item()
+            assert rms <= .125001
+            reached |= rms > .124999
+            assert u.opt.state[u.alpha[i]]["step"].item() == session * 8
+        assert any(not torch.equal(prev, a) for prev, a in zip(before, u.alpha[1:], strict=True))
+        s.save()
+        s = factory()
+    assert reached
+    # Interrupt after projection, then resume and compare the whole state.
+    key = s.head
+    full = s.advance(OTHER)
+    expected = s.state()
+    s.rollback(key)
+    first = s.advance(OTHER, stop=4)
+    s.save()
+    resumed = factory()
+    assert first + resumed.advance(OTHER) == full
+    check(resumed, expected)
+
+
+def test_pre_guard_snapshot_rolls_back_exactly_and_is_bounded_on_update(factory):
+    old = factory()
+    old.update.max_scale_rms = None  # S-W9
+    for _ in range(6):
+        old.advance(DATA)
+    key = old.save()
+    original = old.state()
+
+    def displacement(u):
+        return max(((u.alpha[i].detach() - base) / u.alpha_0[i]).square().mean().sqrt().item()
+                   for i, (_, base, _) in enumerate(u.anchors, 1))
+
+    current = factory()
+    check(current, original)
+    assert displacement(current.update) > .125001
+    current.advance(OTHER)
+    current.save()
+    assert displacement(factory().update) <= .125001
+    current.rollback(key)
+    check(factory(), original)

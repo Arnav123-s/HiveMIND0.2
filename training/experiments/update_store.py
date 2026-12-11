@@ -76,7 +76,8 @@ class UpdateStore:
         self.model, self.update, manifest = device.load(export, rescue=True)
         self.held = (Path(export) / "p3b_eval_slice.bin").read_bytes()
         self.packed = manifest["packed_sha256"]
-        self.update.bind_base()
+        # Limit each projection's RMS change to 1/8 of its fan-in scale.
+        self.update.bind_base(max_scale_rms=0.125)
         self.step = self.cursor = 0
         self.pool = torch.zeros(CAPACITY, WIDTH + 1, dtype=torch.uint8)
         self.source = BASE

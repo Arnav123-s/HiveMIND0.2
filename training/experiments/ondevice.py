@@ -129,8 +129,9 @@ class AnchoredLastBlock(LastBlock):
         active[1]["lr"] *= 0.5
         return super()._optimizer(active)
 
-    def bind_base(self):
+    def bind_base(self, *, max_scale_rms=None):
         """Call after installing P3b, before restoring any persistent overlay."""
+        self.max_scale_rms = max_scale_rms
         self.rates = [group["lr"] for group in self.opt.param_groups]
         self.anchors = [(bits.float().mean(1), a.detach().clone(), b.detach().clone())
                         for bits, a, b in zip(self.bits[1:], self.alpha[1:], self.beta[1:], strict=True)]
@@ -166,6 +167,13 @@ class AnchoredLastBlock(LastBlock):
             # The verified base is feasible even at a rounded clamp edge.
             floor = torch.maximum(mean / (1 + p), -mean / (2 - p)).minimum(a_base)
             a.clamp_(min=torch.maximum(floor, lo * init), max=hi * init)
+            if self.max_scale_rms is not None:
+                # Project the whole vector towards P3b, preserving its direction.
+                # init is constant across rows. Both endpoints obey the row clamps.
+                radius = self.max_scale_rms * init[0]
+                rms = (a - a_base).square().mean().sqrt()
+                if rms > radius:
+                    a.copy_(torch.lerp(a_base, a, radius / rms))
             b.copy_(b_base - p * (a - a_base)).clamp_(min=-2*a, max=a)
         self.install()
 
