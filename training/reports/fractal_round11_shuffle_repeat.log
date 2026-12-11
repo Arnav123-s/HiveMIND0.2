@@ -1,0 +1,139 @@
+Observed sealed wires reproduced; starting 999 registered draws
+50/999 decoded draws, 3.7s
+100/999 decoded draws, 6.7s
+150/999 decoded draws, 9.6s
+200/999 decoded draws, 12.3s
+250/999 decoded draws, 15.4s
+300/999 decoded draws, 19.3s
+350/999 decoded draws, 22.9s
+400/999 decoded draws, 26.7s
+450/999 decoded draws, 29.9s
+500/999 decoded draws, 32.9s
+550/999 decoded draws, 36.1s
+600/999 decoded draws, 39.2s
+650/999 decoded draws, 42.4s
+700/999 decoded draws, 45.4s
+750/999 decoded draws, 48.3s
+800/999 decoded draws, 51.2s
+850/999 decoded draws, 54.2s
+900/999 decoded draws, 57.0s
+950/999 decoded draws, 59.7s
+{
+  "original": {
+    "indexed": {
+      "statistic": 895,
+      "null": -63.55455455455456,
+      "excess": 958.5545545545546,
+      "draws": 999,
+      "minimum": -77,
+      "maximum": -43,
+      "sample_sd": 5.347519865713935,
+      "q025": -73,
+      "q95": -54,
+      "q975": -52,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 949
+    },
+    "ideal": {
+      "statistic": 891.2172243202972,
+      "null": -63.521293972625436,
+      "excess": 954.7385182929227,
+      "draws": 999,
+      "minimum": -75.52909398612064,
+      "maximum": -44.19497757821591,
+      "sample_sd": 4.878992230964472,
+      "q025": -72.0161073776303,
+      "q95": -54.90072782513471,
+      "q975": -52.48086833880416,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 946.1179521454319
+    },
+    "sequential": {
+      "statistic": 888,
+      "null": -64.28028028028028,
+      "excess": 952.2802802802803,
+      "draws": 999,
+      "minimum": -80,
+      "maximum": -48,
+      "sample_sd": 5.7511453526455085,
+      "q025": -72,
+      "q95": -56,
+      "q975": -56,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 944
+    },
+    "shuffled_context_on_mean_bits": 3483.993993993994,
+    "shuffled_context_off_mean_bits": 3420.4394394394394,
+    "observed_on_bits": 2528,
+    "observed_off_bits": 3423,
+    "excess_over_mean_shuffled_context_on": 0.27513094345368927,
+    "direct_g": 0.2743959936905798,
+    "direct_q05_difference_bits": 947,
+    "compression_vs_pooled": 0.2614665498101081,
+    "fixture_spatial_call": "PASS",
+    "observed_pooled_ideal_bits": 2405.7193945723047,
+    "max_pooled_ideal_delta": 0.0
+  },
+  "improved": {
+    "indexed": {
+      "statistic": 889,
+      "null": -63.548548548548546,
+      "excess": 952.5485485485485,
+      "draws": 999,
+      "minimum": -78,
+      "maximum": -42,
+      "sample_sd": 5.457376779921967,
+      "q025": -73,
+      "q95": -55,
+      "q975": -51,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 944
+    },
+    "ideal": {
+      "statistic": 891.2172243202972,
+      "null": -63.521293972625436,
+      "excess": 954.7385182929227,
+      "draws": 999,
+      "minimum": -75.52909398612064,
+      "maximum": -44.19497757821591,
+      "sample_sd": 4.878992230964472,
+      "q025": -72.0161073776303,
+      "q95": -54.90072782513471,
+      "q975": -52.48086833880416,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 946.1179521454319
+    },
+    "sequential": {
+      "statistic": 888,
+      "null": -64.63263263263264,
+      "excess": 952.6326326326326,
+      "draws": 999,
+      "minimum": -80,
+      "maximum": -40,
+      "sample_sd": 6.400164089844107,
+      "q025": -72,
+      "q95": -56,
+      "q975": -48,
+      "upper_tail_count": 0,
+      "p_one_sided": 0.001,
+      "randomization_excess_lower": 944
+    },
+    "shuffled_context_on_mean_bits": 3413.6066066066064,
+    "shuffled_context_off_mean_bits": 3350.058058058058,
+    "observed_on_bits": 2460,
+    "observed_off_bits": 3349,
+    "excess_over_mean_shuffled_context_on": 0.2790446171228432,
+    "direct_g": 0.2793545702545281,
+    "direct_q05_difference_bits": 945,
+    "compression_vs_pooled": 0.2654523738429382,
+    "fixture_spatial_call": "PASS",
+    "observed_pooled_ideal_bits": 2405.7193945723047,
+    "max_pooled_ideal_delta": 0.0
+  }
+}
+elapsed 62.5s; result sha256 20ef5a4c2d2605dd6d6708fdce7c9c7107e328bc94df0d1ce604af4bff5330d5
