@@ -18,6 +18,12 @@ No T4 run initiated by the builder. The notebook is for the owner's signed-in Co
 
 Dispatch `core-k11b-cpu.yml` on `core/k11-replay-scale` with the original `selection.json` for `k11b-20261211T181554482559Z`. The reducer accepts that exact canonical SHA-256 (`c15295750a482aa050b2f7d4f6f51367beb8e74b00581b6dcf1a8f464dafffd7`) and checks the CPU binary separately. Use the updated notebook in RECONCILE mode with the original run folder ID and the new `cpu-blocks.json` file ID. No T4 rerun is needed.
 
+The [archived selection](../../tests/data/k11b-20261211T181554482559Z/selection.json) is the exact T4 file. `data.jbytes` includes a final newline when hashing parsed JSON. Use the file directly from the repository root to avoid transcription errors in the digest fields.
+
+```sh
+gh workflow run core-k11b-cpu.yml --ref core/k11-replay-scale -F selection_json=@tests/data/k11b-20261211T181554482559Z/selection.json
+```
+
 Each seed (101, 202, 303) has six blocks in order NRCP, PCRN, RPCN, NCPR, CNPR, RPNC. Inserting P preserves the original relative orders and reverse pairs. For each arm, `seeds["202"].cost.P` (for example) records wall and memory status and peak host bytes. RECONCILE recomputes these fields from that seed's raw blocks, using its original tapes and bank hashes. Legacy receipts retain their original scope. A split remains UNASSESSED. Confirmed hard overruns remain specific to the affected seed and arm.
 
 A complete certificate resolves resource observations only. In the archived T4 records, the mean A loss numerators `16M − Z_N` are −14,035, −15,673 and −20,883 respectively. All fall below the §3.4 floor of 5,248. Passing CPU costs therefore leave this battery UNASSESSED. A measured R cost violation can still establish a KILL.

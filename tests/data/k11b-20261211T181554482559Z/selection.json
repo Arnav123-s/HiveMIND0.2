@@ -1,0 +1,255 @@
+{
+  "T4_environment": {
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+    "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+    "cpu_threads": 2,
+    "cuda": "13.0",
+    "deterministic": true,
+    "device": "Tesla T4",
+    "interop_threads": 1,
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+    "tf32": false,
+    "torch": "2.14.1+cu130"
+  },
+  "code_fingerprint": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+  "dim": 192,
+  "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "preflight_sha256": "cc78ccd762dc79ef55250dc50d87382cbd878a6142afbbb795a1df56a5615809",
+  "profile_s": 93.73440484399998,
+  "profiles": [
+    {
+      "dim": 768,
+      "environment": {
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+        "cpu_threads": 2,
+        "cuda": "13.0",
+        "deterministic": true,
+        "device": "Tesla T4",
+        "interop_threads": 1,
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+        "tf32": false,
+        "torch": "2.14.1+cu130"
+      },
+      "params": 21477888,
+      "process": {
+        "descendants_seen": 0,
+        "elapsed_s": 36.97678807799991,
+        "exit_code": 0,
+        "log": "/content/k11b-20261211T181554482559Z-2r83wlcj/results/profiles/768.log",
+        "peak_root_hwm_sampled_bytes": 2497867776,
+        "peak_tree_sampled_bytes": 2497867776,
+        "pid": 3427,
+        "stopped": null
+      },
+      "projected_battery_s": 45550.341271491,
+      "projected_training_s": 45550.341271491,
+      "seconds": 24.960722988,
+      "status": "INFEASIBLE_TRAINING_ALONE"
+    },
+    {
+      "dim": 512,
+      "environment": {
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+        "cpu_threads": 2,
+        "cuda": "13.0",
+        "deterministic": true,
+        "device": "Tesla T4",
+        "interop_threads": 1,
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+        "tf32": false,
+        "torch": "2.14.1+cu130"
+      },
+      "params": 9600000,
+      "process": {
+        "descendants_seen": 0,
+        "elapsed_s": 17.919642483000075,
+        "exit_code": 0,
+        "log": "/content/k11b-20261211T181554482559Z-2r83wlcj/results/profiles/512.log",
+        "peak_root_hwm_sampled_bytes": 1748480000,
+        "peak_tree_sampled_bytes": 1748480000,
+        "pid": 3599,
+        "stopped": null
+      },
+      "projected_battery_s": 19142.931328521,
+      "projected_training_s": 19142.931328521,
+      "seconds": 9.570369058,
+      "status": "INFEASIBLE_TRAINING_ALONE"
+    },
+    {
+      "dim": 384,
+      "environment": {
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+        "cpu_threads": 2,
+        "cuda": "13.0",
+        "deterministic": true,
+        "device": "Tesla T4",
+        "interop_threads": 1,
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+        "tf32": false,
+        "torch": "2.14.1+cu130"
+      },
+      "params": 5430528,
+      "process": {
+        "descendants_seen": 0,
+        "elapsed_s": 13.305404864000025,
+        "exit_code": 0,
+        "log": "/content/k11b-20261211T181554482559Z-2r83wlcj/results/profiles/384.log",
+        "peak_root_hwm_sampled_bytes": 1485877248,
+        "peak_tree_sampled_bytes": 1485877248,
+        "pid": 3689,
+        "stopped": null
+      },
+      "projected_battery_s": 14596.273696095,
+      "projected_training_s": 14596.273696095,
+      "seconds": 6.136231627,
+      "status": "INFEASIBLE_TRAINING_ALONE"
+    },
+    {
+      "components_s": {
+        "bank_and_plan": 5.416591764,
+        "fork_save_replay_restore": 26.508774336,
+        "full_19_each": 479.094437832,
+        "isolated_process_start_and_extra_hashes": 60.0,
+        "panel_transfer": 0.68201802,
+        "product_training": 2380.096270377,
+        "sentinel_400_each": 2084.893488,
+        "source_audit": 6.528274959744141,
+        "trace_io": 0.6524412489
+      },
+      "dim": 256,
+      "environment": {
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+        "cpu_threads": 2,
+        "cuda": "13.0",
+        "deterministic": true,
+        "device": "Tesla T4",
+        "interop_threads": 1,
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+        "tf32": false,
+        "torch": "2.14.1+cu130"
+      },
+      "gpu_high_water": 182452224,
+      "params": 2440704,
+      "process": {
+        "descendants_seen": 0,
+        "elapsed_s": 13.22624323499997,
+        "exit_code": 0,
+        "log": "/content/k11b-20261211T181554482559Z-2r83wlcj/results/profiles/256.log",
+        "peak_root_hwm_sampled_bytes": 1397862400,
+        "peak_tree_sampled_bytes": 1397862400,
+        "pid": 3753,
+        "stopped": null
+      },
+      "process_overhead_correction_s": 25.132089035999638,
+      "projected_battery_s": 5069.004385573644,
+      "seconds": 6.131902482,
+      "status": "INFEASIBLE"
+    },
+    {
+      "components_s": {
+        "bank_and_plan": 6.995480472,
+        "fork_save_replay_restore": 47.125156848,
+        "full_19_each": 324.6380793,
+        "isolated_process_start_and_extra_hashes": 60.0,
+        "panel_transfer": 0.723446244,
+        "product_training": 1271.806757403,
+        "sentinel_400_each": 1227.8812992,
+        "source_audit": 11.131833271904297,
+        "trace_io": 0.88860231738
+      },
+      "dim": 192,
+      "environment": {
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "binary": "55b44a90a64c3108f823039ccd98c6e93fdedf5fb8decdf6778947705ee8196e",
+        "cpu_threads": 2,
+        "cuda": "13.0",
+        "deterministic": true,
+        "device": "Tesla T4",
+        "interop_threads": 1,
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "python": "3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]",
+        "tf32": false,
+        "torch": "2.14.1+cu130"
+      },
+      "gpu_high_water": 165675008,
+      "params": 1388160,
+      "process": {
+        "descendants_seen": 0,
+        "elapsed_s": 12.301366443000006,
+        "exit_code": 0,
+        "log": "/content/k11b-20261211T181554482559Z-2r83wlcj/results/profiles/192.log",
+        "peak_root_hwm_sampled_bytes": 1349062656,
+        "peak_tree_sampled_bytes": 1349062656,
+        "pid": 3817,
+        "stopped": null
+      },
+      "process_overhead_correction_s": 27.316210728000076,
+      "projected_battery_s": 2978.5068657842844,
+      "seconds": 5.025015549,
+      "status": "FEASIBLE"
+    }
+  ],
+  "selected_parameter_count": 1388160,
+  "selected_projected_battery_s": 2978.5068657842844,
+  "shape_registry": [
+    {
+      "dim": 768,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 21477888
+    },
+    {
+      "dim": 512,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 9600000
+    },
+    {
+      "dim": 384,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 5430528
+    },
+    {
+      "dim": 256,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 2440704
+    },
+    {
+      "dim": 192,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 1388160
+    },
+    {
+      "dim": 128,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 630528
+    },
+    {
+      "dim": 96,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 362304
+    },
+    {
+      "dim": 64,
+      "heads": 4,
+      "layers": 3,
+      "parameters": 167808
+    }
+  ],
+  "spec_sha256": "b52eea05c752d2a31f957922238f5d41a75a55b4d0b97106b284dc5417882a53",
+  "status": "SELECTED"
+}
