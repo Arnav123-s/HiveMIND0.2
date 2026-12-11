@@ -1,0 +1,24 @@
+test_archive_source_stream_and_concat_pins (test_k13_preflight.Manifest.test_archive_source_stream_and_concat_pins) ... ok
+test_manifest_pin (test_k13_preflight.Manifest.test_manifest_pin) ... ok
+test_boundary_preparation_is_charged (test_k13_preflight.ResourceHarness.test_boundary_preparation_is_charged) ... ok
+test_live_process_tree_memory (test_k13_preflight.ResourceHarness.test_live_process_tree_memory) ... LIVE PROCESS TREE PEAK {"cgroup_mount_options": "ro,nosuid,nodev,noexec,relatime", "child": {"address_space_limit_bytes": 9983398912, "baseline_bytes_at_spawn": 8192, "budget_stop": false, "cpu_seconds": 0.599102, "isolated_oom": false, "job_ceiling_bytes": 10000000000, "kernel_high_water_bytes": 59826176, "label": "probe-memory", "log": "/tmp/tmp_hsrdf0_/process-tree-probe.log", "longest_sample_interval_seconds": 0.02847543499956373, "max_live_processes": 3, "measurement": "linux_procfs_tree_rss_wait4", "measurement_verified": true, "memory_stop": false, "observed_pids": [7362, 7363, 7364], "peak_bytes": 129196032, "peak_members_rss_bytes": {"7362": 26296320, "7363": 43073536, "7364": 59826176}, "reaped_exit_codes": {"7362": 0}, "returncode": 0, "root_pid": 7362, "sample_interval_seconds": 0.02, "sampled_peak_bytes": 129196032, "samples": 46, "stop_reason": null, "swap_peak_bytes": 0, "swap_stop": false, "wall_seconds": 0.9951244710000537}, "job": {"baseline_bytes": 15941632, "job_ceiling_bytes": 10000000000, "kernel_high_water_bytes": 59826176, "max_live_processes": 4, "measurement": "linux_procfs_tree_rss_wait4", "measurement_verified": true, "memory_stops": 0, "observed_pids": [7361, 7362, 7363, 7364], "peak_bytes": 145285120, "peak_members_rss_bytes": {"7361": 16089088, "7362": 26296320, "7363": 43073536, "7364": 59826176}, "sample_interval_seconds": 0.02, "sampled_peak_bytes": 145285120, "samples": 48, "swap_peak_bytes": 0}, "observed": [{"after": 26230784, "before": 9285632, "pid": 7362, "rlimit_as": 9983398912, "touched_bytes": 16777216}, {"after": 43012096, "before": 9289728, "pid": 7363, "rlimit_as": 9983398912, "touched_bytes": 33554432}, {"after": 59797504, "before": 9297920, "pid": 7364, "rlimit_as": 9983398912, "touched_bytes": 50331648}]}
+ok
+test_peak_is_measured_not_configured_limit (test_k13_preflight.ResourceHarness.test_peak_is_measured_not_configured_limit) ... ok
+test_short_lived_children_exit_mid_sample (test_k13_preflight.ResourceHarness.test_short_lived_children_exit_mid_sample) ... LIVE CHILD EXITS 12 (6 ESRCH, 6 ENOENT), root and sibling retained
+ok
+test_timing_gate_and_launch_guard (test_k13_preflight.ResourceHarness.test_timing_gate_and_launch_guard) ... ok
+test_watch_schema (test_k13_preflight.ResourceHarness.test_watch_schema) ... ok
+test_frozen_cohort_and_empty_losses (test_k13_preflight.Runner.test_frozen_cohort_and_empty_losses) ... ok
+test_independent_tapes_reservoir_and_rotation (test_k13_preflight.Runner.test_independent_tapes_reservoir_and_rotation) ... ok
+test_live_paths (test_k13_preflight.Runner.test_live_paths) ... ok
+test_mask_and_ambiguity (test_k13_preflight.Runner.test_mask_and_ambiguity) ... ok
+test_model_and_all_position_update (test_k13_preflight.Runner.test_model_and_all_position_update) ... ok
+test_reducer (test_k13_preflight.Runner.test_reducer) ... ok
+test_relative_and_absolute_ram_gate (test_k13_preflight.Runner.test_relative_and_absolute_ram_gate) ... ok
+test_seeded_ties_and_packed_storage (test_k13_preflight.Runner.test_seeded_ties_and_packed_storage) ... ok
+test_source_and_panels (test_k13_preflight.Runner.test_source_and_panels) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 3.513s
+
+OK

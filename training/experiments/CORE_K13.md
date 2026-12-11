@@ -217,3 +217,21 @@ notebook. Scientific verdicts are INCONCLUSIVE.
 - [Full timing benchmark output](K13_PORTABLE_TIMING.log)
 - [Watch ledger](K13_PORTABLE_WATCH.jsonl)
 - [Validation receipt and artifact hashes](K13_PORTABLE_RECEIPT.json)
+
+## Child exit validation at `7ba02f8`
+
+All **17/17** tests passed with zero errors or skips on Linux CPU with
+read-only cgroups. Twelve children exited during sampling. Six open
+descriptors returned ESRCH and six missing paths returned ENOENT.
+The root and live sibling remained in each sample. The three-process
+allocation probe peaked at 129,196,032 bytes.
+
+The ten-update benchmark projected **0.6400416447101676 CPU-hours** and
+0.6316451170752511 wall-hours with zero resource harness aborts. The
+supervised validation peaked at 443,691,008 bytes with zero swap.
+Full training stayed off. Scientific verdicts remain INCONCLUSIVE.
+
+- [Live pre-flight output](K13_EXIT_PREFLIGHT.log)
+- [CPU benchmark output](K13_EXIT_TIMING.log)
+- [Benchmark and supervisor Watch rows](K13_EXIT_WATCH.jsonl)
+- [Validation receipt and artifact hashes](K13_EXIT_RECEIPT.json)
