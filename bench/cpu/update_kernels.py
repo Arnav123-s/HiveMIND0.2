@@ -2,6 +2,7 @@
 import ctypes as C
 import mmap
 
+import numpy as np
 import torch
 
 from p3_engine import BACKENDS, NativeLibrary, P3
@@ -15,6 +16,8 @@ class UpdateKernels:
         self.lib.hm_install_rows.argtypes = (C.c_void_p,) * 4 + (C.c_int,) * 4
         self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
+        self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
+        self.frozen = {}
         self.scratch = None
         self.pack = None
         self.verified = set()
@@ -60,6 +63,30 @@ class UpdateKernels:
             self._ptr(bits, (n, k), torch.uint8), self._ptr(alpha, (n,)),
             self._ptr(beta, (n,)), self._ptr(weight, (n, k)), n, k,
             torch.get_num_threads(), BACKENDS[self.backend]))
+
+    def install_frozen(self, layer, raw, alpha, beta):
+        n, k = layer.weight.shape
+        if raw.dtype != np.uint8 or raw.shape != (n, k//8) or not raw.flags.c_contiguous:
+            raise ValueError("invalid packed projection")
+        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
+        self.install(bits, alpha, beta, layer.weight)
+        if self.fast_prefix:
+            # Keep the verified MSB-first bytes for this session only. The
+            # dense weights remain the oracle and are used on any fallback.
+            self.frozen[layer.weight] = (layer.weight._version, raw, alpha, beta)
+
+    def frozen_mm(self, layer, x):
+        n, k = layer.weight.shape
+        packed = self.frozen.get(layer.weight)
+        if packed is None or packed[0] != layer.weight._version:
+            return self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
+        _, raw, alpha, beta = packed
+        x = x.contiguous()
+        y = x.new_empty(8, 128, n)
+        self._check(self.lib.hm_prefix_mm(
+            self._ptr(x, (8, 128, k)), raw.ctypes.data, self._ptr(alpha, (n,)),
+            self._ptr(beta, (n,)), self._ptr(y, (8, 128, n)), n, k, torch.get_num_threads()))
+        return y
 
     def masked_sum(self, bits, g):
         n, k = bits.shape
@@ -113,7 +140,7 @@ class UpdateKernels:
             return layer(x)
         if layer.weight.requires_grad:
             return _Projection.apply(x, layer.weight, self)
-        y = self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
+        y = self.frozen_mm(layer, x)
         key = (n, k, torch.get_num_threads())
         if key not in self.verified:
             if not torch.equal(layer(x[:1]).view(torch.int32), y[:1].view(torch.int32)):

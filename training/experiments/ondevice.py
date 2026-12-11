@@ -205,10 +205,11 @@ def load(directory, seed=7, *, control=False, rescue=False, simd=None):
         update = (AnchoredLastBlock if rescue else LastBlock)(model, seed, control=control)
     model.load_state_dict(shared, strict=False)
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
-        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
         if i < 44 and simd is not None:
-            kernels.install(bits, alpha, beta, layer.weight)
-        elif i < 44:
+            kernels.install_frozen(layer, raw, alpha, beta)
+            continue
+        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
+        if i < 44:
             layer.weight.copy_(bits).mul_(alpha[:, None]).add_(beta[:, None])
         else:
             update.bits[i-44].copy_(bits)

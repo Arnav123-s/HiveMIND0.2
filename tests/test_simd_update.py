@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -58,12 +59,22 @@ def trajectory(backend, *, mismatch=False):
     model = device.train.Tiny(layers=2)
     kernels = UpdateKernels(backend) if backend else None
     u = device.AnchoredLastBlock(model, 7, kernels=kernels)
+    for layer in model.blocks[0].qlinears():
+        n, k = layer.weight.shape
+        bits = torch.randint(2, (n, k), dtype=torch.uint8)
+        a = torch.rand(n) / (k**0.5)
+        b = -a / 2
+        if kernels:
+            raw = np.packbits(bits.numpy(), axis=1)
+            kernels.install_frozen(layer, raw, a, b)
+        else:
+            layer.weight.copy_(a[:, None] * bits + b[:, None])
     for bits in u.bits:
         bits.random_(2)
     u.install()
     if mismatch:
         kernels.fast_prefix = True
-        kernels.mm = lambda a, b: a.new_zeros(a.size(0), b.size(1))
+        kernels.frozen_mm = lambda layer, x: x.new_zeros(8, 128, layer.weight.size(0))
     steps = []
 
     def observe(m, update):
@@ -85,6 +96,25 @@ def test_exact_forward_backward_and_blas_fallback():
     assert trajectory("scalar") == ref
     assert trajectory("auto") == ref
     assert trajectory("auto", mismatch=True) == ref
+
+
+def test_packed_prefix_all_shapes():
+    kernels = UpdateKernels("auto")
+    if kernels.backend != "avx512":
+        pytest.skip("AVX-512 prefix kernel unavailable")
+    torch.manual_seed(77)
+    kernels.fast_prefix = True
+    for n, k in [(2304, 768), (768, 768), (3072, 768), (768, 3072)]:
+        layer = device.train.QLinear(k, n).requires_grad_(False)
+        bits = torch.randint(2, (n, k), dtype=torch.uint8)
+        a = torch.rand(n)
+        bias = torch.randn(n)
+        kernels.install_frozen(layer, np.packbits(bits.numpy(), axis=1), a, bias)
+        x = torch.randn(8, 128, k)
+        reference = kernels.mm(x.view(-1, k), layer.weight.T)
+        assert bench.digest([kernels.frozen_mm(layer, x)]) == bench.digest([reference])
+        layer.weight.zero_()
+        assert kernels.frozen_mm(layer, x).count_nonzero() == 0
 
 
 def test_backward_rejects_wrong_reduction(monkeypatch):

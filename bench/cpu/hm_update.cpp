@@ -50,33 +50,56 @@ void medium(const uint8_t* bits, const float* a, const float* b, float* out, int
 // combine K lanes, seed a panel with the previous sum, or contract its add.
 
 constexpr int width = 48;
-template<int panel>
+// Transpose 48 MSB-first rows into a private 192 x 48 FP32 panel. Each
+// gather loads an entire word per row. X86 is little-endian, so bit t lives
+// at shift (t ^ 7) within its word. The checkpoint has a positive alpha.
+HM_AVX_TARGET void expand(const uint8_t* raw, const float* a, const float* b,
+                          int k, float* panel) {
+    auto offsets = _mm512_mullo_epi32(
+        _mm512_set_epi32(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0), _mm512_set1_epi32(k/8));
+    for (int v = 0; v < width; v += 16) {
+        auto bias = _mm512_loadu_ps(b+v);
+        auto lo = _mm512_add_ps(_mm512_setzero_ps(), bias);
+        auto hi = _mm512_add_ps(_mm512_loadu_ps(a+v), bias);
+        for (int p = 0; p < 192; p += 32) {
+            auto bits = _mm512_i32gather_epi32(offsets, raw+(v*k+p)/8, 1);
+            for (int t = 0; t < 32; ++t) {
+                auto mask = _mm512_test_epi32_mask(bits, _mm512_set1_epi32(1u << (t^7)));
+                _mm512_store_ps(panel+(p+t)*width+v, _mm512_mask_blend_ps(mask, lo, hi));
+            }
+        }
+    }
+}
+
+template<int panel, bool binary = false>
 HM_AVX_TARGET void project(const float* x, const float* w, float* y,
-                           int m, int n, int k, int threads) {
+                           int m, int n, int k, int threads,
+                           const uint8_t* raw = nullptr, const float* alpha = nullptr,
+                           const float* beta = nullptr) {
 #pragma omp parallel for num_threads(threads) schedule(static)
     for (int i = 0; i < n; i += width) {
-        for (int s = 0; s < m; s += 128) {
-            for (int j = 0; j < k; j += panel) {
-                for (int r = s; r < s+128; r += 8) {
-                    const float* a = x + r*k + j;
-                    const float* b = w + i*k + j*width;
-                    __m512 c[8][3] = {};
-                    for (int p = 0; p < panel; ++p, b += width) {
-                        __m512 weight[3];
-                        for (int v = 0; v < 3; ++v) weight[v] = _mm512_loadu_ps(b + 16*v);
-                        for (int t = 0; t < 8; ++t) {
-                            auto value = _mm512_set1_ps(a[t*k+p]);
-                            for (int v = 0; v < 3; ++v)
-                                c[t][v] = _mm512_fmadd_ps(value, weight[v], c[t][v]);
-                        }
-                    }
+        alignas(64) float cache[panel * width];
+        for (int j = 0; j < k; j += panel) {
+            if constexpr (binary) expand(raw+(i*k+j)/8, alpha+i, beta+i, k, cache);
+            for (int r = 0; r < m; r += 8) {
+                const float* a = x + r*k + j;
+                const float* b = binary ? cache : w + i*k + j*width;
+                __m512 c[8][3] = {};
+                for (int p = 0; p < panel; ++p, b += width) {
+                    __m512 weight[3];
+                    for (int v = 0; v < 3; ++v) weight[v] = _mm512_loadu_ps(b + 16*v);
                     for (int t = 0; t < 8; ++t) {
-                        for (int v = 0; v < 3; ++v) {
-                            float* dst = y + (r+t)*n + i + v*16;
-                            auto sum = c[t][v];
-                            if (j) sum = _mm512_add_ps(sum, _mm512_loadu_ps(dst));
-                            _mm512_storeu_ps(dst, sum);
-                        }
+                        auto value = _mm512_set1_ps(a[t*k+p]);
+                        for (int v = 0; v < 3; ++v)
+                            c[t][v] = _mm512_fmadd_ps(value, weight[v], c[t][v]);
+                    }
+                }
+                for (int t = 0; t < 8; ++t) {
+                    for (int v = 0; v < 3; ++v) {
+                        float* dst = y + (r+t)*n + i + v*16;
+                        auto sum = c[t][v];
+                        if (j) sum = _mm512_add_ps(sum, _mm512_loadu_ps(dst));
+                        _mm512_storeu_ps(dst, sum);
                     }
                 }
             }
@@ -119,7 +142,7 @@ extern "C" int hm_mask_gradient(const uint8_t* bits, const float* g, float* out,
 }
 
 extern "C" int hm_update_mm(const float* x, const float* w, float* y,
-                                int m, int n, int k, int threads) {
+                          int m, int n, int k, int threads) {
     if (!x || !w || !y || threads < 1 ||
         (m != 128 && m != 1024 && m != 768 && m != 2304 && m != 3072) ||
         (n != 768 && n != 2304 && n != 3072) ||
@@ -128,6 +151,20 @@ extern "C" int hm_update_mm(const float* x, const float* w, float* y,
     if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
     if (k == 128) project<128>(x, w, y, m, n, k, threads);
     else project<192>(x, w, y, m, n, k, threads);
+    return 0;
+#else
+    return -2;
+#endif
+}
+
+extern "C" int hm_prefix_mm(const float* x, const uint8_t* raw, const float* alpha, const float* beta,
+                            float* y, int n, int k, int threads) {
+    if (!x || !raw || !alpha || !beta || !y || threads < 1 ||
+        !((k == 768 && (n == 768 || n == 2304 || n == 3072)) || (k == 3072 && n == 768)))
+        return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    project<192, true>(x, nullptr, y, 1024, n, k, threads, raw, alpha, beta);
     return 0;
 #else
     return -2;
