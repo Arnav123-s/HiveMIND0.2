@@ -30,6 +30,9 @@ int main(int argc, char** argv) try {
     cfg.backend = ExecBackend::AVX512;
     BinaryTransformerEngine engine;
     engine.load(root + "p3b_packed_weights.bin", root + "p3b_scales.json", argv[2], cfg);
+#ifdef EXPECT_SUBSET_SUM
+    if (!engine.using_subset_sum()) throw std::runtime_error("subset-sum dispatch inactive");
+#endif
     if (engine.packed_sha256() != argv[6]) throw std::runtime_error("wrong packed model");
     std::vector<float> scratch(ctx * vocab), trace((steps + 1) * vocab);
     std::vector<double> times(steps);

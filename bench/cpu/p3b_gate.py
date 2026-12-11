@@ -85,7 +85,10 @@ def main():
                 "--decode-bpb" if args.decode else "--eval-bpb", "--eval-backend", backend, "--bpb-offset", str(offset),
                 "--bpb-blocks", str(SHARD), "--json-out", dest,
             ], check=True)
-            return backend, json.loads(dest.read_text())
+            row = json.loads(dest.read_text())
+            if args.decode and row["decode_subset_sum"] != (backend == "avx512"):
+                raise ValueError("Unexpected subset-sum dispatch")
+            return backend, row
 
         jobs = [(b, i) for i in range(0, BLOCKS, SHARD) for b in backends]
         with ThreadPoolExecutor(args.jobs) as pool:

@@ -485,7 +485,7 @@ int main(int argc, char** argv) {
         bool do_self_test = false;
         bool do_parity = false;
         bool do_bpb = false, decode_bpb = false;
-        bool do_bench = false;
+        bool do_bench = false, subset_sum = true;
         ExecBackend eval_backend = ExecBackend::Auto;
         int bitplanes = 16;
         int max_threads = std::max(1, omp_get_max_threads());
@@ -503,6 +503,8 @@ int main(int argc, char** argv) {
             else if (arg == "--parity") do_parity = true;
             else if (arg == "--decode-bpb") do_bpb = decode_bpb = true;
             else if (arg == "--eval-bpb") do_bpb = true;
+            else if (arg == "--subset-sum") subset_sum = true;
+            else if (arg == "--no-subset-sum") subset_sum = false;
             else if (arg == "--bench") do_bench = true;
             else if (arg == "--packed") packed_path = next_val();
             else if (arg == "--expected-packed-sha256" || arg == "--expected-sha256") {
@@ -563,6 +565,7 @@ int main(int argc, char** argv) {
         cfg.bitplanes = bitplanes;
         cfg.num_threads = max_threads;
         cfg.backend = eval_backend;
+        cfg.subset_sum = subset_sum;
 
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
@@ -578,6 +581,7 @@ int main(int argc, char** argv) {
                   << " | active_backend=" << (engine.using_avx512() ? "AVX-512-VPOPCNTDQ" : "Scalar-64bit") << "\n";
 
         const bool eval_avx512 = engine.using_avx512();
+        const bool eval_tables = engine.using_subset_sum();
         ParityMetrics pm;
         if (do_parity) {
             pm = run_parity_suite(engine, held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path);
@@ -683,6 +687,7 @@ int main(int argc, char** argv) {
                << "    \"max_abs_logit_diff\": " << pm.gen_max_abs_logit_diff << "\n"
                << "  },\n"
                << "  \"held_out_bpb\": " << held_bpb << ",\n"
+               << "  \"decode_subset_sum\": " << (eval_tables ? "true" : "false") << ",\n"
                << "  \"held_out_mode\": \"" << (decode_bpb ? "decode" : "prefill") << "\",\n"
                << "  \"held_out_logits_sha256\": \"" << logits_sha << "\",\n"
                << "  \"held_out_total_nll\": " << held_total_nll << ",\n"

@@ -14,7 +14,7 @@ from p3b_gate import HASHES, prepare
 HERE = Path(__file__).resolve().parent
 
 
-def build(ref, dest, legacy):
+def build(ref, dest, legacy=False, check_lut=False):
     sha = subprocess.check_output(["git", "rev-parse", "--verify", ref + "^{commit}"],
                                   cwd=HERE, text=True).strip()
     dest.mkdir()
@@ -24,6 +24,8 @@ def build(ref, dest, legacy):
     objects = ["engine.o", "kernel.o", "kernel_scalar.o"]
     subprocess.run(["make", "-j3", *objects], cwd=dest, check=True)
     flags = ["-DLEGACY_STEP_ONLY"] if legacy else []
+    if check_lut:
+        flags.append("-DEXPECT_SUBSET_SUM")
     subprocess.run(["g++", "-std=c++17", "-O3", "-fopenmp", "-I.", *flags,
                     HERE / "decode_bench.cpp", *objects, "-o", "run"], cwd=dest, check=True)
     return sha
@@ -43,18 +45,26 @@ def main():
     parser.add_argument("--candidate", default="HEAD")
     parser.add_argument("--baseline", default="HEAD^")
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
-    parser.add_argument("--steps", type=int, default=8)
+    parser.add_argument("--stage", choices=("w4", "w5"), default="w5")
+    parser.add_argument("--steps", type=int)
     args = parser.parse_args()
-    modes = {"uncached": ("base", "uncached"), "old_step": ("base", "step"),
-             "w4": ("candidate", "prefix")}
-    orders = list(permutations(modes))
+    w5 = args.stage == "w5"
+    if args.steps is None:
+        args.steps = 64 if w5 else 8
+    if w5:
+        modes = {"w4": ("base", "prefix"), "w5": ("candidate", "prefix")}
+        orders = list(permutations(modes)) * 3
+    else:
+        modes = {"uncached": ("base", "uncached"), "old_step": ("base", "step"),
+                 "w4": ("candidate", "prefix")}
+        orders = list(permutations(modes))
     trials = {name: [] for name in modes}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         shared = root / "shared.bin"
         prepare(args.export, shared)
-        base = build(args.baseline, root / "base", True)
-        candidate = build(args.candidate, root / "candidate", False)
+        base = build(args.baseline, root / "base", legacy=not w5)
+        candidate = build(args.candidate, root / "candidate", check_lut=w5)
         os.sched_setaffinity(0, {args.cpu})
         for block, order in enumerate(orders):
             for name in order:
@@ -66,7 +76,7 @@ def main():
                 print(block, name, stats([row]), flush=True)
     exact = all(len({r["logits_sha256"] for r in pair}) == 1 for pair in zip(*trials.values()))
     summary = {key: stats(rows) for key, rows in trials.items()}
-    old, new = summary["uncached"], summary["w4"]
+    old, new = summary["w4" if w5 else "uncached"], summary[args.stage]
     model = next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                  if line.startswith("model name"))
     result = dict(baseline=base, candidate=candidate, cpu=model, pinned_cpu=args.cpu, threads=1,

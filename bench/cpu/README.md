@@ -81,13 +81,13 @@ scrub the buffers.
 
     make -j4 selftest decode-check
     python3 p3b_gate.py /path/to/speed-p3b-export decode.json --jobs 4 --decode
-    python3 race.py /path/to/speed-p3b-export w4.json --cpu 0
+    python3 race.py /path/to/speed-p3b-export w4.json --stage w4 --cpu 0 --candidate HEAD^ --baseline HEAD^^
 
 The small checkpoint test needs Python 3.9+ and no exported weights. The
 P3b commands need NumPy and AVX-512 VPOPCNTDQ. The decode score feeds 511
 growing prefixes per block with a reset between blocks. Compare its shard
 digests to the batched run. The race builds the candidate and baseline from
-Git (default HEAD and HEAD^). Run it on the S-W4 commit or pass both refs.
+Git (default HEAD and HEAD^). The example selects S-W4 and its parent from S-W5.
 
 The uncached baseline runs the prerequisite build's full causal sequence for
 every growing prefix. The separate old_step control uses its existing
@@ -99,3 +99,28 @@ is outside the timer. Report median and nearest-rank p95 across all calls,
 median prefill time and Linux peak RSS. Reject differing hashes of the
 prompt's final logits and every decoded row. The comparison uses
 uncached latency, with old_step recorded separately.
+
+### S-W5 decode projections
+
+On AVX-512 VPOPCNTDQ, single-token projections build sixteen unsigned subset
+sums for every four quantized activations. The table uses 48 KiB at K=3072.
+A second, tiled 1-bit weight layout (10,616,832 bytes for P3b) supplies
+four-bit lookup indices to VPERMD across output rows. Each dot is exact
+in uint32 before the existing FP64 scale and offset arithmetic.
+
+The widest projection must fit in uint32 even when every weight bit is
+one. The 768-wide model uses tables at 1–20 planes. Higher precisions,
+scalar execution, incompatible dimensions and batched prefill keep the
+bit-plane path. Use --no-subset-sum or set EngineConfig::subset_sum to
+false before loading to disable the extra layout and lookups.
+
+    make -B -j4 selftest check decode-check
+    python3 p3b_gate.py /path/to/speed-p3b-export w5-score.json --decode --jobs 4
+    python3 race.py /path/to/speed-p3b-export w5.json --stage w5 --cpu 0
+
+The S-W5 race builds S-W4 from the parent. It alternates order on six
+384-byte prompts with 64 timed greedy steps each. It requires active table
+dispatch on the candidate and exact trace hashes. The separate score run
+compares all 130,816 targets with scalar decode. The fixture tests check
+table sums against scalar bit planes, including constant rows, zero and
+all-one masks, and precision fallback.
