@@ -364,3 +364,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-04 04:15 R: claim chassis-margin-gate. Port the opt-in margin gate from a90dd07 onto e3c9683; compare 30-step state digests, gated smoke, and focused tests.
 - 2026-12-11 20:49 S: claim S-W8. Verify last-block CPU updates against fresh BiVote, P3b and three reserved README windows.
+- 2026-12-11 21:30 S: claim S-W8b. Diagnose last-block drift and verify a bounded update against the pinned S-W8 CPU suite.
