@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P3 S-W2 benchmark. Run on a hosted Google Colab CPU runtime only.
+"""P3-family S-W2 benchmark. Run on a hosted Google Colab CPU runtime only.
 
 Each measured phase runs in a fresh process so peak RSS covers inference without
 a resident dense reference. Missing inputs, backend support, and failed parity
@@ -20,8 +20,10 @@ import sys
 import time
 import traceback
 
+from checkpoint_inputs import (LEGACY_P3_SHA256, directory_inputs, read_manifest,
+                               resolve_packed_sha256, sha256_file)
+
 PACKED_BYTES = 10_616_832
-PACKED_SHA256 = "a6c84d2aab6c638c1f73d3a850466e259415996d91229e8fcf2391790e4f282f"
 STREAM_BYTES = 367_014_333
 HELD_TAIL_BYTES = 2 * 1024 * 1024
 CTX = 512
@@ -32,11 +34,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_file(path)
 
 
 def write_json(path: Path, result: dict) -> None:
@@ -82,13 +80,15 @@ def hardware() -> dict:
     }
 
 
-def held_blocks(path: Path, source: str, *, held_only: bool = False):
+def held_blocks(path: Path, source: str, *, held_only: bool = False,
+                expected_eval_sha256=None):
     import numpy as np
     size = path.stat().st_size
     count = BLOCKS * CTX
     if held_only:
-        if size != count:
-            raise ValueError(f"Exact held slice must be {count} bytes, got {size}")
+        if size not in (count, HELD_TAIL_BYTES):
+            raise ValueError(f"Held file must be {count} scored bytes or the full "
+                             f"{HELD_TAIL_BYTES}-byte eval tail, got {size}")
         start = 0
     else:
         if size != STREAM_BYTES:
@@ -97,23 +97,33 @@ def held_blocks(path: Path, source: str, *, held_only: bool = False):
         start = size - HELD_TAIL_BYTES
     with path.open("rb") as file:
         file.seek(start)
-        data = file.read(count)
+        if expected_eval_sha256 is not None:
+            tail_size = size if held_only else HELD_TAIL_BYTES
+            tail = file.read(tail_size)
+            if len(tail) != tail_size or hashlib.sha256(tail).hexdigest() != expected_eval_sha256:
+                raise ValueError("Eval slice SHA-256 mismatch")
+            data = tail[:count]
+        else:
+            data = file.read(count)
     if len(data) != count:
         raise ValueError("Short held-out read")
     return np.frombuffer(data, dtype=np.uint8).astype(np.int64).reshape(BLOCKS, CTX), {
         "source": source, "file": str(path), "file_bytes": size, "file_sha256": sha256(path),
         "file_offset": start, "held_slice_bytes": count,
         "held_slice_sha256": hashlib.sha256(data).hexdigest(),
+        "verified_eval_slice_sha256": expected_eval_sha256,
         "blocks": BLOCKS, "context": CTX, "scored_tokens": BLOCKS * (CTX - 1),
     }
 
 
 def load_held(args):
     if args.data_file:
-        return held_blocks(args.data_file, args.data_source)
+        return held_blocks(args.data_file, args.data_source,
+                           expected_eval_sha256=args.expected_eval_sha256)
     if args.heldout_file:
-        return held_blocks(args.heldout_file, args.data_source, held_only=True)
-    raise ValueError("Original bytes.u8 or exact 131,072-byte held slice is missing")
+        return held_blocks(args.heldout_file, args.data_source, held_only=True,
+                           expected_eval_sha256=args.expected_eval_sha256)
+    raise ValueError("Original bytes.u8 or exported held-out slice is missing")
 
 
 def test_prompt(args, length):
@@ -123,7 +133,9 @@ def test_prompt(args, length):
             blocks, provenance = load_held(args)
             return blocks[0, :length][None, :], provenance["held_slice_sha256"]
         except (OSError, ValueError):
-            pass
+            if (args.expected_eval_sha256 is not None
+                    or args.expected_packed_sha256 != LEGACY_P3_SHA256):
+                raise
     # Parity and throughput do not require the original GPU held-out text.
     # Fixed synthetic byte IDs test 256 causal positions without pretending
     # they are the original held-out corpus.
@@ -182,7 +194,9 @@ def evaluate(model, args) -> dict:
     return {
         **provenance, "negative_log_likelihood_nats": total_nats,
         "nats_per_block": block_nats, "seconds_per_block": elapsed_per_block,
-        "bpb": bpb, "gpu_reference_bpb": GPU_BPB,
+        "bpb": bpb, "gpu_reference_bpb": args.gpu_reference_bpb,
+        "absolute_bpb_diff_from_gpu_reference": (abs(bpb - args.gpu_reference_bpb)
+                                                 if args.gpu_reference_bpb is not None else None),
         "absolute_bpb_diff_from_2_161": abs(bpb - 2.161),
         "seconds": time.perf_counter() - started,
         "pass": args.data_source == "original" and abs(bpb - 2.161) <= 0.01,
@@ -247,6 +261,7 @@ def worker(args):
         torch.set_num_interop_threads(1)
         from p3_engine import P3Model
         model = P3Model(args.packed, args.scales, args.shared,
+                        expected_packed_sha256=args.expected_packed_sha256,
                         threads=args.threads, backend=args.backend, bitorder=args.bitorder)
         result["actual_backend"] = model.actual_backend
         with torch.inference_mode():
@@ -272,8 +287,11 @@ def orchestrate(args):
     result = {
         "status": "BLOCKED", "hosted_colab_detected": hosted_colab(),
         "git_commit": git_rev(), "training_reference_commit": P3_COMMIT,
-        "reference_notebook": "https://colab.research.google.com/drive/1IYlppJcWm37QEr83DNzBwX403GNWExcm",
-        "expected_gpu_bpb": GPU_BPB,
+        "reference_notebook": ("https://colab.research.google.com/drive/1IYlppJcWm37QEr83DNzBwX403GNWExcm"
+                               if args.expected_packed_sha256 == LEGACY_P3_SHA256 else None),
+        "export_manifest": str(args.manifest) if args.manifest else None,
+        "expected_packed_sha256": args.expected_packed_sha256,
+        "expected_gpu_bpb": args.gpu_reference_bpb,
         "hardware": hardware() if hosted_colab() and not args.audit_only else None,
         "input_checks": {}, "phases": {}, "gate": None, "blockers": [],
         "measurements": {"argmax_agreement_pct": None, "max_abs_logit_diff": None,
@@ -306,17 +324,20 @@ def orchestrate(args):
         result["audit_python_version"] = sys.version
         result["input_checks"]["packed"] = {
             "size": args.packed.stat().st_size, "sha256": sha256(args.packed)}
-        if result["input_checks"]["packed"] != {"size": PACKED_BYTES, "sha256": PACKED_SHA256}:
-            raise ValueError("P3 packed weight size or SHA-256 mismatch")
+        if result["input_checks"]["packed"] != {"size": PACKED_BYTES,
+                                                 "sha256": args.expected_packed_sha256}:
+            raise ValueError("Packed weight size or SHA-256 mismatch")
         result["input_checks"]["scales"] = {"size": args.scales.stat().st_size,
                                             "sha256": sha256(args.scales)}
         from p3_engine import inspect_export
-        result["input_checks"]["export_audit"] = inspect_export(args.packed, args.scales)
+        result["input_checks"]["export_audit"] = inspect_export(
+            args.packed, args.scales, expected_packed_sha256=args.expected_packed_sha256,
+            shared_state_path=args.shared if args.shared and args.shared.is_file() else None)
         result["input_checks"]["bitorder"] = args.bitorder
-        result["input_checks"]["bitorder_provenance"] = "P3 notebook cell 11 np.packbits default MSB-first"
+        result["input_checks"]["bitorder_provenance"] = "P3/P3b export np.packbits default MSB-first"
         result["input_checks"]["beta_offsets"] = "Present: layer_0_beta through layer_47_beta in scales JSON"
-        if not args.shared or not args.shared.exists():
-            block("Trained P3 embedding and LayerNorm tensors missing; packed bits + scales JSON omit them.")
+        if not args.shared or not args.shared.is_file():
+            block("Trained embedding and LayerNorm tensors missing; packed bits + scales JSON omit them.")
         else:
             result["input_checks"]["shared"] = {"size": args.shared.stat().st_size,
                                                  "sha256": sha256(args.shared)}
@@ -326,13 +347,19 @@ def orchestrate(args):
                 result["input_checks"]["heldout"] = provenance
             except (OSError, ValueError) as exc:
                 block(f"Held-out file invalid: {exc}")
+                if (args.expected_eval_sha256 is not None
+                        or args.expected_packed_sha256 != LEGACY_P3_SHA256):
+                    return 1
         else:
-            block("Original P3 bytes.u8 / exact 131072-byte held slice not provided.")
+            block("Original bytes.u8 / exported held-out slice not provided.")
+            if (args.expected_eval_sha256 is not None
+                    or args.expected_packed_sha256 != LEGACY_P3_SHA256):
+                return 1
         save()
     except Exception as exc:
         block(f"{type(exc).__name__}: {exc}")
         return 1
-    if args.audit_only or not result["hosted_colab_detected"] or not args.shared or not args.shared.exists():
+    if args.audit_only or not result["hosted_colab_detected"] or not args.shared or not args.shared.is_file():
         return 1
     if torch.cuda.is_available():
         block("GPU runtime detected; choose CPU runtime")
@@ -343,10 +370,12 @@ def orchestrate(args):
         cmd = [sys.executable, str(Path(__file__).resolve()), "--worker", task,
                "--packed", str(args.packed), "--scales", str(args.scales),
                "--shared", str(args.shared), "--output", str(path),
+               "--expected-packed-sha256", args.expected_packed_sha256,
                "--threads", str(threads), "--backend", backend,
                "--prompt-tokens", str(args.prompt_tokens), "--decode-tokens", str(args.decode_tokens),
                "--repeats", str(args.repeats), "--data-source", args.data_source]
-        for flag, val in (("--bitorder", args.bitorder), ("--data-file", args.data_file),
+        for flag, val in (("--manifest", args.manifest), ("--bitorder", args.bitorder),
+                          ("--data-file", args.data_file),
                           ("--heldout-file", args.heldout_file)):
             if val is not None:
                 cmd += [flag, str(val)]
@@ -433,12 +462,17 @@ def orchestrate(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--packed", type=Path, required=True)
-    p.add_argument("--scales", type=Path, required=True)
+    p.add_argument("--packed", type=Path)
+    p.add_argument("--scales", type=Path)
+    p.add_argument("--export-dir", type=Path, help="Directory containing a complete p3/p3b export")
+    p.add_argument("--export-prefix", help="Select an export family if the directory contains several")
+    p.add_argument("--manifest", type=Path, help="Export summary JSON containing packed_sha256")
+    p.add_argument("--expected-packed-sha256", "--expected-sha256",
+                   help="Expected packed file digest (defaults to original P3)")
     p.add_argument("--shared", type=Path, help="Exact trained shared state (.npz or .pt)")
     data = p.add_mutually_exclusive_group()
     data.add_argument("--data-file", type=Path, help="Original 367014333-byte bytes.u8")
-    data.add_argument("--heldout-file", type=Path, help="Exact first 131328 bytes of GPU held tail")
+    data.add_argument("--heldout-file", type=Path, help="Exact first 131072 bytes or full 2 MiB eval tail")
     p.add_argument("--data-source", choices=["original", "reconstructed-unverified"], default="original")
     p.add_argument("--bitorder", choices=["big", "little"], default="big",
                    help="Original export uses np.packbits default big-endian")
@@ -454,6 +488,27 @@ def main():
     p.add_argument("--backend", choices=["auto", "avx512", "scalar"], default="auto",
                    help=argparse.SUPPRESS)
     args = p.parse_args()
+    try:
+        if args.export_dir is not None:
+            if args.packed is not None or args.scales is not None:
+                p.error("--export-dir cannot be combined with --packed/--scales")
+            inputs = directory_inputs(args.export_dir, args.export_prefix)
+            args.packed, args.scales = inputs["packed"], inputs["scales"]
+            args.shared = args.shared or inputs["shared"]
+            args.manifest = args.manifest or inputs["manifest"]
+            if args.data_file is None and args.heldout_file is None:
+                args.heldout_file = inputs["heldout"]
+        elif args.export_prefix is not None:
+            p.error("--export-prefix requires --export-dir")
+        if args.packed is None or args.scales is None:
+            p.error("Provide --export-dir or both --packed and --scales")
+        manifest = read_manifest(args.manifest)
+        args.expected_packed_sha256 = resolve_packed_sha256(args.expected_packed_sha256, manifest)
+        args.expected_eval_sha256 = manifest.get("eval_slice_sha256")
+        args.gpu_reference_bpb = manifest.get("held_bpb_final", GPU_BPB
+                                              if args.expected_packed_sha256 == LEGACY_P3_SHA256 else None)
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
     if not (1 <= args.prompt_tokens < CTX and 1 <= args.decode_tokens <= CTX - args.prompt_tokens
             and args.repeats >= 1 and args.threads >= 1):
         p.error("Invalid benchmark context, token count, repeats or threads")

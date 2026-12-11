@@ -17,9 +17,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from checkpoint_inputs import LEGACY_P3_SHA256, checked_sha256, read_manifest, resolve_packed_sha256
 from p3_reference import Tiny
 
-P3_SHA256 = "a6c84d2aab6c638c1f73d3a850466e259415996d91229e8fcf2391790e4f282f"
+P3_SHA256 = LEGACY_P3_SHA256
 REFERENCE_COMMIT = "cb3909eaee8dd3aee69f972aab0ebeba32c65287"
 BACKENDS = {"auto": 0, "scalar": 1, "avx512": 2}
 BYTE_REVERSE = np.array([int(f"{i:08b}"[::-1], 2) for i in range(256)], dtype=np.uint8)
@@ -81,7 +82,8 @@ def _float_tensor(value, shape, name):
     return t
 
 
-def _read_binary(packed_path, scales_path, config, *, verify_p3=True):
+def _read_binary(packed_path, scales_path, config, *, verify_p3=True,
+                 expected_packed_sha256=None):
     bits = Path(packed_path).read_bytes()
     meta = json.loads(Path(scales_path).read_text())
     if not isinstance(meta, dict):
@@ -89,7 +91,12 @@ def _read_binary(packed_path, scales_path, config, *, verify_p3=True):
     expected_bits = sum(n*k for n,k in config.shapes)
     expected_rows = sum(n for n,_ in config.shapes)
     digest = hashlib.sha256(bits).hexdigest()
-    expected_digest = P3_SHA256 if config == P3 and verify_p3 else meta.get("packed_sha256")
+    default_digest = P3_SHA256 if config == P3 and verify_p3 else meta.get("packed_sha256")
+    try:
+        expected_digest = checked_sha256(default_digest if expected_packed_sha256 is None
+                                         else expected_packed_sha256)
+    except ValueError as exc:
+        raise ExportError(str(exc)) from exc
     for key, expected in (("n_layers", len(config.shapes)), ("n_bits", expected_bits),
                           ("packed_bytes", expected_bits//8), ("n_scale_values", 2*expected_rows),
                           ("packed_sha256", digest), ("all_scales_finite", True)):
@@ -114,11 +121,13 @@ def _read_binary(packed_path, scales_path, config, *, verify_p3=True):
     return meta, layers
 
 
-def inspect_export(packed_path, scales_path, *, config=P3):
+def inspect_export(packed_path, scales_path, *, config=P3, expected_packed_sha256=None,
+                   shared_state_path=None):
     """Validate the supplied binary artifacts and report what they do not contain."""
-    meta, layers = _read_binary(packed_path, scales_path, config)
+    meta, layers = _read_binary(packed_path, scales_path, config,
+                                expected_packed_sha256=expected_packed_sha256)
     missing = [name for name in config.shared_shapes if name not in meta]
-    return {
+    report = {
         "reference_commit": REFERENCE_COMMIT,
         "packed_sha256": meta["packed_sha256"],
         "packed_bytes": meta["packed_bytes"],
@@ -131,6 +140,11 @@ def inspect_export(packed_path, scales_path, *, config=P3):
         "bitorder_in_scales": meta.get("bitorder"),
         "verified_bitorder": "big" if config == P3 else meta.get("bitorder"),
     }
+    if shared_state_path is not None:
+        shared = _load_shared(shared_state_path, meta, config)
+        report["validated_shared_tensors"] = len(shared)
+        report["validated_shared_values"] = sum(t.numel() for t in shared.values())
+    return report
 
 
 def _load_shared(path, meta, config):
@@ -240,11 +254,12 @@ class P3Model:
     """
     def __init__(self, packed_path, scales_path, shared_state_path=None, *,
                  threads=1, backend="auto", bitorder=None, library_path=None,
-                 config=P3, verify_p3=True):
+                 config=P3, verify_p3=True, expected_packed_sha256=None):
         self.config = config
-        self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3)
+        self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3,
+                                              expected_packed_sha256=expected_packed_sha256)
         self.shared = _load_shared(shared_state_path, self.meta, config)
-        # Original HiveMIND_P3_5000steps.ipynb export uses np.packbits
+        # Both original P3 and P3b exports use np.packbits
         # with its default MSB-first bitorder, after C-order flatten.
         recorded_order = "big" if config == P3 and verify_p3 else self.meta.get("bitorder")
         if bitorder is None:
@@ -382,7 +397,7 @@ class P3Model:
 
 
 def extract_shared_state(state_dict, packed_path, scales_path, output_path, *,
-                         config=P3, bitorder="big"):
+                         config=P3, bitorder="big", expected_packed_sha256=None):
     """Recover the omitted learned tensors from an original full state_dict.
 
     Requires a checkpoint from *that P3 run*, not seeded or retrained substitutes.
@@ -395,7 +410,8 @@ def extract_shared_state(state_dict, packed_path, scales_path, output_path, *,
         raise ExportError("P3 exporter used big-endian bitorder")
     if bitorder not in ("big", "little"):
         raise ExportError("invalid bitorder")
-    _,layers = _read_binary(packed_path, scales_path, config)
+    _,layers = _read_binary(packed_path, scales_path, config,
+                            expected_packed_sha256=expected_packed_sha256)
     if isinstance(state_dict, (str, Path)):
         state_dict = torch.load(state_dict, map_location="cpu", weights_only=True)
     if isinstance(state_dict, dict) and "state_dict" in state_dict:
@@ -429,9 +445,19 @@ if __name__ == "__main__":
     for parser in (audit, recover):
         parser.add_argument("packed_path")
         parser.add_argument("scales_path")
+        parser.add_argument("--manifest", type=Path, help="Export summary JSON containing packed_sha256")
+        parser.add_argument("--expected-packed-sha256", "--expected-sha256",
+                            help="Expected packed file digest (defaults to original P3)")
+    audit.add_argument("--shared", type=Path, help="Validate exact trained shared state (.npz or .pt)")
     recover.add_argument("checkpoint")
     recover.add_argument("output", help="p3_shared.npz")
     a = ap.parse_args()
-    result = (inspect_export(a.packed_path, a.scales_path) if a.command == "audit"
-              else extract_shared_state(a.checkpoint,a.packed_path,a.scales_path,a.output))
+    try:
+        expected = resolve_packed_sha256(a.expected_packed_sha256, read_manifest(a.manifest))
+    except (OSError, ValueError) as exc:
+        ap.error(str(exc))
+    result = (inspect_export(a.packed_path, a.scales_path, expected_packed_sha256=expected,
+                             shared_state_path=a.shared) if a.command == "audit"
+              else extract_shared_state(a.checkpoint,a.packed_path,a.scales_path,a.output,
+                                        expected_packed_sha256=expected))
     print(json.dumps(result, indent=2))
