@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "decision_spec": "sessions/core-k12-test-repair/k12-test-repair-v2.md (v2; v1 sections 3 and 4 where incorporated)",
+  "base_branch": "core/k1-retention-harness",
+  "base_commit": "736ec1bec118f8e7a6153eb19014108840ae6e84",
+  "trainer_commit": "5cca0d7ec27b2463e76cca00ffa2f8cb6d45cb21",
+  "k9_reference_commit": "175f2fab9304ff50ce1a66ea222d60800af8584a",
+  "seed_order": [101, 202, 303],
+  "arm_order_by_seed": {"101": ["N", "R", "C"], "202": ["R", "C", "N"], "303": ["C", "N", "R"]},
+  "a_ordinary_updates": 400,
+  "b_ordinary_updates": 400,
+  "batch_size": 64,
+  "fixed_schedule_total_updates": 800,
+  "arms": {
+    "N": {"extra_source": null, "b_optimizer_updates": 400},
+    "R": {"extra_source": "verified actual A train occurrences", "b_optimizer_updates": 425},
+    "C": {"extra_source": "independent genuine D train occurrences", "b_optimizer_updates": 425}
+  },
+  "bank": {
+    "occurrences_per_bank": 25600,
+    "algorithm": "Algorithm R over occurrences in order; identical replacement decisions at equal occurrence indices",
+    "capacity_slots": 4096,
+    "k9_replay_rng_offset": 900000,
+    "extra_after_ordinary_B_ticks": [16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400],
+    "draws_per_extra": 64,
+    "draw_rule": "R uniform with replacement; C uses exactly R's slot-index tape; no replacement of source or seed after outcomes",
+    "background_rule": "First eligible unused training shard(s) in the fixed A/B upstream release manifest order, same language/serialization; disjoint documents and zero scheduled D context-target payload duplicates of A/B train or eval. Same A occurrence-selection rule; fork data and auxiliary RNGs."
+  },
+  "fixture": {
+    "source": "Immutable paired current-best real-byte training source; no data substitution",
+    "a_b_split": "Once, at byte midpoint",
+    "evaluation_tail_fraction": "1/8 per A, B and D",
+    "train_fraction": "7/8 per A, B and D",
+    "spans_per_panel": 32,
+    "targets_per_span": 1024,
+    "targets_per_panel": 32768,
+    "sentinel_spans": 4,
+    "span_rule": "Equally spaced nonoverlapping target spans with disjoint preceding context; move forward to first eligible position for document boundaries; no crossing split, cut or reset; no scoring-dependent selection",
+    "context": "Pin current-best context, target mask, reset and tie rule; unchanged K1 supervises all positions of an 8-byte reset-local input",
+    "validity": "Causal-label consistency at every supervised effective context (zero contradictions); no train/evaluation occurrence overlap; correct natural next-byte labels; immutable source hashes, document/reset boundaries, offsets and scheduled receipts before training. All three full-state A forks identical; exact restore/install and replay; zero no-training churn; probes read-only; ordinary B hashes equal; reconstruct bank and draw/update clocks."
+  },
+  "endpoint": {
+    "ordinary_plus_ticks": [385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400],
+    "phase_15": "399+",
+    "pre_refresh": "400-",
+    "minimum_over": "16 ordinary plus states and 400-; report earliest tied minimizing tick in physical order (399+,400-,400+), and all ties",
+    "meaning": "t+ after ordinary t and any scheduled extra; 400- after ordinary 400 before extra, excluded from mean; N 400- equals 400+",
+    "half_life": "First start of five consecutive sentinel-boundary-cohort counts at or below half; also trailing 16-state mean crossing, first eligible ending tick 16. If not confirmed by 400: right-censored, last fully testable start 396."
+  },
+  "gates": {
+    "A": {
+      "summaries": ["operating_mean", "399+", "400-", "observed_minimum"],
+      "formula": "For each summary d=16 for mean, d=1 otherwise; Z_X is sum or integer state/min count of shared boundary-correct cohort M. Require 100*(Z_R-Z_C)>=d*M AND 2*(Z_R-Z_N)>=d*M-Z_N independently at all four.",
+      "signal": "M>=328; nonempty sentinel boundary cohort; 16*M-S_N>=16*328; strictly positive N A loss at each gated trough"
+    },
+    "B": {"formula": "Q_X=sum of 16 full B panel correct counts; b0=boundary B correct; require 10*(Q_R-16*b0)>=9*(Q_N-16*b0)", "signal": "Q_N-16*b0>=16*328"},
+    "compute": {"formula": "R charged synchronized B stage wall time <=1.10*N AND 10*R B optimizer updates<=11*N; include own replay preparation/verification, data movement and sampling wherever done; exclude identical research probes/I/O only and report both totals", "maximum_ratio": "11/10"},
+    "memory": {"whole_process_strict_upper_bytes": 10000000000, "formula": "Measured isolated process-tree peak RAM including bank and all allocations <10,000,000,000 B. CPU fit additionally from same-config CPU lifecycle or conservative bound of host high water plus would-be host state/workspace/conversion bytes; bound crossing limit is UNVERIFIED, measured overrun KILL. Report GPU high water and replay payload/allocated bytes separately."}
+  },
+  "comparator_qualification": {
+    "d_learning": "D boundary incorrect >=328 and sum of 16 D-correct counts for C minus N >=16*328 on each seed",
+    "eligibility": "C also keeps >=90% of N B gain and meets wall, update and RAM eligibility",
+    "harm": "Invalidate superiority if 100*(S_N-S_C)>16*M or 100*(a_N(400-)-a_C(400-))>M on any seed",
+    "redundancy": "For every gated summary compute F=ceil((d*M+Z_N)/2). If 100*(F-Z_C)>=d*M at every gated summary on every seed, comparison INCONCLUSIVE (half-loss floor guarantees margin)",
+    "symmetric": "C earns competitive win only by same A, B, compute and RAM criteria with R/C labels reversed on valid comparison"
+  },
+  "selection": {"gpu": "single Colab T4", "whole_battery_wall_strict_upper_seconds": 3600, "profile_projected_max_seconds": 3240, "rule": "Preregister supported shapes/counts, profile largest first unscored including all probes, D/400- probes, input, forks, I/O and bank costs; picked largest feasible, no seed/horizon/shape selection on scores; report larger infeasible entries and actual time"},
+  "decision": {
+    "PASS": "All four gates on EVERY seed with a valid comparison and qualified control, both troughs and observed minimum binding; no pooling or seed replacement",
+    "KILL": "Any valid gate miss defeats promotion of this 1:16 configuration; measured hard resource overrun kills the offending arm; mean-only success but trough failure kills durability",
+    "INCONCLUSIVE": "Failed comparator-validity check: specific A-data superiority unestablished; retain independently valid R-N results. Sub-margin evidence is not equality.",
+    "UNASSESSED": "Missing observations, unidentifiable signal or uncertified CPU fit cannot PASS; do not turn not-run or invalid fixture into model failure"
+  },
+  "report": "Per seed and arm: raw and phase-balanced half-life/censor; A cohort counts/mean/399+/400-/minimum and tick; B gain kept; boundary and full-target held-out A/B bpb mean and pre-refresh; D qualification; charged and E2E wall; ordinary/extra/total updates; process-tree/GPU peaks; bank payload/allocated bytes; CPU-fit evidence. 16 endpoint rows + 400-, source/batch/bank/draw audits, D and C harm/redundancy, symmetric arm scores, gates, R-N/R-C/promotion separately. Offline probability-to-bpb diagnostic only."
+}
