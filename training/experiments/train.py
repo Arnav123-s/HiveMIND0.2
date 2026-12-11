@@ -64,8 +64,13 @@ class QLinear(nn.Module):
         super().__init__()
         self.weight = nn.Parameter(torch.empty(d_out, d_in))
         nn.init.normal_(self.weight, std=d_in ** -0.5)
+        self.fp16_matmul = False
+        self.precision_audit = None
 
     def forward(self, x):
+        if self.fp16_matmul and self.training:
+            from fp16_matmul import linear_fp16
+            return linear_fp16(x, self.weight, self.precision_audit)
         return F.linear(x, self.weight, None)
 
 
@@ -200,18 +205,32 @@ def chunked_margin_gated_loss(model, x, y, chunk=8192, *, device_stats=False):
 
 
 # ---------------------------------------------------------------- trainer
-def ns3(g, steps=3):
+def ns3(g, steps=3, *, fp16_matmul=False, audit=None):
     """Newton-Schulz orthogonalization (Muon NS-3, Keller Jordan coefficients),
-    identical to micro_lab.ns3."""
+    identical to micro_lab.ns3 when the optional FP16 GEMMs are disabled."""
     a, b, c = 3.4445, -4.7750, 2.0315
-    x = g / (g.norm() + 1e-8)
+    norm = g.norm()
+    if audit is not None:
+        audit.record("ns3_norm", norm)
+    x = g / (norm + 1e-8)
     transposed = x.shape[0] > x.shape[1]
     if transposed:
         x = x.T
-    for _ in range(steps):
-        A = x @ x.T
-        B = b * A + c * (A @ A)
-        x = a * x + B @ x
+    if fp16_matmul:
+        from fp16_matmul import half_operand, mm_fp32
+        for _ in range(steps):
+            x16 = half_operand(x, audit)
+            A = mm_fp32(x16, x16.T)
+            A16 = half_operand(A, audit)
+            B = b * A + c * mm_fp32(A16, A16)
+            x = a * x + mm_fp32(half_operand(B, audit), x16)
+    else:
+        for _ in range(steps):
+            A = x @ x.T
+            B = b * A + c * (A @ A)
+            x = a * x + B @ x
+    if audit is not None:
+        audit.record("ns3_result", x)
     return x.T if transposed else x
 
 
@@ -250,7 +269,7 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False, device_stats=False):
+                 fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
@@ -262,6 +281,13 @@ class BiVote:
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
+        self.tensor_cores = tensor_cores
+        self.precision_audit = None
+        if tensor_cores:
+            if self.fast_ns3:
+                raise ValueError("tensor_cores uses per-layer NS-3; fast_ns3 is a separate arm")
+            from fp16_matmul import enable_fp16_matmul
+            enable_fp16_matmul(next(model.parameters()).device)
         own = {id(m.weight) for m in self.layers}
         self.bits, self.alpha, self.alpha_0, self.beta, self.evid = [], [], [], [], []
         self.eta_mult = []
@@ -298,6 +324,12 @@ class BiVote:
         self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
         dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
         self.rng = torch.Generator(device=dev).manual_seed(seed + 1)
+        if self.tensor_cores:
+            from fp16_matmul import StepAudit
+            self.precision_audit = StepAudit(self)
+        for m in self.layers:
+            m.fp16_matmul = tensor_cores
+            m.precision_audit = self.precision_audit
         self.install()
 
     def install(self):
@@ -313,9 +345,13 @@ class BiVote:
 
     def step(self, loss, done=0.0):
         """Runner entry point: one update from this step's loss alone."""
-        self.begin()
-        loss.backward()
-        self.finish(done=done)
+        if self.tensor_cores:
+            from fp16_matmul import LOSS_SCALE
+            self.precision_audit.update(self, loss, done, scale=LOSS_SCALE)
+        else:
+            self.begin()
+            loss.backward()
+            self.finish(done=done)
 
     def finish(self, model=None, done=0.0):
         self.step_n += 1
@@ -323,7 +359,7 @@ class BiVote:
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
         lo, hi = LOCKED["alpha_clamp"]
         R = LOCKED["reset"]
-        # Backward has completed outside autocast; binary state and NS-3 stay FP32.
+        # Backward is complete; state and NS-3 polynomial arithmetic stay FP32.
         with torch.no_grad():
             if self.fast_ns3:
                 groups = {}
@@ -351,7 +387,11 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
+                if self.tensor_cores:
+                    gv = ns3(g, LOCKED["ns_steps"], fp16_matmul=True,
+                             audit=self.precision_audit)
+                else:
+                    gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 eta_i = eta_by_layer[i] if self.device_stats else eta * self.eta_mult[i]
@@ -360,6 +400,8 @@ class BiVote:
                 else:
                     # After NS-3 and clipping, slow the leak and scale the vote together.
                     val = gamma_t * self.evid[i].float() + eta_i * (gt * scale)
+                if self.precision_audit is not None:
+                    self.precision_audit.record("vote_before_int8", val)
                 fl = torch.floor(val)
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()

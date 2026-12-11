@@ -47,6 +47,7 @@ ap.add_argument("--order", choices=["stream", "random"], default="stream")  # [B
 ap.add_argument("--fast", action="store_true", help="enable all three BiVote speed fixes")
 ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
 ap.add_argument("--device-stats", action="store_true", help="keep BiVote scalar control on device")
+ap.add_argument("--tensor-cores", action="store_true", help="S-W3 FP16 operands with FP32 GEMM outputs and checked FP32 vote updates")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
@@ -60,6 +61,10 @@ a.fast_fp16 = a.fast or a.fast_fp16
 a.fast_ns3 = a.fast or a.fast_ns3
 if a.device_stats and (a.fast_sync or a.arm != "bivote"):
     ap.error("--device-stats requires BiVote and is a separate arm from --fast-sync")
+if a.tensor_cores and (a.arm != "bivote" or a.fast_fp16 or a.fast_ns3):
+    ap.error("--tensor-cores requires BiVote and is separate from --fast-fp16/--fast-ns3")
+if a.tensor_cores and not torch.cuda.is_available():
+    ap.error("--tensor-cores requires a CUDA GPU; omit the flag for CPU training")
 if a.margin_gate and a.arm != "bivote":
     ap.error("--margin-gate requires --arm bivote")
 
@@ -105,7 +110,7 @@ elif a.arm == "binary":  # [BIN]
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
                         route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
-                        device_stats=a.device_stats)
+                        device_stats=a.device_stats, tensor_cores=a.tensor_cores)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -223,6 +228,8 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if a.tensor_cores:
+        final["tensor_cores"] = True
     if a.device_stats:
         final["device_stats"] = True
     if a.margin_gate:

@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 04:15 R: claim chassis-margin-gate. Port the opt-in margin gate from a90dd07 onto e3c9683; compare 30-step state digests, gated smoke, and focused tests.
 
 - 2026-12-11 00:06 R: claim S-W1. Trace and race champion host synchronizations off cb3909e.
+
+- 2026-12-11 08:00 R: claim S-W3. FP16 tensor-core GEMMs off the S-W1 sync branch; matched 2,000-step three-seed race.
