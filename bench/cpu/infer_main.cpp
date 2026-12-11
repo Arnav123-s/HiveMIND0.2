@@ -1,0 +1,615 @@
+#include "engine.h"
+#include "kernel.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <omp.h>
+#include <random>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <sys/resource.h>
+#include <thread>
+#include <vector>
+
+namespace {
+
+struct CpuInfo {
+    std::string model_name = "unknown";
+    std::string flags = "";
+    std::string avx512_flags = "";
+    int logical_cpus = 1;
+    bool has_avx512_vpopcntdq = false;
+};
+
+static std::string trim(const std::string& s) {
+    const auto b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return "";
+    const auto e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
+
+static std::string json_escape(const std::string& s) {
+    std::ostringstream oss;
+    for (char c : s) {
+        if (c == '"') oss << "\\\"";
+        else if (c == '\\') oss << "\\\\";
+        else if (c == '\n') oss << "\\n";
+        else if (c == '\r') oss << "\\r";
+        else if (c == '\t') oss << "\\t";
+        else oss << c;
+    }
+    return oss.str();
+}
+
+static CpuInfo read_cpu_info() {
+    CpuInfo info;
+    info.logical_cpus = std::max(1u, std::thread::hardware_concurrency());
+    info.has_avx512_vpopcntdq = cpu_has_avx512_vpopcntdq();
+
+    std::ifstream f("/proc/cpuinfo");
+    std::string line;
+    bool got_model = false, got_flags = false;
+    while (std::getline(f, line)) {
+        auto colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string key = trim(line.substr(0, colon));
+        std::string val = trim(line.substr(colon + 1));
+        if (!got_model && key == "model name") {
+            info.model_name = val;
+            got_model = true;
+        } else if (!got_flags && key == "flags") {
+            info.flags = val;
+            got_flags = true;
+            std::istringstream iss(val);
+            std::string fl;
+            std::ostringstream avx;
+            bool first = true;
+            while (iss >> fl) {
+                if (fl.rfind("avx512", 0) == 0) {
+                    if (!first) avx << ' ';
+                    avx << fl;
+                    first = false;
+                }
+            }
+            info.avx512_flags = avx.str();
+        }
+        if (got_model && got_flags) break;
+    }
+    return info;
+}
+
+static double peak_rss_mb() {
+    // Prefer Linux VmHWM (true peak physical RSS in KiB); fall back to getrusage ru_maxrss.
+    std::ifstream f("/proc/self/status");
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.rfind("VmHWM:", 0) == 0) {
+            std::istringstream iss(line.substr(6));
+            long kib = 0;
+            iss >> kib;
+            if (kib > 0) return static_cast<double>(kib) / 1024.0;
+        }
+    }
+    struct rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru) == 0) {
+        return static_cast<double>(ru.ru_maxrss) / 1024.0;
+    }
+    return 0.0;
+}
+
+static Words reference_pack(const std::vector<std::uint8_t>& src, std::size_t rows,
+                            std::size_t k, std::size_t tile) {
+    const std::size_t blocks = (k + KB - 1) / KB;
+    Words out(((rows + tile - 1) / tile) * blocks * tile * 8, 0);
+    for (std::size_t r = 0; r < rows; ++r) {
+        for (std::size_t p = 0; p < k; ++p) {
+            out[((r / tile) * blocks + p / KB) * tile * 8 + (r % tile) * 8 + (p % KB) / 64]
+                |= std::uint64_t(src[r * k + p]) << (p % 64);
+        }
+    }
+    return out;
+}
+
+static std::vector<std::uint32_t> reference_gemm(const std::vector<std::uint8_t>& a,
+                                                 const std::vector<std::uint8_t>& b,
+                                                 std::size_t m, std::size_t n, std::size_t k) {
+    std::vector<std::uint32_t> c(m * n, 0);
+    for (std::size_t i = 0; i < m; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            std::uint32_t sum = 0;
+            for (std::size_t p = 0; p < k; ++p) sum += a[i * k + p] * b[j * k + p];
+            c[i * n + j] = sum;
+        }
+    }
+    return c;
+}
+
+static bool run_self_tests() {
+    std::cout << "=== Running Kernel & Bit-Plane Self-Tests ===\n";
+    // 1. Verify SHA-256 implementation on standard NIST test vector ("abc")
+    const std::string abc = "abc";
+    const std::string abc_sha = sha256_bytes(reinterpret_cast<const std::uint8_t*>(abc.data()), abc.size());
+    if (abc_sha != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
+        std::cerr << "FAIL: SHA-256 test vector mismatch: " << abc_sha << "\n";
+        return false;
+    }
+
+    // 2. Verify scalar GEMM (1-thread and multi-thread) and AVX-512 GEMM (if available) against reference
+    std::mt19937 rng(12345);
+    const std::pair<std::size_t, std::size_t> shapes[] = {
+        {1, 1}, {4, 5}, {7, 9}, {16, 768}, {24, 2304}, {48, 768}
+    };
+    const std::size_t ks[] = {1, 63, 512, 513, 768, 3072};
+    for (auto [m, n] : shapes) {
+        for (std::size_t k : ks) {
+            if (m * n * k > 4'000'000) continue;
+            std::vector<std::uint8_t> a(m * k), b(n * k);
+            for (auto& v : a) v = static_cast<std::uint8_t>(rng() & 1);
+            for (auto& v : b) v = static_cast<std::uint8_t>(rng() & 1);
+            auto expected = reference_gemm(a, b, m, n, k);
+            auto pa = reference_pack(a, m, k, MR);
+            auto pb = reference_pack(b, n, k, NR);
+
+            for (int th : {1, 2, 4}) {
+                std::vector<std::uint32_t> got(m * n, UINT32_MAX);
+                gemm_scalar(pa.data(), pb.data(), got.data(), m, n, k, th);
+                if (got != expected) {
+                    std::cerr << "FAIL: gemm_scalar mismatch at " << m << "x" << n << "x" << k
+                              << " threads=" << th << "\n";
+                    return false;
+                }
+                if (cpu_has_avx512_vpopcntdq()) {
+                    std::fill(got.begin(), got.end(), UINT32_MAX);
+                    gemm_avx512(pa.data(), pb.data(), got.data(), m, n, k, th);
+                    if (got != expected) {
+                        std::cerr << "FAIL: gemm_avx512 mismatch at " << m << "x" << n << "x" << k
+                                  << " threads=" << th << "\n";
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Verify bit-plane activation quantization + packing matches reference_pack
+    {
+        const std::size_t m = 5, k = 768;
+        const int P = 24;
+        std::normal_distribution<float> dist(0.0f, 1.5f);
+        std::vector<float> x(m * k);
+        for (auto& v : x) v = dist(rng);
+
+        const std::size_t rows = m * static_cast<std::size_t>(P);
+        const std::size_t blocks = (k + KB - 1) / KB;
+        Words packed_scalar(((rows + MR - 1) / MR) * blocks * MR * 8, 0ULL);
+        std::vector<TokenQuantMeta> meta_scalar(m);
+        pack_activations_scalar(x.data(), m, k, P, packed_scalar.data(), meta_scalar.data(), 2);
+
+        if (cpu_has_avx512_vpopcntdq()) {
+            Words packed_avx(((rows + MR - 1) / MR) * blocks * MR * 8, 0ULL);
+            std::vector<TokenQuantMeta> meta_avx(m);
+            pack_activations_avx512(x.data(), m, k, P, packed_avx.data(), meta_avx.data(), 2);
+            if (packed_avx != packed_scalar) {
+                std::cerr << "FAIL: pack_activations_avx512 != pack_activations_scalar\n";
+                return false;
+            }
+        }
+
+        // Check Route-A layer reconstruction error vs direct FP32 matmul
+        const std::size_t n = 128;
+        std::vector<std::uint8_t> b_bits(n * k);
+        std::vector<std::uint32_t> row_pop(n, 0);
+        std::vector<float> alpha(n), beta(n);
+        for (std::size_t r = 0; r < n; ++r) {
+            alpha[r] = 0.08f + 0.01f * static_cast<float>(r % 5);
+            beta[r] = -0.5f * alpha[r] + 0.003f * static_cast<float>(static_cast<int>(r % 7) - 3);
+            for (std::size_t c = 0; c < k; ++c) {
+                std::uint8_t bit = static_cast<std::uint8_t>(rng() & 1);
+                b_bits[r * k + c] = bit;
+                row_pop[r] += bit;
+            }
+        }
+        auto pb = reference_pack(b_bits, n, k, NR);
+        std::vector<std::uint32_t> c_mat(rows * n, 0);
+        gemm_scalar(packed_scalar.data(), pb.data(), c_mat.data(), rows, n, k, 2);
+
+        float max_err = 0.0f;
+        for (std::size_t tok = 0; tok < m; ++tok) {
+            for (std::size_t r = 0; r < n; ++r) {
+                double ref = 0.0;
+                for (std::size_t col = 0; col < k; ++col) {
+                    const double w = alpha[r] * static_cast<double>(b_bits[r * k + col]) + beta[r];
+                    ref += w * static_cast<double>(x[tok * k + col]);
+                }
+                std::uint64_t q_dot = 0;
+                for (int b = 0; b < P; ++b) {
+                    q_dot += static_cast<std::uint64_t>(c_mat[(tok * P + b) * n + r]) << b;
+                }
+                const double bx = static_cast<double>(meta_scalar[tok].xmin) * row_pop[r] +
+                                  static_cast<double>(meta_scalar[tok].delta) * static_cast<double>(q_dot);
+                const float got = static_cast<float>(alpha[r] * bx + beta[r] * static_cast<double>(meta_scalar[tok].s_tilde));
+                max_err = std::max(max_err, std::abs(got - static_cast<float>(ref)));
+            }
+        }
+        std::cout << "PASS: Route-A 24-bitplane vs FP32 linear max abs err = " << max_err << "\n";
+        if (max_err > 1e-4f) {
+            std::cerr << "FAIL: Route-A reconstruction error too large\n";
+            return false;
+        }
+    }
+
+    std::cout << "PASS: All self-tests succeeded.\n";
+    return true;
+}
+
+template <typename T>
+static std::vector<T> read_binary_file(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) throw std::runtime_error("Cannot open file: " + path);
+    const std::size_t bytes = static_cast<std::size_t>(f.tellg());
+    if (bytes % sizeof(T) != 0) throw std::runtime_error("File size not divisible by element size: " + path);
+    f.seekg(0, std::ios::beg);
+    std::vector<T> out(bytes / sizeof(T));
+    if (!f.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(bytes))) {
+        throw std::runtime_error("Failed reading file: " + path);
+    }
+    return out;
+}
+
+static std::uint8_t argmax256(const float* logits) {
+    std::size_t best = 0;
+    float best_v = logits[0];
+    for (std::size_t i = 1; i < 256; ++i) {
+        if (logits[i] > best_v) {
+            best_v = logits[i];
+            best = i;
+        }
+    }
+    return static_cast<std::uint8_t>(best);
+}
+
+struct ParityMetrics {
+    double tf_argmax_agreement_pct = 0.0;
+    int tf_argmax_matches = 0;
+    float tf_max_abs_logit_diff = 0.0f;
+    float tf_kv_step_max_diff = 0.0f;
+
+    double gen_argmax_agreement_pct = 0.0;
+    int gen_argmax_matches = 0;
+    float gen_max_abs_logit_diff = 0.0f;
+};
+
+static ParityMetrics run_parity_suite(BinaryTransformerEngine& engine,
+                                      const std::string& held_path,
+                                      const std::string& ref_tf_logits_path,
+                                      const std::string& ref_gen_logits_path,
+                                      const std::string& ref_gen_tokens_path) {
+    ParityMetrics pm;
+    auto held = read_binary_file<std::uint8_t>(held_path);
+    if (held.size() < 256) throw std::runtime_error("held file shorter than 256 bytes");
+    auto ref_tf = read_binary_file<float>(ref_tf_logits_path);
+    if (ref_tf.size() != 256 * 256) throw std::runtime_error("ref_tf_logits must be 256x256 floats");
+
+    // 1. 256-token teacher-forced sequence forward
+    std::vector<float> seq_logits(256 * 256, 0.0f);
+    engine.reset_kv_cache();
+    engine.forward_sequence(held.data(), 256, seq_logits.data());
+
+    // Also verify KV-cached single-token forward_step matches forward_sequence across all 256 tokens!
+    std::vector<float> step_logits(256 * 256, 0.0f);
+    engine.reset_kv_cache();
+    for (std::size_t t = 0; t < 256; ++t) {
+        engine.forward_step(held[t], t, step_logits.data() + t * 256);
+    }
+
+    for (std::size_t t = 0; t < 256; ++t) {
+        const float* got_row = seq_logits.data() + t * 256;
+        const float* step_row = step_logits.data() + t * 256;
+        const float* ref_row = ref_tf.data() + t * 256;
+        if (argmax256(got_row) == argmax256(ref_row)) {
+            ++pm.tf_argmax_matches;
+        }
+        for (std::size_t v = 0; v < 256; ++v) {
+            pm.tf_max_abs_logit_diff = std::max(pm.tf_max_abs_logit_diff,
+                                                std::abs(got_row[v] - ref_row[v]));
+            pm.tf_kv_step_max_diff = std::max(pm.tf_kv_step_max_diff,
+                                              std::abs(got_row[v] - step_row[v]));
+        }
+    }
+    pm.tf_argmax_agreement_pct = 100.0 * static_cast<double>(pm.tf_argmax_matches) / 256.0;
+
+    // 2. 256-token KV-cached autoregressive greedy rollout from 16-byte prompt
+    if (!ref_gen_logits_path.empty() && !ref_gen_tokens_path.empty()) {
+        auto ref_gen_logits = read_binary_file<float>(ref_gen_logits_path);
+        auto ref_gen_tokens = read_binary_file<std::uint8_t>(ref_gen_tokens_path);
+        if (ref_gen_logits.size() != 256 * 256 || ref_gen_tokens.size() != 256) {
+            throw std::runtime_error("Invalid ref_gen dimensions");
+        }
+
+        engine.reset_kv_cache();
+        std::vector<float> prompt_logits(16 * 256);
+        engine.forward_sequence(held.data(), 16, prompt_logits.data());
+
+        std::vector<float> cur_logits(256);
+        std::copy(prompt_logits.end() - 256, prompt_logits.end(), cur_logits.begin());
+
+        for (std::size_t step = 0; step < 256; ++step) {
+            const float* ref_row = ref_gen_logits.data() + step * 256;
+            for (std::size_t v = 0; v < 256; ++v) {
+                pm.gen_max_abs_logit_diff = std::max(pm.gen_max_abs_logit_diff,
+                                                     std::abs(cur_logits[v] - ref_row[v]));
+            }
+            const std::uint8_t nxt = argmax256(cur_logits.data());
+            if (nxt == ref_gen_tokens[step]) {
+                ++pm.gen_argmax_matches;
+            }
+            if (step + 1 < 256) {
+                engine.forward_step(nxt, 16 + step, cur_logits.data());
+            }
+        }
+        pm.gen_argmax_agreement_pct = 100.0 * static_cast<double>(pm.gen_argmax_matches) / 256.0;
+    }
+
+    return pm;
+}
+
+static double benchmark_decode_tok_per_s(BinaryTransformerEngine& engine,
+                                         ExecBackend backend,
+                                         int threads,
+                                         int bitplanes,
+                                         std::size_t gen_tokens,
+                                         int warmup_tokens) {
+    engine.set_runtime(backend, threads, bitplanes);
+    std::vector<float> logits(256);
+
+    // Warmup
+    engine.reset_kv_cache();
+    std::uint8_t tok = 65;
+    for (int w = 0; w < warmup_tokens; ++w) {
+        engine.forward_step(tok, static_cast<std::size_t>(w), logits.data());
+        tok = argmax256(logits.data());
+    }
+
+    // Timed KV-cached autoregressive token generation
+    engine.reset_kv_cache();
+    tok = 84; // 'T'
+    const auto t0 = std::chrono::steady_clock::now();
+    for (std::size_t i = 0; i < gen_tokens; ++i) {
+        engine.forward_step(tok, i, logits.data());
+        tok = argmax256(logits.data());
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    const double secs = std::chrono::duration<double>(t1 - t0).count();
+    return static_cast<double>(gen_tokens) / secs;
+}
+
+static double benchmark_prefill_tok_per_s(BinaryTransformerEngine& engine,
+                                          ExecBackend backend,
+                                          int threads,
+                                          int bitplanes,
+                                          std::size_t seq_len,
+                                          int runs) {
+    engine.set_runtime(backend, threads, bitplanes);
+    std::vector<std::uint8_t> seq(seq_len);
+    for (std::size_t i = 0; i < seq_len; ++i) seq[i] = static_cast<std::uint8_t>((i * 31 + 17) & 0xFF);
+    std::vector<float> logits(seq_len * 256);
+
+    // 1 warmup pass
+    engine.forward_sequence(seq.data(), seq_len, logits.data());
+
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int r = 0; r < runs; ++r) {
+        engine.forward_sequence(seq.data(), seq_len, logits.data());
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    const double secs = std::chrono::duration<double>(t1 - t0).count();
+    return static_cast<double>(seq_len * static_cast<std::size_t>(runs)) / secs;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::cout.setf(std::ios::unitbuf);
+    try {
+        std::string packed_path, scales_path, shared_path;
+        std::string held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path, json_out_path;
+        bool do_self_test = false;
+        bool do_parity = false;
+        bool do_bpb = false;
+        bool do_bench = false;
+        int bitplanes = 16;
+        int max_threads = std::max(1, omp_get_max_threads());
+        std::size_t bpb_offset = 0;
+        std::size_t bpb_blocks = 256;
+        std::size_t bench_tokens = 128;
+
+        for (int i = 1; i < argc; ++i) {
+            std::string arg = argv[i];
+            auto next_val = [&]() -> std::string {
+                if (i + 1 >= argc) throw std::runtime_error("Missing value for " + arg);
+                return argv[++i];
+            };
+            if (arg == "--self-test") do_self_test = true;
+            else if (arg == "--parity") do_parity = true;
+            else if (arg == "--eval-bpb") do_bpb = true;
+            else if (arg == "--bench") do_bench = true;
+            else if (arg == "--packed") packed_path = next_val();
+            else if (arg == "--scales") scales_path = next_val();
+            else if (arg == "--shared") shared_path = next_val();
+            else if (arg == "--held") held_path = next_val();
+            else if (arg == "--ref-tf") ref_tf_path = next_val();
+            else if (arg == "--ref-gen-logits") ref_gen_logits_path = next_val();
+            else if (arg == "--ref-gen-tokens") ref_gen_tokens_path = next_val();
+            else if (arg == "--bitplanes") bitplanes = std::stoi(next_val());
+            else if (arg == "--threads") max_threads = std::stoi(next_val());
+            else if (arg == "--bpb-offset") bpb_offset = static_cast<std::size_t>(std::stoul(next_val()));
+            else if (arg == "--bpb-blocks") bpb_blocks = static_cast<std::size_t>(std::stoul(next_val()));
+            else if (arg == "--bench-tokens") bench_tokens = static_cast<std::size_t>(std::stoul(next_val()));
+            else if (arg == "--json-out") json_out_path = next_val();
+            else {
+                std::cerr << "Unknown argument: " << arg << "\n";
+                return 2;
+            }
+        }
+
+        const CpuInfo cpu = read_cpu_info();
+        std::cout << "CPU Model: " << cpu.model_name << "\n";
+        std::cout << "Logical CPUs: " << cpu.logical_cpus << " (OpenMP max_threads=" << max_threads << ")\n";
+        std::cout << "AVX-512 VPOPCNTDQ Supported: " << (cpu.has_avx512_vpopcntdq ? "YES" : "NO (using scalar fallback)") << "\n";
+        std::cout << "AVX-512 Flags: " << (cpu.avx512_flags.empty() ? "(none)" : cpu.avx512_flags) << "\n";
+
+        if (do_self_test) {
+            if (!run_self_tests()) return 1;
+        }
+
+        if (!do_parity && !do_bpb && !do_bench) {
+            return 0;
+        }
+
+        if (packed_path.empty() || scales_path.empty() || shared_path.empty()) {
+            throw std::runtime_error("--packed, --scales, and --shared are required for engine runs");
+        }
+
+        EngineConfig cfg;
+        cfg.bitplanes = bitplanes;
+        cfg.num_threads = max_threads;
+        cfg.backend = ExecBackend::Auto;
+
+        const auto t_load0 = std::chrono::steady_clock::now();
+        BinaryTransformerEngine engine;
+        engine.load(packed_path, scales_path, shared_path, cfg);
+        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
+        std::cout << std::fixed << std::setprecision(4);
+        std::cout << "Loaded P3 weights (SHA-256 " << engine.packed_sha256()
+                  << ") in " << load_s << " s | bitplanes=" << bitplanes
+                  << " | active_backend=" << (engine.using_avx512() ? "AVX-512-VPOPCNTDQ" : "Scalar-64bit") << "\n";
+
+        ParityMetrics pm;
+        if (do_parity) {
+            pm = run_parity_suite(engine, held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path);
+            std::cout << std::setprecision(6);
+            std::cout << "[Parity - 256-token Teacher-Forced] greedy_argmax_agreement = "
+                      << pm.tf_argmax_agreement_pct << "% (" << pm.tf_argmax_matches << "/256)"
+                      << " | max_abs_logit_diff = " << pm.tf_max_abs_logit_diff
+                      << " | seq_vs_kv_step_diff = " << pm.tf_kv_step_max_diff << "\n";
+            if (!ref_gen_logits_path.empty()) {
+                std::cout << "[Parity - 256-token Greedy Rollout] token_agreement = "
+                          << pm.gen_argmax_agreement_pct << "% (" << pm.gen_argmax_matches << "/256)"
+                          << " | max_abs_logit_diff = " << pm.gen_max_abs_logit_diff << "\n";
+            }
+        }
+
+        double held_bpb = 0.0;
+        double held_total_nll = 0.0;
+        double bpb_seconds = 0.0;
+        if (do_bpb) {
+            auto held_all = read_binary_file<std::uint8_t>(held_path);
+            if (held_all.size() < (bpb_offset + bpb_blocks) * 512) {
+                throw std::runtime_error("held file too small for requested --bpb-offset + --bpb-blocks");
+            }
+            engine.set_runtime(ExecBackend::Auto, max_threads, bitplanes);
+            const auto tb0 = std::chrono::steady_clock::now();
+            held_bpb = engine.evaluate_bpb(held_all.data() + bpb_offset * 512, bpb_blocks, &held_total_nll);
+            bpb_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tb0).count();
+            std::cout << std::setprecision(6);
+            std::cout << "[Held-Out Eval] offset=" << bpb_offset << " blocks=" << bpb_blocks
+                      << " (" << (bpb_blocks * 511) << " scored bytes) | bpb = " << held_bpb
+                      << " | total_nll = " << held_total_nll
+                      << " | time = " << bpb_seconds << " s ("
+                      << (static_cast<double>(bpb_blocks * 512) / bpb_seconds) << " prefill tok/s)\n";
+        }
+
+        double tok_s_1t = 0.0;
+        double tok_s_mt = 0.0;
+        double tok_s_scalar_1t = 0.0;
+        double tok_s_scalar_mt = 0.0;
+        double prefill_tok_s_1t = 0.0;
+        double prefill_tok_s_mt = 0.0;
+        double prefill_tok_s_scalar_1t = 0.0;
+
+        if (do_bench) {
+            std::cout << "=== Benchmarking Throughput (" << bench_tokens << " KV-cached decode tokens + 512-ctx prefill) ===\n";
+            if (cpu.has_avx512_vpopcntdq) {
+                tok_s_1t = benchmark_decode_tok_per_s(engine, ExecBackend::AVX512, 1, bitplanes, bench_tokens, 8);
+                tok_s_mt = benchmark_decode_tok_per_s(engine, ExecBackend::AVX512, max_threads, bitplanes, bench_tokens, 8);
+                prefill_tok_s_1t = benchmark_prefill_tok_per_s(engine, ExecBackend::AVX512, 1, bitplanes, 512, 2);
+                prefill_tok_s_mt = benchmark_prefill_tok_per_s(engine, ExecBackend::AVX512, max_threads, bitplanes, 512, 2);
+
+                tok_s_scalar_1t = benchmark_decode_tok_per_s(engine, ExecBackend::Scalar, 1, bitplanes, bench_tokens, 4);
+                tok_s_scalar_mt = benchmark_decode_tok_per_s(engine, ExecBackend::Scalar, max_threads, bitplanes, bench_tokens, 4);
+                prefill_tok_s_scalar_1t = benchmark_prefill_tok_per_s(engine, ExecBackend::Scalar, 1, bitplanes, 512, 1);
+            } else {
+                // Non-AVX-512 CPU: Auto dispatches cleanly to the scalar fallback path.
+                tok_s_scalar_1t = benchmark_decode_tok_per_s(engine, ExecBackend::Scalar, 1, bitplanes, bench_tokens, 8);
+                tok_s_scalar_mt = benchmark_decode_tok_per_s(engine, ExecBackend::Scalar, max_threads, bitplanes, bench_tokens, 8);
+                prefill_tok_s_scalar_1t = benchmark_prefill_tok_per_s(engine, ExecBackend::Scalar, 1, bitplanes, 512, 1);
+                prefill_tok_s_mt = benchmark_prefill_tok_per_s(engine, ExecBackend::Scalar, max_threads, bitplanes, 512, 1);
+                tok_s_1t = tok_s_scalar_1t;
+                tok_s_mt = tok_s_scalar_mt;
+                prefill_tok_s_1t = prefill_tok_s_scalar_1t;
+            }
+
+            std::cout << std::setprecision(2);
+            std::cout << "Decode tokens/s (single-thread, 1T):        " << tok_s_1t << " tok/s\n";
+            std::cout << "Decode tokens/s (all-threads, " << max_threads << "T):         " << tok_s_mt << " tok/s\n";
+            std::cout << "Decode tokens/s (scalar fallback, 1T):      " << tok_s_scalar_1t << " tok/s\n";
+            std::cout << "Decode tokens/s (scalar fallback, " << max_threads << "T):     " << tok_s_scalar_mt << " tok/s\n";
+            std::cout << "Prefill 512-ctx tokens/s (1T / " << max_threads << "T):        "
+                      << prefill_tok_s_1t << " / " << prefill_tok_s_mt << " tok/s\n";
+        }
+
+        const double rss_mb = peak_rss_mb();
+        std::cout << std::setprecision(2) << "Peak RSS RAM: " << rss_mb << " MiB\n";
+
+        if (!json_out_path.empty()) {
+            std::ofstream jf(json_out_path);
+            jf << std::fixed << std::setprecision(8);
+            jf << "{\n"
+               << "  \"cpu_model\": \"" << json_escape(cpu.model_name) << "\",\n"
+               << "  \"logical_cpus\": " << cpu.logical_cpus << ",\n"
+               << "  \"threads_used\": " << max_threads << ",\n"
+               << "  \"has_avx512_vpopcntdq\": " << (cpu.has_avx512_vpopcntdq ? "true" : "false") << ",\n"
+               << "  \"avx512_flags\": \"" << json_escape(cpu.avx512_flags) << "\",\n"
+               << "  \"cpu_flags\": \"" << json_escape(cpu.flags) << "\",\n"
+               << "  \"active_primary_backend\": \"" << (cpu.has_avx512_vpopcntdq ? "avx512_vpopcntdq" : "scalar_fallback") << "\",\n"
+               << "  \"bitplanes\": " << bitplanes << ",\n"
+               << "  \"packed_sha256\": \"" << engine.packed_sha256() << "\",\n"
+               << "  \"parity_256_teacher_forced\": {\n"
+               << "    \"argmax_agreement_pct\": " << pm.tf_argmax_agreement_pct << ",\n"
+               << "    \"argmax_matches\": " << pm.tf_argmax_matches << ",\n"
+               << "    \"max_abs_logit_diff\": " << pm.tf_max_abs_logit_diff << ",\n"
+               << "    \"seq_vs_kv_step_max_diff\": " << pm.tf_kv_step_max_diff << "\n"
+               << "  },\n"
+               << "  \"parity_256_greedy_rollout\": {\n"
+               << "    \"argmax_agreement_pct\": " << pm.gen_argmax_agreement_pct << ",\n"
+               << "    \"argmax_matches\": " << pm.gen_argmax_matches << ",\n"
+               << "    \"max_abs_logit_diff\": " << pm.gen_max_abs_logit_diff << "\n"
+               << "  },\n"
+               << "  \"held_out_bpb\": " << held_bpb << ",\n"
+               << "  \"held_out_total_nll\": " << held_total_nll << ",\n"
+               << "  \"held_out_bpb_offset\": " << bpb_offset << ",\n"
+               << "  \"held_out_bpb_blocks\": " << bpb_blocks << ",\n"
+               << "  \"held_out_bpb_seconds\": " << bpb_seconds << ",\n"
+               << "  \"decode_tokens_per_s_single_thread\": " << tok_s_1t << ",\n"
+               << "  \"decode_tokens_per_s_all_threads\": " << tok_s_mt << ",\n"
+               << "  \"decode_tokens_per_s_scalar_single_thread\": " << tok_s_scalar_1t << ",\n"
+               << "  \"decode_tokens_per_s_scalar_all_threads\": " << tok_s_scalar_mt << ",\n"
+               << "  \"prefill_512_tokens_per_s_single_thread\": " << prefill_tok_s_1t << ",\n"
+               << "  \"prefill_512_tokens_per_s_all_threads\": " << prefill_tok_s_mt << ",\n"
+               << "  \"prefill_512_tokens_per_s_scalar_single_thread\": " << prefill_tok_s_scalar_1t << ",\n"
+               << "  \"peak_rss_mib\": " << rss_mb << "\n"
+               << "}\n";
+        }
+        return 0;
+    } catch (const std::exception& ex) {
+        std::cerr << "ERROR: " << ex.what() << "\n";
+        return 1;
+    }
+}

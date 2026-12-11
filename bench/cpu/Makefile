@@ -1,16 +1,40 @@
 CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
-.PHONY: all clean check bench
-all: cpu_bench
-cpu_bench: bench.o kernel.o
-	$(CXX) $(CXXFLAGS) $^ -o $@
+OMPFLAGS ?= -fopenmp
+
+.PHONY: all clean check bench selftest
+
+all: cpu_bench binary_engine
+
+cpu_bench: bench.o kernel.o kernel_scalar.o
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
+
+binary_engine: infer_main.o engine.o kernel.o kernel_scalar.o
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
+
 bench.o: bench.cpp kernel.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+infer_main.o: infer_main.cpp engine.h kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
+
+engine.o: engine.cpp engine.h kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
+
 kernel.o: kernel.cpp kernel.h
-	$(CXX) $(CXXFLAGS) -mavx512f -mavx512vpopcntdq -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -mavx512f -mavx512vpopcntdq -c $< -o $@
+
+kernel_scalar.o: kernel_scalar.cpp kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
+
 check: cpu_bench
 	./cpu_bench --check
+
 bench: cpu_bench
 	./cpu_bench --bench
+
+selftest: binary_engine
+	./binary_engine --self-test
+
 clean:
-	rm -f cpu_bench bench.o kernel.o
+	rm -f cpu_bench binary_engine bench.o infer_main.o engine.o kernel.o kernel_scalar.o

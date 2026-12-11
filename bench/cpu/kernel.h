@@ -6,9 +6,40 @@
 constexpr std::size_t MR = 4, NR = 5, KB = 512;
 using Words = std::vector<std::uint64_t>;
 
+struct TokenQuantMeta {
+    float xmin;
+    float delta;
+    float s_tilde;
+};
+
+// Original PR #36 packing and single-thread AVX-512 {0,1} binary GEMM entry points.
 // A is M x K; B is stored transposed (N contiguous rows of K).
 // Both contain only 0 or 1. Pack zero-padded tiles and K tails.
 Words pack(const std::vector<std::uint8_t>& src, std::size_t rows,
            std::size_t k, std::size_t tile);
 void gemm(const Words& a, const Words& b, std::uint32_t* c,
           std::size_t m, std::size_t n, std::size_t k);
+
+// Runtime ISA check for AVX-512F + AVX-512 VPOPCNTDQ.
+bool cpu_has_avx512_vpopcntdq();
+
+// Multi-threaded AVX-512 VPOPCNTDQ {0,1} binary GEMM built on PR #36's tile4x5.
+void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b,
+                 std::uint32_t* c, std::size_t m, std::size_t n,
+                 std::size_t k, int num_threads);
+
+// Portable 64-bit scalar fallback {0,1} binary GEMM (no AVX-512 / SIMD registers)
+// reading the exact same packed MR=4, NR=5, KB=512 Words layout.
+void gemm_scalar(const std::uint64_t* a, const std::uint64_t* b,
+                 std::uint32_t* c, std::size_t m, std::size_t n,
+                 std::size_t k, int num_threads);
+
+// Quantize M x K FP32 activations into `bitplanes` (1..24) unsigned binary bit-planes
+// packed directly into PR #36's MR=4, KB=512 layout of shape (M * bitplanes) x K.
+void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
+                             int bitplanes, std::uint64_t* packed_a,
+                             TokenQuantMeta* meta, int num_threads);
+
+void pack_activations_scalar(const float* x, std::size_t m, std::size_t k,
+                             int bitplanes, std::uint64_t* packed_a,
+                             TokenQuantMeta* meta, int num_threads);
