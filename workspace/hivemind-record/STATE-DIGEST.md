@@ -1,0 +1,36 @@
+# STATE-DIGEST — HiveMIND / The One Goal Company
+Compiled by Muse (managers' assistant) from the verified team record (team/BOARD.md, LOG.md, LEDGER.md), 2026-12-11 ~12:32 PT. Every number below is from a filed run return or a manager ruling; where a verdict is not yet final it says so.
+
+## The One Goal (Arnav, 2026-12-10, verbatim substance)
+Binaries; capable and forever more capable; grows infinitely; runs in UNDER 10 GB CPU RAM on any device, adapting on its own; the finished product itself trains and grows in minutes-to-seconds, on-device, endlessly; the user talks to it on his laptop and hands it tasks. No knowledge protected. Cloud/heavy GPUs are scaffolding for building and research only; the product runs light. A design may deviate from binaries only if it demonstrates ALL of these properties another way.
+
+## Champion (score has not moved since Dec 4)
+- held_bpb **1.9011** (Wave 3, 2026-12-04), branch codex/wave2-combined @cb3909e, dim 768, 12 layers, ctx 512, 85,169,664 params; step 1,299.78 ms on T4.
+- CPU reference (P3b export of the same branch): held-out **2.170343 bpb** on Colab T4 (5,000 steps, 1.448 s/step; delta vs P3 +0.00973, inside the ±0.01 keep line). Packed weights SHA-256 6fe8152f…; export in Drive results/speed/speed-p3b-export/.
+
+## Retention line (Core) — the live centre of the programme
+- K1 harness (Colab T4): bare trainer forgets ~95% of task A after B (half-lives 19/26/17 steps). Certified micro trainer: bin-muonbivote dim 64, gamma 0.98, branch core/k1-retention-harness @736ec1b. NOT bits-only (int16 counters, FP32 scales/offsets, AdamW state all carry learning).
+- K9 (Colab T4): **plain replay wins big at micro scale** — 4,096-slot reservoir, 1 replay per 16 B updates: final A retention 97.9–100% vs baseline 2–6%. Plain replay is Core's lead retention mechanism.
+- R6 record run (K1 dim-64, oracle restore): REVIVE — restoring switches alone recovers mean 95.83% [93.75, 97.92] of naturally lost answers; paired vs sham +69.53pp (LB 63.57pp). This reopened the ledger's "behaviour is never stored in the bit" conclusion (Ruling 31). Scope: dim-64, short horizon.
+- K11b (the scale-up of plain replay; branch core/k11-replay-scale @6ac3084): fresh T4 rerun COMPLETE 2026-12-11 — dim 192 selected (larger dims infeasible under the battery budget); all 12 arms (seeds 101/202/303 × N/R/C/P). Measured A_bpb (lower better): R (replay) beats N and C on every seed (e.g. seed 101: N 2.8136 / R 2.7319 / C 2.7846 / P 2.7045 — P is the positive control and is best, as designed). Qualifications PASS on all seeds. CPU timing certification (GitHub Actions, run 48865129351) SUCCEEDED 2026-12-11: 6 matched blocks, R and C each pass 5/5 blocks, max charged-B ratio vs N: R 1.0824, C 1.0887. Formal promotion verdict awaits the RECONCILE step (running 2026-12-11 ~12:29 PT). Until RECONCILE lands: promotion UNASSESSED by design, no kill labels.
+- K13 (switch-lock retention; branch core/k13-switch-retention): width-128 CPU port of the K1 harness; claim set = switch recovery ≥50% and ≥+20pp over sham; on-device switch LOCK (top 1/8 by A-support) beats max(ordinary, sham lock) by +3pp, within −1pp of plain replay, B penalty ≤0.02 bpb, charged B wall ≤1.20× ordinary; 8 paired seeds, CPU only, 4 CPU-h cap. Runs #1–#2 aborted on resource-meter faults (both fixed; the ESRCH patch passed 17/17 pre-flight on GPT-6.3 Astra, timing projection 0.640 CPU-h). Run #3 launched 2026-12-11 ~11:57 PT, in flight.
+- Move 2 (keyed memory bank, Q1+K2): DEAD (Ruling 24). See LEDGER.md.
+
+## Organization thesis (Revival)
+- R7 (#12, B/C phases — pyramid vs random switch placement): record run COMPLETE 2026-12-11, verdict UNRESOLVED — the random arm learned B too well (validity gate: 4/8 vs required 7/8; overshoot on seeds 83/97/149/179). Ruling 41: ONE final bounded recalibration + CPU re-run inside the remaining 0.932 CPU-h cap. Recalibration built (branch revival/r7-org-bc-recal @0390856: B training exceptions 300→160 per 1,000; fresh seeds pilot 181, main 191/193/197/199/211/223/227/229); pre-run check in flight; re-run only on CLEAN. Whatever it returns goes to Lab for final ruling; then Revival enters Ruling 36 standby.
+- R5 (CMEM line): record run ORACLE-DEPENDENT (passes at m=0.01, fails at m=0.10); PARKED under Ruling 33 until a real non-toy workload supplies fresh labeled positives + genuine negatives.
+
+## Speed line (on-device engine + training speed)
+- P3b kept (above). S-W3 FP16 race (keep lines: ≥1.3× per step, |mean bpb Δ| ≤0.01, zero NaN): running on T4 since 2026-12-11 ~11:48 PT.
+- CPU engines: Engine A codex/speed-w2-cpu-engine @0f5f174; Engine B speed/w2b-cpu-engine @9b43f4f (its AVX-512 pack_activations mismatch is a recorded baseline defect, preserved). Paired W2/W2b gate on the P3b export running on Colab CPU since 2026-12-11 10:03 PT. On the gate's result + Speed's confirmation of the winning branch: S-W4 (KV cache; keep if median ≥2×, p95 improves, prefill regresses ≤5%, parity holds) then S-W5 (subset-sum tables; keep if median ≥1.15×), both on Codex GPT-6.3 Astra Power 5 Max.
+- S-W6 (fast_ns3) and S-W7 (bivote fuse) builds are done and filed; their T4 races queue behind S-W3 and the fast_sync timing gate, each with a full-width-768 CUDA parity check in the same session.
+- S-R2 (on-device CPU training + device adaptation plan, builds S-W8–S-W12): Codex GPT-6.3 Astra Power 4 session in flight since 2026-12-11 ~12:24 PT; interim pre-flight checks passed on the cloud CPU (frozen-layer update test, peak RSS ~1.05 GB).
+
+## Instrument
+- Spec v2.1 text frozen (Ruling 16); scored capture PARKED (Ruling 37: Gate 0 attack BREAK accepted; ScoredReady FALSE). Unparks only when Lab rules, after K11b and K13 return real results.
+
+## Operating state (2026-12-11 ~12:32 PT)
+- Managers: Lab (lead; only manager who can call an idea dead), Core (retention/capability), Speed (speed/on-device), Revival (re-judges kills), Watch (record honesty), Keeper (holds the managers). Muse is the managers' assistant: executes orders, keeps the record, does not pick direction.
+- Rulings in force: R36 (1-GPU cap; serialized GPU queue; single-bundle pre-run check before every record run; Revival standby after R7), R40 as amended by R42 (Codex default GPT-6.3 Astra; surge settings Power 4 Extra High / 5 Max authorized; ChatGPT-web hold lifted — web design chats on GPT-6.2 Astra Power 6 until 6.3 appears there; Gemini = Neon High only; no persistent-mode orders until a UI toggle exists).
+- Pools: ChatGPT/Codex weekly 73% left at 12:30 PT (reset Thu Dec 17 00:18 PT); banked reset expiring Dec 12 14:41 PT to be redeemed ONLY once the weekly pool is nearly spent (Arnav-confirmed sequence), then regular pacing; second banked reset Dec 25 untouched; Claude saved reset (expires Dec 15 20:59 PT) NEVER to be used; claude.ai weekly 42% used, closed to everything except Lab-approved gate reviews (R28); Antigravity Claude/GPT weekly pool exhausted until Dec 17 18:11 PT, Gemini pool refreshes ~Dec 14; Colab 327.41 units (Dec 11 11:19 PT), 1-GPU cap in force.
+- K14 (continual multi-task retention spec) and K15 (capability portfolio) commissioned by Core 2026-12-11 12:21 PT; K14's first session stopped on missing grounding files (this digest and LEDGER.md did not exist in the repo until this compilation).

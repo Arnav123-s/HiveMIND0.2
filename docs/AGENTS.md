@@ -377,3 +377,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 10:40 UTC L: K13 CPU build implemented and bounded pre-flight/timing executed at 25dc094. 15/16 unittest checks pass (0 skips); live cgroup proof blocked by read-only mount. Target CPU timing gate passes at 0.628194 CPU-hours projected; full experiment NOT RUN, guarded CPU notebook and complete receipts on core/k13-switch-retention.
 
 - 2026-12-11 19:48 UTC L: claim K13 child exit race on core/k13-switch-retention. Verify vanished children, root failures and CPU timing without full training.
+
+- 2026-12-11 20:33 UTC M: claim Core K14 continual retention on core/k13-switch-retention at a892d07. Specify paired four-task controls, fixed memory and CPU limits, decision rules and executable test cases. Design only.
