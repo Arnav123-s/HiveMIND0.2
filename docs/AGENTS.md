@@ -371,3 +371,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 03:22 UTC K: claim K11 corpus registration (data only; spec amendment pending). Pin the public release and source/document/window eligibility receipts; no training.
 
 - 2026-12-11 08:50 UTC K: claim K11b v5 implementation on core/k11-replay-scale. Before-code decision lines recorded, only G2 L cap and table header correction; no T4 launch.
+
+- 2026-12-11 10:10 UTC L: claim Core K13 switch-retention on core/k11-replay-scale at 6ac3084. Execute CPU-only production-path pre-flight and ten-step timing benchmark; deliver guarded notebook without starting full training.
