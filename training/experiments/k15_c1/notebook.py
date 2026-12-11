@@ -34,11 +34,12 @@ credentials or Drive mount are required for a temporary trial. Only the checksum
 Gutenberg ZIP is downloaded. **For a long screen**, enable persistence in the first
 cell on every visit. Use the same folder and only one notebook at a time. Existing
 receipts will be verified and reused on a matching CPU model and software stack.
-The local control study locked 2,455 pairs. Plan for multiple sessions if Colab
-also measures a large spread.
+This revision uses a fresh results folder so the old timeout run cannot supply a stale
+pre-flight receipt. Each worker now has 360 seconds. Plan for multiple sessions if
+Colab measures a large spread.
 
 The two full-width workers run five updates each on one core. Leave time for both packed CPU
-engines and ten full control runs. Colab CPU speed varies. Use a fresh runtime and leave it
+engines, ten controls and five matched C1 diagnostic runs. Colab CPU speed varies. Use a fresh runtime and leave it
 idle during measurements. Results go into a new temporary directory printed below.
 """, "markdown")
 
@@ -59,7 +60,7 @@ out = root / "results"
 if PERSIST:
     from google.colab import drive
     drive.mount("/content/drive")
-    out = pathlib.Path("/content/drive/MyDrive/k15-c1-results")
+    out = pathlib.Path("/content/drive/MyDrive/k15-c1-matched-results")
 print(root, out)
 """)
 cell('''#@title Restore pinned source files
@@ -72,6 +73,7 @@ def run(mode):
     subprocess.run([sys.executable, "-u", "run.py", mode, "--out", str(out)], cwd=root, check=True)
 def receipt(name):
     return json.loads((out / (name + ".json")).read_text())
+print("Bundle SHA-256", hashlib.sha256(payload).hexdigest())
 print("Sources restored", root / "model.py")
 ''', cellView="form")
 
@@ -92,7 +94,10 @@ cell("""
 ## 2 · CALIBRATE
 
 Five independent control pairs share their training batches and the same held-out examples.
-The receipt locks the first eligible seed count reaching at least 80% joint detection power
+A third worker for each seed trains C1 from the alternate control’s exact starting state,
+with identical training and evaluation data. Its paired spread estimates the number of
+pairs needed under matched initialization. This five-pair pilot gives no SCREEN verdict.
+The independent controls still lock the first eligible count reaching 80% joint detection power
 for +0.030 bpb and +3 pp against zero. The confidence-bound PASS rule is stricter.
 At true effects exactly on the bars, 80% PASS probability is impossible.
 The component rule uses confidence limits and a loss tolerance of at least 3.162 pp.
@@ -102,7 +107,14 @@ cell('''if not (out / "calibration.json").exists():
 run("VERIFY")
 cal = receipt("calibration")
 print("Seconds", cal["wall_s"], "Within five minutes", cal["within_5min_wall"])
-print("Locked SCREEN pairs", cal["result"]["lock"]["n"])''')
+result = cal["result"]
+print("Accuracy (%) by seed, shown as copy / reverse / macro")
+for row in result["per_seed"]:
+    print(row["seed"], *(name + " " + "/".join(f"{row[name][k]:.2f}" for k in ("copy","reverse","macro"))
+                         for name in ("control", "alternate_control", "matched_shift")))
+print("Independent and matched macro SD (pp)", result["paired_sd"]["macro"], result["matched"]["paired_sd"]["macro"])
+print("Matched pilot 80% estimate", result["matched"]["n"])
+print("Unchanged A/A method, locked SCREEN pairs", result["lock"]["n"])''')
 cell("""
 ## 3 · SCREEN once
 

@@ -8,6 +8,8 @@ BARS = {"B_gain": .030, "macro": 3.0}
 COMPONENTS = ("copy", "reverse")
 RETENTION = ("A_penalty", "excess_forgetting")
 CAL_SEEDS = [101, 202, 303, 404, 505]
+WORKER_TIMEOUT_S = 360
+ALT_INIT = 50000
 MIB = 1024**2
 CAPS = {"text": 1.08, "task": 1.08, "forward": 1.05}
 SINGLE_SE = 100 * math.sqrt(.25 / 1000)
@@ -63,20 +65,24 @@ def differences(a, b):
                 **{k: b[k]-a[k] for k in ("macro", *COMPONENTS)})
 
 
-def paired(arms, seeds, calibrating):
+def paired(arms, seeds, calibrating, *, diagnostic=False):
     check(len(arms) == 2*len(seeds), "missing arms")
     rows = []
     for i, seed in enumerate(seeds):
         c, s = arms[2*i:2*i+2]
         for j, r in enumerate((c, s)):
-            check(r["seed"] == seed and r["init"] == seed + 50000*j*calibrating
+            if diagnostic:
+                init, order = seed + ALT_INIT, (1-i%2 if j == 0 else 2)
+            else:
+                init, order = seed + ALT_INIT*j*calibrating, (i+j) % 2
+            check(r["seed"] == seed and r["init"] == init
                   and r["shifted"] == bool(j and not calibrating)
-                  and r["order"] == (i+j) % 2 and r["steps"] == 1280, "bad pair")
+                  and r["order"] == order and r["steps"] == 1280, "bad pair")
             check(r["panels"] == arms[0]["panels"] and r["held"] == arms[0]["held"]
                   and r["core"] == c["core"] and r["batches"] == c["batches"], "unpaired data")
-            check(0 < r["wall_s"] <= 180 and r["swap_bytes"] == 0
+            check(0 < r["wall_s"] <= WORKER_TIMEOUT_S and r["swap_bytes"] == 0
                   and 0 < r["peak_bytes"] < 10**10, "arm resources")
-            check(all(0 < r["seconds"][k] < 180 for k in CAPS), "invalid timing")
+            check(all(0 < r["seconds"][k] < WORKER_TIMEOUT_S for k in CAPS), "invalid timing")
             x = r["scores"]
             check(all(math.isfinite(v) and v >= 0 for v in x.values())
                   and all(x[k] <= 100 for k in COMPONENTS)
@@ -86,11 +92,36 @@ def paired(arms, seeds, calibrating):
     return {k: [r[k] for r in rows] for k in rows[0]}
 
 
-def calibrate(arms):
+def calibrate(arms, shifted=()):
+    """Keep the original A/A lock. Estimate matched variance without scoring SCREEN."""
+    check(len(shifted) == len(CAL_SEEDS), "missing matched diagnostics")
     paired_values = paired(arms, CAL_SEEDS, True)
     sd = {k: stdev(v) for k, v in paired_values.items()}
+    # Reuse the alternate controls. Their initializations are disjoint from
+    # every SCREEN seed (multiples of 101), even though batch tapes coincide.
+    matched = [r for pair in zip(arms[1::2], shifted, strict=True) for r in pair]
+    deltas = paired(matched, CAL_SEEDS, False, diagnostic=True)
+    paired_sd = {k: stdev(v) for k, v in deltas.items()}
+    estimate = plan(paired_sd)
+    metrics = (*COMPONENTS, "macro")
+    breakdown = []
+    for i, seed in enumerate(CAL_SEEDS):
+        row = {"seed": seed, "matched_init": seed + ALT_INIT}
+        for label, arm in zip(("control", "alternate_control", "matched_shift"),
+                              (arms[2*i], arms[2*i+1], shifted[i])):
+            row[label] = {k: arm["scores"][k] for k in metrics}
+        breakdown.append(row)
+    # Descriptive split only. No mode threshold enters the power or verdict rules.
+    scores = sorted(r["scores"]["macro"] for r in arms)
+    split = max(range(1, len(scores)), key=lambda i: scores[i]-scores[i-1])
     return dict(baseline={k: mean(a["scores"][k] for a in arms) for k in arms[0]["scores"]},
-                differences=paired_values, paired_sd=sd, lock=plan(sd))
+                differences=paired_values, paired_sd=sd, lock=plan(sd), per_seed=breakdown,
+                control_macro_pct=scores, largest_control_gap_pp=scores[split]-scores[split-1],
+                control_groups=[scores[:split], scores[split:]],
+                matched=dict(differences=deltas, paired_sd=paired_sd,
+                             paired_variance={k: v*v for k, v in paired_sd.items()},
+                             **{k: estimate[k] for k in ("n", "individual_n80", "power_vs_zero",
+                                                         "joint_power_lower_bound")}))
 
 
 def limits(values, critical):

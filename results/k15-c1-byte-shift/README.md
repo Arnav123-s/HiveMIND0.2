@@ -1,56 +1,73 @@
-# K15-C1 · Local CPU build receipt
+# K15-C1 · Local CPU calibration
 
-**Pre-flight passed. CALIBRATE completed in 222.39 seconds elapsed on CPU.**
-Ten independent control runs consumed 844.75 CPU-seconds in aggregate.
-Five pairs ran concurrently, each on one pinned logical core with one Torch
-thread. No GPU was used. The separate pre-flight took 336.56 seconds.
+[Calibration](calibration.json) · [Pre-flight](preflight.json) ·
+[Protocol](../../training/experiments/k15_c1/README.md) ·
+[Colab CPU notebook](../../colab/HiveMIND_K15_C1_byte_shift.ipynb)
 
-[Calibration and lock](calibration.json) · [Pre-flight measurements](preflight.json) ·
-[Protocol and commands](../../training/experiments/k15_c1/README.md) ·
-[CPU notebook](../../colab/HiveMIND_K15_C1_byte_shift.ipynb)
+**The matched pilot estimates 783 pairs. The original A/A method still locks
+2,455 SCREEN pairs.** These are estimates from five differences each.
+No SCREEN verdict was computed. All quality and cost thresholds are unchanged.
+
+## Accuracy by seed
+
+Each cell gives copy / reverse / macro accuracy in percent on the same 1,000
+copy and 1,048 reverse items. Model initialization, vote RNG, training batches
+and evaluation panels match between the two rightmost accuracy columns. Seed s indexes the task RNG seeded at s+20000.
+
+| Seed s | Control s | Control s+50000 | C1 s+50000 | Matched macro Δ (pp) |
+|---:|---:|---:|---:|---:|
+| 101 | 73.70 / 39.03 / 56.36 | 37.50 / 25.19 / 31.35 | 97.90 / 94.75 / 96.33 | +64.98 |
+| 202 | 99.90 / 96.76 / 98.33 | 28.00 / 14.41 / 21.20 | 87.50 / 74.52 / 81.01 | +59.81 |
+| 303 | 99.90 / 97.04 / 98.47 | 36.40 / 18.89 / 27.65 | 87.00 / 76.81 / 81.91 | +54.26 |
+| 404 | 96.80 / 50.57 / 73.69 | 39.00 / 17.18 / 28.09 | 99.00 / 96.37 / 97.69 | +69.60 |
+| 505 | 31.20 / 17.37 / 24.28 | 97.00 / 92.84 / 94.92 | 83.20 / 82.35 / 82.77 | -12.15 |
+
+The largest adjacent gap in the ten sorted control macro scores is
+25.02 pp. It separates 5 runs at 21.20–31.35%
+from 5 at 56.36–98.47%. This is a descriptive split.
+Ten observations cannot establish population bimodality. All five independent control pairs cross the split.
+In the matched pairs four low-scoring controls gain 54–70 pp, while seed
+505's high-scoring alternate control loses 12.15 pp. With four low controls
+and one high control the pilot estimate is especially sensitive to that seed.
+
+Within each pair the data are identical. The A/A differences measure sensitivity to independent
+initialization and vote randomness. Matching also holds those sources fixed
+and allows the shift itself to change the training trajectory.
+
+| Paired sample SD | Independent A/A | Matched C1 vs control |
+|---|---:|---:|
+| Copy (pp) | 56.6343 | 32.2003 |
+| Reverse (pp) | 64.0191 | 35.5390 |
+| Macro (pp) | 59.7551 | 33.7224 |
+| B gain (bpb) | 0.023027 | 0.013229 |
+
+The matched marginal 80% minima are 4 pairs for +0.030 bpb and
+783 for +3 pp. At 783 pairs the joint power lower bound is
+80.01978% using the same one-sided noncentral t calculation
+against zero. These counts depend on the estimated SDs. They cannot guarantee
+a PASS at the exact effect bars. The pilot never supplies SCREEN observations.
+
+The ten controls averaged 2.46992 bpb on Persuasion after text, 63.94%
+copy, 46.93% reverse and 55.43% macro. After task training, Emma
+went from 2.7411 to 10.6644 bpb and Persuasion to 10.6037 bpb.
+
+## Live execution
+
+CPU only. The 15 fresh workers took 329.08 s elapsed (1245.06 CPU-seconds
+in aggregate). The slowest worker took 121.12 s against the 360 s limit.
+The expanded run exceeded the original five-minute overall target.
+The separate pre-flight took 313.00 s. All eight tests passed on pinned
+core 2, with the same core selection as the original receipt. The first local
+attempt on core 4 exceeded the forward cap at 1.0565×. No limit changed.
 
 | Check | Observed | Cap |
 |---|---:|---:|
-| Small text updates | 0.9882× | 1.08× |
-| Small task updates | 0.9932× | 1.08× |
-| Small prefill | 1.0299× | 1.05× |
-| 12 × 768 updates | 1.0240× | 1.08× |
-| Packed C++ decode | 1.0120× | 1.05× |
-| Python packed max logit difference | 0.00000525 | 0.00001 |
-| C++ packed max logit difference | 0 | 0.00001 |
-| Training peak RSS increment | 40 KiB | 16 MiB |
-| Packed C++ peak RSS increment | 0 | 16 MiB |
+| Small text / task updates | 0.9946× / 1.0415× | 1.08× |
+| Small prefill | 1.0374× | 1.05× |
+| 12 × 768 updates | 0.9778× | 1.08× |
+| Packed C++ decode | 1.0113× | 1.05× |
+| Python / C++ max logit error | 5.25e-6 / 0 | 1e-5 |
+| Training / decode RSS change | −8 KiB / 0 | +16 MiB |
 
-All eight harness tests passed. Full-width training peaked at 2,093,494,272
-bytes with zero swap. The engine check used the actual five-step control export.
-The separate session driver passed its interruption and integrity test on
-synthetic rows. The repository lean suite returned 1,050 passed, 21 skipped,
-80 deselected. The full suite as originally invoked could not collect tests
-that reference the archived grow workflow.
-
-## The control spread makes a short screen impractical
-
-| Metric | Ten-control mean | Paired SD | Individual pairs for 80% detection |
-|---|---:|---:|---:|
-| Persuasion after text | 2.46992 bpb | 0.02303 bpb | 6 |
-| Copy/reverse macro | 55.434% | 59.755 pp | 2,455 |
-| Copy | 63.940% | 56.634 pp | — |
-| Reverse | 46.927% | 64.019 pp | — |
-
-The task score varied from 21.20% to 98.47% even though the evaluation panel
-was identical. The five paired macro differences spanned −77.12 to +70.64 pp.
-The locked design requires **2,455 pairs** for an estimated joint detection
-power lower bound of 80.011% against zero under the paired t model. This is
-a planning estimate based on just five independently initialized control pairs.
-A same-initialization treatment comparison can have different variance. The
-3.162 pp sampling guard is applied as a negative floor on each component gain.
-KILL requires the upper confidence limit to fall below that floor.
-
-The control mean on Emma went from 2.7411 bpb after Persuasion to 10.6644 after
-the task. Persuasion rose from 2.4699 to 10.6037 bpb. These are replay-off
-baselines. No treatment quality comparison was run.
-
-At calibration throughput a complete screen would take about 30 hours elapsed
-on this host (222.39 × 2,455 / 5 seconds). Colab may be slower. SCREEN is off
-by default. The notebook supports persistence between sessions on matching
-hosts. No interim quality decision or reduced seed list is authorized by this lock.
+Full-width training peaked at 2,043,822,080 bytes with zero swap. The packed
+engines used the actual five-step control export. Colab was not rerun.

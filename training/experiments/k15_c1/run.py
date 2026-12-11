@@ -46,27 +46,35 @@ def worker():
 
 def pairs(seeds, calibrating, cores):
     """One serial queue per core. Store in seed order regardless of completion order."""
+    from decision import ALT_INIT, WORKER_TIMEOUT_S
     results = [None] * (len(seeds)*2)
+    if calibrating:
+        diagnostic = [None] * len(seeds)
 
     def lane(slot):
         core = cores[slot]
         for i in range(slot, len(seeds), len(cores)):
             seed = seeds[i]
-            for order in range(2):
+            for order in range(3 if calibrating else 2):
                 side = (order+i) % 2
-                init = seed + (side*50000 if calibrating else 0)
-                shifted = side if not calibrating else 0
+                pilot = order == 2
+                init = seed + (ALT_INIT if calibrating and (side or pilot) else 0)
+                shifted = int(pilot) if calibrating else side
                 cmd = ["taskset", "-c", str(core), sys.executable, HERE/"run.py",
                        "_worker", str(seed), str(init), str(shifted)]
                 before = time.perf_counter()
-                row = json.loads(subprocess.check_output(cmd, timeout=180))
+                row = json.loads(subprocess.check_output(cmd, timeout=WORKER_TIMEOUT_S))
                 row.update(order=order, core=core, wall_s=time.perf_counter()-before)
-                results[2*i+side] = row
+                if pilot:
+                    diagnostic[i] = row
+                    side = "matched C1"
+                else:
+                    results[2*i+side] = row
                 print(f"seed {seed}, arm {side}, core {core}, {row['wall_s']:.2f}s", flush=True)
 
     with ThreadPoolExecutor(max_workers=len(cores)) as pool:
         list(pool.map(lane, range(len(cores))))
-    return results
+    return (results, diagnostic) if calibrating else results
 
 
 def write(dest, report):
@@ -92,7 +100,7 @@ def validate_locks(folder, ctx):
     pre, p_hash = read(folder/"preflight.json", "PREFLIGHT", ctx)
     cal, c_hash = read(folder/"calibration.json", "CALIBRATE", ctx)
     preflight.validate(pre["result"])
-    measured = decision.calibrate(cal["arms"])
+    measured = decision.calibrate(cal["arms"], cal["matched_arms"])
     decision.check(measured == cal["result"] and measured["lock"]["n"] > 1, "changed calibration")
     decision.check(pre["result"]["unit"]["held_sha256"] == cal["arms"][0]["held"],
                    "holdout changed")
@@ -142,10 +150,13 @@ def main():
                 with (out/"screen-plan.json").open("x") as f:
                     json.dump(dict(lock=lock, inputs=hashes), f, sort_keys=True, indent=2)
             rows = pairs(seeds, calibrating, cores[:min(args.jobs, len(seeds))])
-            report["arms"] = rows
             if calibrating:
-                report["result"] = decision.calibrate(rows)
+                controls, shifted = rows
+                report.update(arms=controls, matched_arms=shifted,
+                              worker_timeout_s=decision.WORKER_TIMEOUT_S)
+                report["result"] = decision.calibrate(controls, shifted)
             else:
+                report["arms"] = rows
                 cal, _ = read(out/"calibration.json", "CALIBRATE", ctx)
                 decision.check(all(rows[0][k] == cal["arms"][0][k] for k in ("held", "panels")),
                                "new evaluation panels")

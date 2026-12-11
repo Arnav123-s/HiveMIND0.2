@@ -72,16 +72,23 @@ Both elapsed wall seconds and summed process CPU seconds are reported.
 * **Calibration** trains five control pairs for 384 Emma updates, 384 Persuasion
   updates and 512 answer-only copy/reverse updates. Each side receives identical
   data. Initial model and vote seeds are `s` and `s+50000` to measure a
-  conservative independent-initialization null. Identical initializations
-  would give zero differences by construction. Five pairs give an uncertain
-  estimate of the true paired SD. A/A cannot guarantee treatment variance.
+  between-initialization null. This still determines the SCREEN lock.
+* **Matched diagnostic** runs one additional C1 arm per seed, paired with the
+  `s+50000` control on the same core. Both start from identical state and see
+  the same batches and evaluation data. These model initializations are separate
+  from SCREEN. The receipt reports accuracy by seed, sorted control scores and
+  their largest adjacent gap, plus the paired SDs and the same power calculation
+  applied to the matched differences. The five-pair estimate is uncertain.
+  A gap alone cannot establish two population modes. No pilot result sets a
+  quality threshold or contributes to SCREEN. The expanded calibration has
+  15 workers in total. The 360 s timeout applies separately to each worker.
 * **Screen** uses the same schedule and a single change. Both arms initialize
   from `s` and must match the hash of the complete starting state, optimizer,
   governors and RNGs. They use the same hashed batches. Arm order alternates,
   control first at 101. Costs divide summed shifted times by control times,
   separately for text and task updates (≤1.08× each) and B-end 1×64 no-grad
   forwards (20 warmups then 200 timed, ≤1.05×). Setup, scoring, hashing and
-  batch generation are outside update timing. The 180 s whole-arm timeout
+  batch generation are outside update timing. The 360 s whole-arm timeout
   includes them. Peak RSS must be below 10 decimal GB with zero swap and
   at most 16 MiB additional RSS in every pair.
 

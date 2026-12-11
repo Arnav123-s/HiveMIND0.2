@@ -1,12 +1,12 @@
 {
-  "aggregate_cpu_s": 335.276273,
+  "aggregate_cpu_s": 312.21890600000006,
   "context": {
     "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
     "gpu": 0,
     "portfolio": "e87e65904358c00366556b494c687f733d8f193a",
     "protocol": "K15-C1/v1",
     "python": "3.12.14",
-    "source_sha256": "593020c6460155df365f5f72d68839319bb549e3eddf1466e433591928412d98",
+    "source_sha256": "ca03a19edf7c3b662ffecc31df041fac0a6e05974d71d07f43e7e3f777d0ec75",
     "threads": 1,
     "upstream": [
       "d2504bd18a9e3daea19390fd52615a4c3f104c80",
@@ -25,49 +25,49 @@
     "cpp_engine": {
       "backend": "scalar",
       "control": {
-        "peak_bytes": 86765568,
+        "peak_bytes": 86794240,
         "swap_bytes": 0
       },
-      "control_s": 7.723195776,
+      "control_s": 7.271114547,
       "max_error_L1": 0,
       "max_error_L40": 0,
-      "ratio": 1.01200165834,
+      "ratio": 1.01130348841,
       "runs": 2,
       "shift": {
-        "peak_bytes": 86765568,
+        "peak_bytes": 86794240,
         "swap_bytes": 0
       },
-      "shift_s": 7.815886933,
+      "shift_s": 7.353303506,
       "tokens_per_run": 256
     },
     "full": {
-      "allocator_increment": 2464,
+      "allocator_increment": 8432,
       "control": {
-        "allocator_sample_peak": 1844474000,
+        "allocator_sample_peak": 1844463552,
         "checkpoint_sha256": "a965b62bde52e180a01d95e8843889c75e32ffbc8448e1b3efa6e2a8ce07b070",
-        "peak_bytes": 2093453312,
+        "peak_bytes": 2043822080,
         "shifted": false,
         "step_seconds": [
-          24.709253382000043,
-          26.052546311000015,
-          24.0234645380001,
-          22.138534031000063,
-          23.914896662000046
+          19.85637569299979,
+          25.00785887299935,
+          24.735829434000152,
+          21.9940576580002,
+          21.519602022000072
         ],
         "swap_bytes": 0
       },
-      "ram_increment": 40960,
-      "ratio": 1.024033775967425,
+      "ram_increment": -8192,
+      "ratio": 0.9777789415534595,
       "shift": {
-        "allocator_sample_peak": 1844476464,
-        "peak_bytes": 2093494272,
+        "allocator_sample_peak": 1844471984,
+        "peak_bytes": 2043813888,
         "shifted": true,
         "step_seconds": [
-          26.569660948999967,
-          24.452180695999914,
-          24.854581564,
-          22.11172166199981,
-          25.754760175
+          21.288213810000343,
+          22.642999804999818,
+          22.65496050999991,
+          21.409129867000047,
+          22.604913023000336
         ],
         "swap_bytes": 0
       }
@@ -159,24 +159,24 @@
         ]
       },
       "small": {
-        "peak_bytes": 481447936,
+        "peak_bytes": 432152576,
         "ratios": {
-          "forward": 1.029902625523005,
-          "task": 0.9932242138447692,
-          "text": 0.9881845091783691
+          "forward": 1.0374365196228637,
+          "task": 1.0415446749521666,
+          "text": 0.9946440296510819
         },
         "seconds": {
           "forward": [
-            4.235708296000325,
-            4.362367095000309
+            4.115339260999463,
+            4.26940323999861
           ],
           "task": [
-            2.8374804869998798,
-            2.8182543260003285
+            2.612706444999276,
+            2.7212504850022015
           ],
           "text": [
-            2.461416156000041,
-            2.4323333160006086
+            2.2837096169942015,
+            2.2714781360000416
           ]
         },
         "swap_bytes": 0
@@ -193,8 +193,8 @@
       ]
     }
   },
-  "sha256": "6ff89a1be15ffde51855cc52d97c451cc059ab84f5adac17a6277c20a8a24021",
-  "started": "2026-12-11T21:16:45.411892+00:00",
+  "sha256": "9b53925be666faa51ee19f9c91ed5d2501c265704e3efbb118a6edad41f29d10",
+  "started": "2026-12-11T23:10:17.540747+00:00",
   "status": "PASS",
-  "wall_s": 336.55682987399996
+  "wall_s": 313.00444597000023
 }

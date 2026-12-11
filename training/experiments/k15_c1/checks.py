@@ -154,6 +154,28 @@ class Checks(unittest.TestCase):
                 read(file, "CALIBRATE", {})
         with self.assertRaises(ValueError):
             d.calibrate([])
+        self.assertEqual(d.WORKER_TIMEOUT_S, 360)
+        controls, shifted = [], []
+        for i, seed in enumerate(d.CAL_SEEDS):
+            for side in range(3):
+                init = seed + (50000 if side else 0)
+                accuracy = 40 + i * side
+                row = dict(seed=seed, init=init, initial=str(init), shifted=side == 2,
+                           order=(i+side)%2 if side < 2 else 2, steps=1280, core=i,
+                           held="held", batches=str(seed), panels="panels", wall_s=360,
+                           peak_bytes=10**8, swap_bytes=0, seconds=dict(text=201, task=98, forward=.2),
+                           scores=dict(A_after_A=3., A_after_B=3., B_after_B=3.+i*side*.001,
+                                       A_after_task=8., B_after_task=8., macro=accuracy,
+                                       copy=accuracy+1, reverse=accuracy-1))
+                (shifted if side == 2 else controls).append(row)
+        result = d.calibrate(controls, shifted)
+        self.assertEqual(result["matched"]["differences"]["macro"], list(range(5)))
+        self.assertAlmostEqual(result["matched"]["paired_variance"]["macro"], 2.5)
+        self.assertEqual(result["per_seed"][1]["matched_shift"]["reverse"], 41)
+        for change in (dict(wall_s=360.01), dict(initial="different"), dict(batches="other"),
+                       dict(shifted=False), dict(init=101)):
+            with self.assertRaises(ValueError):
+                d.calibrate(controls, [dict(shifted[0], **change), *shifted[1:]])
 
     def test_opcode_diagnostic(self):
         models = [start(101), start(101, True)]
