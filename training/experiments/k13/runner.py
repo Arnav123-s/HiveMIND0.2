@@ -21,7 +21,7 @@ def read(path):
 def preflight_passed(result, text):
     """Unittest's exit zero with skipped tests is not sufficient."""
     return (_worker_ok(result) and
-            bool(re.search(r"(?m)^Ran 16 tests in ", text)) and
+            bool(re.search(r"(?m)^Ran 17 tests in ", text)) and
             bool(re.search(r"(?m)^OK\s*$", text)) and
             "skipped=" not in text and "expected failures=" not in text)
 
@@ -359,7 +359,7 @@ def run_supervised(root, *, mode, start_wall, prior_cpu_seconds):
                     ok = preflight_passed(check, check_text)
                 if not ok:
                     status = "ABORT_PREFLIGHT"
-                    notes.append("All 16 live pre-flight tests must pass with zero skips")
+                    notes.append("All 17 live pre-flight tests must pass with zero skips")
                 else:
                     before = budget.receipt()
                     target = root if mode == "benchmark" else root/"benchmark"

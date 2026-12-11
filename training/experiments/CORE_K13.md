@@ -125,7 +125,7 @@ corpus manifest is unchanged.
 ## Pre-flight and timing
 
 From the branch root, run the CPU-only Python environment against the pinned
-Gutenberg archive. The `preflight` command runs all sixteen tests, then the
+Gutenberg archive. The `preflight` command runs all seventeen tests, then the
 timing benchmark through the same supervisor used by the notebook.
 
 ```sh
@@ -135,9 +135,11 @@ python -m training.experiments.k13 preflight \
 
 The live test holds 96 MiB of touched allocations across three related
 processes and verifies their simultaneous RSS and the job peak. The
-read-only cgroup mount is recorded with the fixture. A separate test verifies
-failure on unavailable procfs memory data. The `benchmark` command runs the
-timing check by itself.
+read-only cgroup mount is recorded with the fixture. Test 17 releases twelve
+children after enumeration and checks both open-file ESRCH and missing
+PID paths. It verifies that the root and a live sibling remain measured.
+The meter still stops on unreadable live process data or loss of procfs.
+The `benchmark` command runs the timing check by itself.
 
 ## Full run
 
@@ -148,12 +150,12 @@ the live suite and the timing gate before writing the launch receipt.
 Unmeasurable process trees yield `ABORT_RESOURCE_HARNESS`. The supervisor
 supports a read-only cgroup mount. [Colab CPU notebook](core_k13_colab.ipynb)
 
-## Portable meter patch gate
+## Child exit patch gate
 
-**PASS** requires all sixteen pre-flight tests to pass live with zero errors
-or skips, including the allocation probe, and projected duration of at
-most three CPU-hours. The registered scientific and resource thresholds
-apply as written.
+**PASS** requires all seventeen pre-flight tests to pass live with zero errors
+or skips, including both live probes, and a timing benchmark with zero
+resource harness aborts and a projection of at most three CPU-hours.
+The registered scientific and resource thresholds apply as written.
 
 **KILL** applies when the process-tree meter cannot be verified, a pre-flight
 test fails or skips, or the projection exceeds three CPU-hours. Publication

@@ -335,6 +335,72 @@ class ResourceHarness(unittest.TestCase):
         self.assertLess(job["peak_bytes"], job["job_ceiling_bytes"])
         print("LIVE PROCESS TREE PEAK", json.dumps(receipt, sort_keys=True), flush=True)
 
+    def test_short_lived_children_exit_mid_sample(self):
+        from contextlib import nullcontext
+        from training.experiments.k13 import proc_tree
+
+        root = os.getpid()
+        read_bytes, inspect = Path.read_bytes, proc_tree.process
+        exits = []
+        # Keep a second child alive so dropping the entire sample cannot pass.
+        command = [sys.executable, "-S", "-c", "import sys; sys.stdin.read()"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE) as sibling:
+            for opened in (True, False) * 6:
+                with subprocess.Popen(command, stdin=subprocess.PIPE) as child:
+                    snapshot = inspect(child.pid)
+
+                    def read_during_exit(path):
+                        if path != proc_tree.PROC / str(child.pid) / "status":
+                            return read_bytes(path)
+                        # Release only after enumeration and RSS sampling.
+                        # Reading an open descriptor gets ESRCH. Reopen gets ENOENT.
+                        try:
+                            with (path.open("rb") if opened else nullcontext()) as stream:
+                                child.stdin.close()
+                                self.assertEqual(child.wait(timeout=5), 0)
+                                return stream.read() if opened else read_bytes(path)
+                        except (ProcessLookupError, FileNotFoundError) as error:
+                            exits.append(type(error).__name__)
+                            raise
+
+                    def stat(pid):
+                        # Reproduce Colab's lagging /stat even after ESRCH.
+                        return snapshot if opened and pid == child.pid else inspect(pid)
+
+                    with patch.object(proc_tree, "process", stat), patch.object(
+                            Path, "read_bytes", read_during_exit):
+                        rows = proc_tree.sample_tree(root)
+                    live = {row.process.pid for row in rows if row.rss_bytes > 0}
+                    self.assertTrue({root, sibling.pid} <= live)
+                    self.assertNotIn(child.pid, live)
+            self.assertEqual(exits, ["ProcessLookupError", "FileNotFoundError"] * 6)
+            for error in (ProcessLookupError(), FileNotFoundError(), PermissionError()):
+                with patch.object(proc_tree, "resident_bytes", side_effect=error):
+                    with self.assertRaises(resources.ResourceHarnessError):
+                        proc_tree.sample_tree(root)
+            read_rss = proc_tree.resident_bytes
+            for error in (FileNotFoundError(), PermissionError()):
+                def unreadable_child(pid):
+                    if pid == sibling.pid:
+                        raise error
+                    return read_rss(pid)
+                with patch.object(proc_tree, "resident_bytes", unreadable_child):
+                    with self.assertRaises(resources.ResourceHarnessError):
+                        proc_tree.sample_tree(root)
+
+            # Lose procfs after reading the root, then before enumeration.
+            with tempfile.TemporaryDirectory() as tmp, patch.object(proc_tree, "PROC", proc_tree.PROC):
+                def lose_proc(pid):
+                    if pid == sibling.pid:
+                        proc_tree.PROC = Path(tmp)/"absent"
+                    return read_rss(pid)
+                with patch.object(proc_tree, "resident_bytes", lose_proc):
+                    with self.assertRaises(resources.ResourceHarnessError):
+                        proc_tree.sample_tree(root)
+                with self.assertRaises(resources.ResourceHarnessError):
+                    proc_tree.sample_tree(root)
+        print("LIVE CHILD EXITS 12 (6 ESRCH, 6 ENOENT), root and sibling retained", flush=True)
+
     def test_boundary_preparation_is_charged(self):
         class Clock:
             now = 0.
@@ -386,11 +452,11 @@ class ResourceHarness(unittest.TestCase):
         self.assertFalse(runner.may_launch(True,{**report,"projection":excessive},remaining_seconds=1))
         self.assertFalse(runner.may_launch(True,report,remaining_seconds=0))
         passed = {"returncode":0,"measurement_verified":True,"stop_reason":None}
-        self.assertTrue(runner.preflight_passed(passed,"Ran 16 tests in 1s\n\nOK\n"))
-        self.assertFalse(runner.preflight_passed(passed,"Ran 15 tests in 1s\n\nOK\n"))
-        self.assertFalse(runner.preflight_passed(passed,"Ran 16 tests in 1s\n\nOK (skipped=1)\n"))
+        self.assertTrue(runner.preflight_passed(passed,"Ran 17 tests in 1s\n\nOK\n"))
+        self.assertFalse(runner.preflight_passed(passed,"Ran 16 tests in 1s\n\nOK\n"))
+        self.assertFalse(runner.preflight_passed(passed,"Ran 17 tests in 1s\n\nOK (skipped=1)\n"))
         self.assertFalse(runner.preflight_passed({**passed,"measurement_verified":False},
-                                                 "Ran 16 tests in 1s\n\nOK\n"))
+                                                 "Ran 17 tests in 1s\n\nOK\n"))
 
     def test_watch_schema(self):
         # Watch samples the current tree with the production procfs meter.

@@ -137,7 +137,11 @@ def sample_tree(root_pid):
                 (high_water,) = _byte_fields(
                     (PROC / str(info.pid) / "status").read_bytes(), (b"VmHWM",))
             except (OSError, ValueError, ResourceHarnessError) as error:
-                if not _same_live_process(info):
+                # An open procfs file can return ESRCH while stat still
+                # reports a live task. A missing file (ENOENT) alone is
+                # ambiguous: verify that the child itself disappeared.
+                if info.pid != root_pid and (isinstance(error, ProcessLookupError)
+                                             or not _same_live_process(info)):
                     break
                 # Exit/exec can detach the address space a few ticks before
                 # stat reports a zombie. Wait briefly to verify the transition.
@@ -150,7 +154,9 @@ def sample_tree(root_pid):
             if _same_live_process(info):
                 readings.append(Resident(info, rss, swap, high_water))
             break
-    if not readings or readings[0].process.pid != root_pid:
+    # A lost procfs mount during child reads must never look like mass exit.
+    if (not readings or readings[0].process.pid != root_pid
+            or not _same_live_process(readings[0].process)):
         raise ResourceHarnessError(f"No resident sample for process-tree root PID {root_pid}")
     return readings
 
