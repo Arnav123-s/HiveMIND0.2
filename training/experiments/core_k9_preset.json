@@ -1,0 +1,18 @@
+{
+  "arm": "plain experience replay only",
+  "baseline_branch": "core/k1-retention-harness",
+  "baseline_commit": "736ec1bec118f8e7a6153eb19014108840ae6e84",
+  "baseline_results_file": "k1-20261211T002156Z-results.json",
+  "baseline_results_id": "1LVfsGTaRk9-choZowW9Lhyq3aKGeqP9O",
+  "baseline": [
+    {"seed": 101, "half_life_steps": 19, "final_retention": 0.02083333333333337},
+    {"seed": 202, "half_life_steps": 26, "final_retention": 0.0625},
+    {"seed": 303, "half_life_steps": 17, "final_retention": 0.04166666666666663}
+  ],
+  "reservoir_capacity": 4096,
+  "replay_every_B_steps": 16,
+  "replay_rng_offset": 900000,
+  "half_life_multiplier_line": 5,
+  "forgetting_gap_reduction_line": 0.30,
+  "decision_rule": "Both: three-seed mean A half-life at least 5x the exact bare mean (103.33333333333333 ordinary B steps); and reduction in mean end-of-B forgetting gap at least 30%: (mean plain retention - mean bare retention)/(1 - mean bare retention). This is mean plain retention >= 0.32916666666666666. Meeting both is the stipulated evidence that the bank is doing nothing on this retention axis; no adoption call. Do not impute censored crossings; a conservative lower bound may establish the half-life line. Invalid/incomplete runs are not evidence."
+}

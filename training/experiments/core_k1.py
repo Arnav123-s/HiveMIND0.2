@@ -17,6 +17,58 @@ from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("core_k1_manifest.json")
 M = json.loads(MANIFEST.read_text())
+PRESET = Path(__file__).with_name("core_k9_preset.json")
+
+
+def replay_reservoir(rows, patterns, seed):
+    """Algorithm R over verified A training examples, not evaluation results."""
+    preset = json.loads(PRESET.read_text())
+    capacity = preset["reservoir_capacity"]
+    rng = random.Random(seed + preset["replay_rng_offset"])
+    verified = set(patterns["A"])
+    slots, seen = [], 0
+    for row in rows:
+        if row["phase"] != "A":
+            continue
+        for w in row["train"]["windows"]:
+            require(w in verified, "unverified A example")
+            seen += 1
+            if len(slots) < capacity:
+                slots.append(w)
+            else:
+                i = rng.randrange(seen)
+                if i < capacity:
+                    slots[i] = w
+    require(seen == M["a_steps"] * M["batch"], "missing A examples")
+    require(len(slots) == capacity, "incomplete reservoir")
+    return slots, rng
+
+
+def replay_batch(slots, rng):
+    return [rng.choice(slots) for _ in range(M["batch"])]
+
+
+def validate_plain_replay(rows, patterns):
+    """Reconstruct the reservoir and every scheduled replay batch offline."""
+    preset = json.loads(PRESET.read_text())
+    slots, rng = replay_reservoir(rows, patterns, rows[0]["seed"])
+    every = preset["replay_every_B_steps"]
+    # Verify the ordinary stream RNG is untouched by reservoir/replay draws.
+    ordinary = random.Random(rows[0]["seed"])
+    for r in rows:
+        phase = r["phase"]
+        due = phase == "B" and r["step"] % every == 0
+        if phase == "A" or phase == "B":
+            expected = [ordinary.choice(patterns[phase]) for _ in range(M["batch"])]
+            require(r["train"]["windows"] == expected, "ordinary batch changed")
+        require(("replay" in r) == due, "replay cadence mismatch")
+        if due:
+            train = r["replay"]
+            require(train["windows"] == replay_batch(slots, rng), "reservoir draw mismatch")
+            require(train["correct"] == correct(train["windows"], train["pred"]),
+                    "replay correctness mismatch")
+    return sum("replay" in r for r in rows)
+
 
 def require(ok, msg):
     if not ok:
@@ -123,7 +175,7 @@ def score_rows(rows, patterns):
                    and out["restored_A_exact"])
     return out
 
-def run_seed(seed, dest, patterns):
+def run_seed(seed, dest, patterns, plain_replay=False):
     import torch
     import torch.nn.functional as F
     from training.experiments import micro_lab as ml
@@ -185,8 +237,10 @@ def run_seed(seed, dest, patterns):
     trace_path = dest / f"seed-{seed}.jsonl.gz"
     rows = []
     with gzip.open(trace_path, "wt", encoding="utf-8") as f:
-        def record(phase, step, ws=None, dig=False, **extra):
+        def record(phase, step, ws=None, dig=False, replay_ws=None, **extra):
             train = update(ws) if ws is not None else None
+            if replay_ws is not None:
+                extra["replay"] = update(replay_ws)
             r = dict(seed=seed, phase=phase, step=step, train=train,
                      **eval_patterns(), **extra)
             if dig:
@@ -200,6 +254,12 @@ def run_seed(seed, dest, patterns):
             return r
         for i in range(1,M["a_steps"]+1):
             record("A",i,batch(patterns["A"]))
+        if plain_replay:
+            every = json.loads(PRESET.read_text())["replay_every_B_steps"]
+            slots, replay_rng = replay_reservoir(rows, patterns, seed)
+            (dest/f"seed-{seed}-reservoir.json").write_text(json.dumps(
+                dict(capacity=len(slots), seen=M["a_steps"]*M["batch"], windows=slots,
+                     rng_state=replay_rng.getstate()), indent=2))
         baseline = record("baseline",0,dig=True)
         record("repeat",0,dig=True)
         saved = snapshot()
@@ -208,8 +268,15 @@ def run_seed(seed, dest, patterns):
         restore(saved)
         exact = digest() == baseline["state_digest"]
         for i in range(1,M["b_steps"]+1):
+            replay_ws = None
+            if plain_replay and i % every == 0:
+                replay_ws = replay_batch(slots, replay_rng)
             record("B",i,batch(patterns["B"]),dig=i==1,
-                   restored_A_exact=exact)
+                   restored_A_exact=exact,replay_ws=replay_ws)
+        if plain_replay:
+            require(tr.step_n == M["a_steps"] + M["b_steps"] +
+                    M["b_steps"] // every,
+                    "wrong number of trainer updates")
         restore(saved)
         exact = digest() == baseline["state_digest"]
         for i in range(1,M["b_steps"]+1):
@@ -221,7 +288,57 @@ def run_seed(seed, dest, patterns):
         replay = [json.loads(line) for line in f]
     require(replay == rows, "trace readback mismatch")
     require(torch.are_deterministic_algorithms_enabled(), "determinism disabled")
-    return dict(seed=seed, **score_rows(replay,patterns))
+    return scored_seed(seed, replay, patterns, plain_replay)
+
+
+def scored_seed(seed, rows, patterns, plain_replay):
+    require(all(r["seed"] == seed for r in rows), "seed mismatch")
+    result = dict(seed=seed, **score_rows(rows, patterns))
+    if plain_replay:
+        result["extra_replay_updates"] = validate_plain_replay(rows, patterns)
+    else:
+        require(not any("replay" in r for r in rows), "unexpected replay; use --plain-replay")
+    return result
+
+
+def compare_plain_replay(report):
+    p = json.loads(PRESET.read_text())
+    baseline = {r["seed"]: r for r in p["baseline"]}
+    require([r["seed"] for r in report["seeds"]] == M["seeds"], "missing or reordered seeds")
+    rows = []
+    for r in report["seeds"]:
+        b = baseline[r["seed"]]
+        rows.append(dict(seed=r["seed"], baseline_half_life_steps=b["half_life_steps"],
+                         replay_half_life_steps=r["half_life_steps"],
+                         replay_right_censored=r["right_censored"],
+                         baseline_final_retention=b["final_retention"],
+                         replay_final_retention=r["final_retention"],
+                         forgetting_gap_reduction=(r["final_retention"]-b["final_retention"])/(1-b["final_retention"]),
+                         extra_replay_updates=r["extra_replay_updates"]))
+    base_half = statistics.mean(b["half_life_steps"] for b in baseline.values())
+    base_final = statistics.mean(b["final_retention"] for b in baseline.values())
+    final = statistics.mean(r["final_retention"] for r in report["seeds"])
+    gap = (final-base_final)/(1-base_final)
+    half_line = base_half*p["half_life_multiplier_line"]
+    # A missing 5-step sustained crossing implies it cannot start before
+    # horizon - sustain + 2, even if the last few points are below 0.5.
+    lower = statistics.mean(r["half_life_steps"] if not r["right_censored"] else
+                            r["horizon"]-M["half_life_sustain"]+2 for r in report["seeds"])
+    valid = report["verdict"] == "PASS"
+    half_met = (True if lower >= half_line else
+                False if report["censored_count"] == 0 else None) if valid else None
+    gap_met = gap >= p["forgetting_gap_reduction_line"] if valid else None
+    return dict(seeds=rows, valid=valid, baseline_half_life_mean=base_half,
+                replay_half_life_mean=report["half_life_mean"],
+                replay_half_life_mean_lower_bound=lower,
+                half_life_line=half_line, half_life_line_met=half_met,
+                baseline_final_retention_mean=base_final, replay_final_retention_mean=final,
+                forgetting_gap_reduction=gap, gap_reduction_line=p["forgetting_gap_reduction_line"],
+                gap_reduction_line_met=gap_met,
+                both_lines_met=(False if False in (half_met,gap_met) else
+                                True if half_met is True and gap_met is True else None),
+                adoption_call="not made")
+
 
 def summary(results):
     uncensored = [x["half_life_steps"] for x in results if not x["right_censored"]]
@@ -239,6 +356,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--out",required=True,type=Path)
     ap.add_argument("--replay",action="store_true",help="offline metrics, no torch or training")
+    ap.add_argument("--plain-replay", action="store_true", help="K9: only add verified A replay during B")
     args=ap.parse_args()
     dest=args.out
     dest.mkdir(parents=True,exist_ok=True)
@@ -252,8 +370,11 @@ def main():
             with gzip.open(dest/f"seed-{seed}.jsonl.gz","rt") as f:
                 rows=[json.loads(line) for line in f]
             require(all(r["seed"]==seed for r in rows),"seed mismatch")
-            results.append(dict(seed=seed,**score_rows(rows,patterns)))
-        print(json.dumps(summary(results),indent=2))
+            results.append(scored_seed(seed,rows,patterns,args.plain_replay))
+        report = summary(results)
+        if args.plain_replay:
+            report["comparison"] = compare_plain_replay(report)
+        print(json.dumps(report,indent=2))
         return
     # Fail closed: the requested execution environment is the only one allowed.
     require("COLAB_RELEASE_TAG" in os.environ or "COLAB_GPU" in os.environ,
@@ -270,17 +391,27 @@ def main():
     torch.set_num_threads(2)
     require(not any(dest.glob("seed-*.jsonl.gz")), "existing traces: use a new run directory")
     (dest/"manifest.json").write_text(MANIFEST.read_text())
+    if args.plain_replay:
+        (dest/"preset.json").write_text(PRESET.read_text())
     (dest/"patterns.json").write_text(json.dumps(patterns,indent=2))
     (dest/"contradictions.json").write_text(json.dumps(audit,indent=2))
     start=time.time()
     results=[]
     try:
         for seed in M["seeds"]:
-            results.append(run_seed(seed,dest,patterns))
+            results.append(run_seed(seed,dest,patterns,args.plain_replay))
         report=summary(results)
     except Exception as exc:
         (dest/"failure.json").write_text(json.dumps(dict(error=repr(exc),completed=results),indent=2))
         raise
+    if args.plain_replay:
+        comparison = compare_plain_replay(report)
+        report["comparison"] = comparison
+        (dest/"comparison.json").write_text(json.dumps(comparison,indent=2))
+        with (dest/"comparison.csv").open("w",newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(comparison["seeds"][0]))
+            w.writeheader()
+            w.writerows(comparison["seeds"])
     report.update(gpu=torch.cuda.get_device_name(),torch=torch.__version__,wall_seconds=time.time()-start)
     (dest/"results.json").write_text(json.dumps(report,indent=2))
     with (dest/"results.csv").open("w",newline="") as f:
