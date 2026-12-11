@@ -267,10 +267,13 @@ class ProcessTreeJob:
                         break
                     time.sleep(SAMPLE_SECONDS)
                 procfs_no_swap()
-        except BaseException:
+        except BaseException as error:
             self.measurement_verified = False
             if proc is not None:
-                self._stop(proc, arm, exits)
+                try:
+                    self._stop(proc, arm, exits)
+                except (OSError, ResourceHarnessError) as cleanup_error:
+                    error.add_note(f"Worker cleanup could not be verified: {cleanup_error}")
             raise
         finally:
             for fd in (gate_read, gate_write):

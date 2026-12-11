@@ -13,6 +13,8 @@ import json
 import math
 from pathlib import Path
 import random
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -314,13 +316,20 @@ class ResourceHarness(unittest.TestCase):
                 proc_tree.sample_tree(os.getpid())
 
     def test_live_process_tree_memory(self):
+        # A lightweight supervisor ensures the measured aggregate exceeds
+        # any fork-inherited high water from the Torch-loaded test process.
+        code = ("import json, sys; "
+                "from training.experiments.k13.resources import prove_child_memory; "
+                "print(json.dumps(prove_child_memory(directory=sys.argv[1])))")
         with tempfile.TemporaryDirectory() as tmp:
-            receipt = resources.prove_child_memory(directory=tmp)
+            receipt = json.loads(subprocess.check_output([sys.executable, "-c", code, tmp], timeout=30))
         child, job = receipt["child"], receipt["job"]
         self.assertTrue(child["measurement_verified"])
         self.assertGreaterEqual(child["max_live_processes"], 3)
         self.assertGreaterEqual(child["sampled_peak_bytes"], 96*1024**2)
         self.assertGreater(child["sampled_peak_bytes"], max(v["after"] for v in receipt["observed"]))
+        self.assertGreater(child["sampled_peak_bytes"], child["kernel_high_water_bytes"])
+        self.assertEqual(child["peak_bytes"], child["sampled_peak_bytes"])
         self.assertGreater(job["sampled_peak_bytes"], child["sampled_peak_bytes"])
         self.assertEqual(job["swap_peak_bytes"], 0)
         self.assertLess(job["peak_bytes"], job["job_ceiling_bytes"])

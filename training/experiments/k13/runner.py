@@ -455,6 +455,8 @@ def run_supervised(root, *, mode, start_wall, prior_cpu_seconds):
     write_json(root/"summary.json", summary)
     _parent_watch(root, summary, final_budget, memory)
     print("K13", status, {k:summary[k] for k in ("recovery","lock","overall")}, flush=True)
+    if mode == "benchmark" and status.startswith("ABORT_PROJECTED_"):
+        return 3
     return 0 if status in ("COMPLETE", "PREFLIGHT_PASSED", "PASS_TIMING_GATE") else 2
 
 
