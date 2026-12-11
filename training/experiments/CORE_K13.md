@@ -193,3 +193,25 @@ Unabridged receipts, including actual exit codes:
 - [K13_WATCH_BUILD.jsonl](K13_WATCH_BUILD.jsonl) — all 17 timing Watch rows, including all required fields.
 - [K13_BUILD_RECEIPT.json](K13_BUILD_RECEIPT.json) — build status, launch gate, measured CPU/wall, verdicts and log digests.
 - [K13_PREVIOUS_BUILD_ITERATION.log](K13_PREVIOUS_BUILD_ITERATION.log) — unabridged development checks and earlier measured ten-step timing invocation.
+
+## Portable meter validation receipt
+
+The read-only cgroup host passed **16 of 16** live pre-flight tests with
+zero errors and zero skips. The allocation fixture measured a concurrent
+three-process peak of **129,200,128 bytes** and a **145,297,408-byte**
+job peak with its supervisor. In a separate live watchdog fixture, a
+79,089,664-byte test ceiling triggered a memory stop and the supervisor
+reaped the worker and its detached child. The registered job ceiling is
+10,000,000,000 bytes.
+
+The CPU-only timing benchmark at `8bad90a4bf5d6e06853f26a242d711c797e88c61`
+passed with a projection of **0.6525266284304991 CPU-hours** and
+**0.6485429292370056 wall-hours**. It measured a 366,080,000-byte benchmark
+worker-tree peak. The combined validation job peaked at 444,833,792 bytes
+and used 14.316200256 CPU-seconds. Full training remains disabled in the
+notebook. Scientific verdicts are INCONCLUSIVE.
+
+- [Full pre-flight output](K13_PORTABLE_PREFLIGHT.log)
+- [Full timing benchmark output](K13_PORTABLE_TIMING.log)
+- [Watch ledger](K13_PORTABLE_WATCH.jsonl)
+- [Validation receipt and artifact hashes](K13_PORTABLE_RECEIPT.json)

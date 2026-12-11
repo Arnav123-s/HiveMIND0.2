@@ -1,0 +1,465 @@
+{
+  "artifacts": {
+    "K13_PORTABLE_PREFLIGHT.log": {
+      "bytes": 3479,
+      "sha256": "4c5659eaac5c3da29845a726880de1505f9e85c1209701dda6dbd30c87476193"
+    },
+    "K13_PORTABLE_TIMING.log": {
+      "bytes": 21356,
+      "sha256": "367bfd0386bcbc346448f7601a100f0d327d1c1b47f6f65a14563bb5f1e5c11a"
+    },
+    "K13_PORTABLE_WATCH.jsonl": {
+      "bytes": 13582,
+      "sha256": "a50eb9049e374507f11f9f20a783c69f2e5c5e27d1725592ae1c87bda247b1e1"
+    },
+    "core_k13_colab.ipynb": {
+      "bytes": 16436,
+      "sha256": "10eb2f0ff175c44b627464cc870ac0d045290d659ff0320a2a7de60610cd920e"
+    }
+  },
+  "base_commit": "24ebe2cf7386e3eba42e47f97657ab0ec909d4c0",
+  "full_training_launched": false,
+  "live_watchdog_ceiling_fixture": {
+    "job_peak_bytes": 81211392,
+    "registered_ceiling_bytes": 10000000000,
+    "remaining_descendants": 0,
+    "stop_reason": "memory",
+    "test_ceiling_bytes": 79089664,
+    "worker_exit_code": -9,
+    "worker_tree_peak_bytes": 59596800
+  },
+  "patch_verdict": "PASS",
+  "preflight": {
+    "command": "python -m unittest discover -s tests -p test_k13_preflight.py -v",
+    "errors": 0,
+    "exit_code": 0,
+    "live_allocation": {
+      "cgroup_mount_options": "ro,nosuid,nodev,noexec,relatime",
+      "child": {
+        "address_space_limit_bytes": 9982358528,
+        "baseline_bytes_at_spawn": 8192,
+        "budget_stop": false,
+        "cpu_seconds": 0.20604899999999998,
+        "isolated_oom": false,
+        "job_ceiling_bytes": 10000000000,
+        "kernel_high_water_bytes": 59826176,
+        "label": "probe-memory",
+        "log": "/tmp/tmpv33i2d6o/process-tree-probe.log",
+        "longest_sample_interval_seconds": 0.03236662399967827,
+        "max_live_processes": 3,
+        "measurement": "linux_procfs_tree_rss_wait4",
+        "measurement_verified": true,
+        "memory_stop": false,
+        "observed_pids": [
+          4566,
+          4567,
+          4568
+        ],
+        "peak_bytes": 129200128,
+        "peak_members_rss_bytes": {
+          "4566": 26300416,
+          "4567": 43073536,
+          "4568": 59826176
+        },
+        "reaped_exit_codes": {
+          "4566": 0
+        },
+        "returncode": 0,
+        "root_pid": 4566,
+        "sample_interval_seconds": 0.02,
+        "sampled_peak_bytes": 129200128,
+        "samples": 28,
+        "stop_reason": null,
+        "swap_peak_bytes": 0,
+        "swap_stop": false,
+        "wall_seconds": 0.5932907319997867
+      },
+      "job": {
+        "baseline_bytes": 15945728,
+        "job_ceiling_bytes": 10000000000,
+        "kernel_high_water_bytes": 59826176,
+        "max_live_processes": 4,
+        "measurement": "linux_procfs_tree_rss_wait4",
+        "measurement_verified": true,
+        "memory_stops": 0,
+        "observed_pids": [
+          4565,
+          4566,
+          4567,
+          4568
+        ],
+        "peak_bytes": 145297408,
+        "peak_members_rss_bytes": {
+          "4565": 16097280,
+          "4566": 26300416,
+          "4567": 43073536,
+          "4568": 59826176
+        },
+        "sample_interval_seconds": 0.02,
+        "sampled_peak_bytes": 145297408,
+        "samples": 30,
+        "swap_peak_bytes": 0
+      },
+      "observed": [
+        {
+          "after": 26234880,
+          "before": 9289728,
+          "pid": 4566,
+          "rlimit_as": 9982358528,
+          "touched_bytes": 16777216
+        },
+        {
+          "after": 43012096,
+          "before": 9289728,
+          "pid": 4567,
+          "rlimit_as": 9982358528,
+          "touched_bytes": 33554432
+        },
+        {
+          "after": 59797504,
+          "before": 9297920,
+          "pid": 4568,
+          "rlimit_as": 9982358528,
+          "touched_bytes": 50331648
+        }
+      ]
+    },
+    "passed": 16,
+    "skips": 0,
+    "tests": 16
+  },
+  "protected_files_SHA256": {
+    "training/experiments/core_k1.py": "f81f985a01655b2c9a6c0183c76056f603ec5d1d8a3e3f4a387706b21ffb96b9",
+    "training/experiments/core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "training/experiments/k13/config.py": "6061bb6ded54920211c950d9d6eddf8c2e47f9e32daceffe1fefda91986ceab3",
+    "training/experiments/k13/data.py": "0d03bcdaba8a47a1f4899832c0c2e51199b01a819acba24dee9b36673dbeeb99",
+    "training/experiments/k13/engine.py": "b89b21bed9767ad3182c68e16d0e4495ebd4a03a8056507b3ce1bca66fb3e17a",
+    "training/experiments/k13/verdict.py": "9866c930e331bef2dff81c3bbfa573ffa80cfb7fd44c579696128d6d2c87dd3e",
+    "training/experiments/micro_lab.py": "69cf564a4bfaafc946ae0b0ec2c9b75ce4cad8742d0e8d00a9f8029f65cf7553"
+  },
+  "registered_preset": {
+    "INCONCLUSIVE": "otherwise; missing seeds, broken controls or budget stop invalidate affected comparisons",
+    "KILL": "any upper limit strictly below its line on valid data, or verified lock resource breach",
+    "PASS": {
+      "L_peak_lt_bytes": 1000000000,
+      "L_peak_minus_N_peak_lte_bytes_per_seed": 50000000,
+      "all_lower_limits_gte": {
+        "L_minus_R": -0.01,
+        "L_minus_max_N_H": 0.03,
+        "N_B_bpb_minus_L_B_bpb": -0.02,
+        "recovery": 0.5,
+        "recovery_minus_sham": 0.2
+      },
+      "sum_charged_L_over_N_lte": 1.2
+    },
+    "audit_KILL": ">=1 unresolved MAJOR",
+    "audit_PASS": "0 unresolved MAJORS",
+    "endpoint_B_update": 512,
+    "hard_CPU_hours": 4,
+    "hard_wall_hours": 4,
+    "job_ceiling_bytes": 10000000000,
+    "one_sided_t": 1.894579,
+    "overall": "PASS iff both PASS; KILL iff either KILL; otherwise INCONCLUSIVE",
+    "qualification": {
+      "acquired_per_seed": 256,
+      "losses_per_seed": 64,
+      "ordinary_B_gain_per_seed_bpb": 0.05
+    },
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606,
+      707,
+      808
+    ],
+    "self_falsifier": "recovery PASS and upper(L-max(N,H)) < .03; B penalty > .02 defeats practical claim",
+    "swap_bytes": 0,
+    "timing_abort_above_CPU_hours": 3
+  },
+  "tested_implementation_commit": "8bad90a4bf5d6e06853f26a242d711c797e88c61",
+  "timing": {
+    "CPU_only_identity": {
+      "CPU_affinity": [
+        0
+      ],
+      "GPU_runs": 0,
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "deterministic": true,
+      "device": "cpu",
+      "interop_threads": 1,
+      "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+      "numpy": "2.5.5",
+      "pinned_model_trainer": "736ec1bec118f8e7a6153eb19014108840ae6e84",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.13.5",
+      "software_commit": "8bad90a4bf5d6e06853f26a242d711c797e88c61",
+      "torch": "2.15.0+cpu",
+      "torch_git": "d0f2af8b66b20da4baa50644c0cd3f887a2eae2e",
+      "torch_threads": 1
+    },
+    "benchmark_updates": 10,
+    "exit_code": 0,
+    "measured_components": {
+      "A_engine_init": {
+        "cpu_seconds": 0.012008832000000247,
+        "wall_seconds": 0.013571345999935147
+      },
+      "A_updates": {
+        "cpu_seconds": 0.11997196200000015,
+        "wall_seconds": 0.12099648500043259
+      },
+      "H_boundary": {
+        "cpu_seconds": 0.03506636599999968,
+        "wall_seconds": 0.03634742299982463
+      },
+      "H_updates": {
+        "cpu_seconds": 0.06718499499999986,
+        "wall_seconds": 0.06782702200007407
+      },
+      "L_boundary": {
+        "cpu_seconds": 0.009139000999999869,
+        "wall_seconds": 0.011099934999947436
+      },
+      "L_updates": {
+        "cpu_seconds": 0.0949416430000003,
+        "wall_seconds": 0.09870675599995593
+      },
+      "N_boundary": {
+        "cpu_seconds": 0.0,
+        "wall_seconds": 5.011000212107319e-06
+      },
+      "N_updates": {
+        "cpu_seconds": 0.059893429000000165,
+        "wall_seconds": 0.06020869000030871
+      },
+      "R_A_bank": {
+        "cpu_seconds": 0.02799638900000012,
+        "wall_seconds": 0.026826966000044195
+      },
+      "R_boundary": {
+        "cpu_seconds": 0.0002859859999997383,
+        "wall_seconds": 0.0008643869996376452
+      },
+      "R_updates": {
+        "cpu_seconds": 0.05701168299999981,
+        "wall_seconds": 0.05920742899979814
+      },
+      "checkpoint_restores": {
+        "cpu_seconds": 0.07429495299999989,
+        "wall_seconds": 0.07664926699999342
+      },
+      "checkpoint_writes": {
+        "cpu_seconds": 0.047989013000000025,
+        "wall_seconds": 0.04995727700043062
+      },
+      "diagnostic_pairs_worst_case": {
+        "cpu_seconds": 2.4849560339999996,
+        "wall_seconds": 2.4887901360002616
+      },
+      "full_AB_probes": {
+        "cpu_seconds": 2.2449088519999996,
+        "wall_seconds": 2.246732759999759
+      },
+      "source_verify": {
+        "cpu_seconds": 0.10169282999999996,
+        "wall_seconds": 0.10222588600026938
+      },
+      "watch_update_io": {
+        "cpu_seconds": 0.005773313999999807,
+        "wall_seconds": 0.0034359639998911007
+      },
+      "worker_startup": {
+        "cpu_seconds": 0.964843011,
+        "wall_seconds": 0.9751448889996936
+      }
+    },
+    "probe": "one full N horizon incl. two worst-case hybrids",
+    "projection": {
+      "components": {
+        "A_engine_init": {
+          "count": 8,
+          "cpu_seconds": 0.09607065600000197,
+          "wall_seconds": 0.10857076799948118
+        },
+        "A_updates": {
+          "count": 3200,
+          "cpu_seconds": 383.9102784000005,
+          "wall_seconds": 387.1887520013843
+        },
+        "H_boundary": {
+          "count": 8,
+          "cpu_seconds": 0.28053092799999746,
+          "wall_seconds": 0.29077938399859704
+        },
+        "H_updates": {
+          "count": 4096,
+          "cpu_seconds": 275.1897395199994,
+          "wall_seconds": 277.8194821123034
+        },
+        "L_boundary": {
+          "count": 8,
+          "cpu_seconds": 0.07311200799999895,
+          "wall_seconds": 0.08879947999957949
+        },
+        "L_updates": {
+          "count": 4096,
+          "cpu_seconds": 388.8809697280012,
+          "wall_seconds": 404.3028725758195
+        },
+        "N_boundary": {
+          "count": 8,
+          "cpu_seconds": 0.0,
+          "wall_seconds": 4.0088001696858555e-05
+        },
+        "N_updates": {
+          "count": 4096,
+          "cpu_seconds": 245.32348518400067,
+          "wall_seconds": 246.61479424126446
+        },
+        "R_A_bank": {
+          "count": 8,
+          "cpu_seconds": 0.22397111200000097,
+          "wall_seconds": 0.21461572800035356
+        },
+        "R_boundary": {
+          "count": 8,
+          "cpu_seconds": 0.0022878879999979063,
+          "wall_seconds": 0.006915095997101162
+        },
+        "R_updates": {
+          "count": 4096,
+          "cpu_seconds": 233.51985356799923,
+          "wall_seconds": 242.51362918317318
+        },
+        "checkpoint_restores": {
+          "count": 64,
+          "cpu_seconds": 4.754876991999993,
+          "wall_seconds": 4.905553087999579
+        },
+        "checkpoint_writes": {
+          "count": 136,
+          "cpu_seconds": 6.526505768000003,
+          "wall_seconds": 6.794189672058565
+        },
+        "diagnostic_pairs_worst_case": {
+          "count": 32,
+          "cpu_seconds": 79.51859308799999,
+          "wall_seconds": 79.64128435200837
+        },
+        "full_AB_probes": {
+          "count": 152,
+          "cpu_seconds": 341.22614550399993,
+          "wall_seconds": 341.50337951996335
+        },
+        "source_verify": {
+          "count": 48,
+          "cpu_seconds": 4.881255839999998,
+          "wall_seconds": 4.90684252801293
+        },
+        "watch_update_io": {
+          "count": 19584,
+          "cpu_seconds": 113.06458137599623,
+          "wall_seconds": 67.28991897386732
+        },
+        "worker_startup": {
+          "count": 48,
+          "cpu_seconds": 46.312464528,
+          "wall_seconds": 46.806954671985295
+        }
+      },
+      "gate": "PASS_TIMING_GATE",
+      "incurred": {
+        "cpu_seconds": 12.932668053,
+        "wall_seconds": 12.657434442999602
+      },
+      "projected_CPU_hours": 0.6525266284304991,
+      "projected_cpu_seconds": 2349.095862349797,
+      "projected_wall_hours": 0.6485429292370056,
+      "projected_wall_seconds": 2334.7545452532204,
+      "remaining_contingency_factor": 1.1
+    },
+    "watch_rows": 17,
+    "worker_memory": {
+      "address_space_limit_bytes": 9981678592,
+      "baseline_bytes_at_spawn": 376832,
+      "budget_stop": false,
+      "cpu_seconds": 8.262759,
+      "isolated_oom": false,
+      "job_ceiling_bytes": 10000000000,
+      "kernel_high_water_bytes": 366080000,
+      "label": "benchmark",
+      "log": "/workspace/scratch/k13/portable-validation-8bad90a/worker-logs/benchmark.log",
+      "longest_sample_interval_seconds": 0.027557137999792758,
+      "max_live_processes": 1,
+      "measurement": "linux_procfs_tree_rss_wait4",
+      "measurement_verified": true,
+      "memory_stop": false,
+      "observed_pids": [
+        4569
+      ],
+      "peak_bytes": 366080000,
+      "peak_members_rss_bytes": {
+        "4569": 366080000
+      },
+      "reaped_exit_codes": {
+        "4569": 0
+      },
+      "returncode": 0,
+      "root_pid": 4569,
+      "sample_interval_seconds": 0.02,
+      "sampled_peak_bytes": 366080000,
+      "samples": 369,
+      "stop_reason": null,
+      "swap_peak_bytes": 0,
+      "swap_stop": false,
+      "wall_seconds": 8.297643204999986
+    }
+  },
+  "validation_budget": {
+    "CPU_hours": 0.0039767222933333336,
+    "cpu_seconds": 14.316200256,
+    "hard_seconds": 14400,
+    "reporting_reserve_seconds": 30.0,
+    "wall_seconds": 13.207850529000098
+  },
+  "validation_exit_code": 0,
+  "validation_job_memory": {
+    "baseline_bytes": 17592320,
+    "job_ceiling_bytes": 10000000000,
+    "kernel_high_water_bytes": 366080000,
+    "max_live_processes": 6,
+    "measurement": "linux_procfs_tree_rss_wait4",
+    "measurement_verified": true,
+    "memory_stops": 0,
+    "observed_pids": [
+      4545,
+      4547,
+      4565,
+      4566,
+      4567,
+      4568,
+      4569
+    ],
+    "peak_bytes": 444833792,
+    "peak_members_rss_bytes": {
+      "4545": 18300928,
+      "4547": 281235456,
+      "4565": 16097280,
+      "4566": 26300416,
+      "4567": 43073536,
+      "4568": 59826176
+    },
+    "sample_interval_seconds": 0.02,
+    "sampled_peak_bytes": 444833792,
+    "samples": 591,
+    "swap_peak_bytes": 0
+  },
+  "verdicts": {
+    "lock": "INCONCLUSIVE",
+    "overall": "INCONCLUSIVE",
+    "recovery": "INCONCLUSIVE"
+  }
+}
