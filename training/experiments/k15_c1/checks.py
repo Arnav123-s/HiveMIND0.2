@@ -1,0 +1,216 @@
+"""Executable pre-flight. Run via run.py PREFLIGHT from a clean checkout."""
+import io
+import json
+import math
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import sys
+import time
+import unittest
+from unittest.mock import patch
+
+import torch
+from torch.nn import functional as F
+
+import decision as d
+from model import (END, STOP, Tasks, data, fingerprint, forward_time, holdout, key, lab,
+                   memory, restore, shift, start, state, stock, update, verified_data)
+from sources import sha
+
+RESULTS = {}
+
+
+class Checks(unittest.TestCase):
+    def test_boundaries(self):
+        streams, panels = data()
+        corpus = verified_data()
+        self.assertEqual((END, STOP), (408005, 424645))
+        RESULTS["archive_sha256"] = corpus.receipt["archive_sha256"]
+        for role in ("A", "B"):
+            raw = corpus.streams[role]
+            stream = streams[role]
+            self.assertEqual(stream.pos, 0)
+            for i in range(384):
+                w = stream.next()
+                self.assertEqual(bytes(w[:, 1:].byte().numpy()), raw[i*1024+1:(i+1)*1024+1])
+            self.assertEqual((stream.pos, stream.passes), (393216, 0))
+            self.assertLess(stream.pos, END)
+            self.assertEqual(bytes(panels[role].byte().numpy()), raw[END:STOP])
+            self.assertEqual(panels[role].shape, (256, 65))
+            RESULTS[role + "_reserve_sha256"] = sha(raw[END:STOP])
+
+    def test_causality(self):
+        m, tr = start(101, True)
+        x = torch.randint(256, (3, 64))
+        captured = []
+        m.blocks[0].qkv.register_forward_pre_hook(lambda _, args: captured.append(args[0]))
+        z = torch.nn.LayerNorm.forward(m.blocks[0].ln1, m.tok(x))
+        baseline = m(x)
+        q = captured.pop()
+        self.assertTrue(torch.equal(q[:, 0], z[:, 0]))
+        self.assertTrue(torch.equal(q[:, 1:, :16], z[:, :-1, :16]))
+        self.assertTrue(torch.equal(q[:, :, 16:], z[:, :, 16:]))
+        self.assertTrue(torch.equal(shift(z[:, :1]), z[:, :1]))
+        for t in range(1, 64):
+            future = x.clone()
+            future[:, t:] ^= 255
+            self.assertTrue(torch.equal(baseline[:, :t], m(future)[:, :t]))
+        other = x.clone()
+        other[1:] ^= 255
+        self.assertTrue(torch.equal(m(other)[0], baseline[0]))
+        m(x.flip(1))
+        self.assertTrue(torch.equal(m(x), baseline))
+        # Autograd must have no path from this logit to later positions/other rows.
+        derivative, = torch.autograd.grad(baseline[0, 30, 3], q)
+        self.assertTrue(derivative[0, :31].abs().sum() > 0)
+        self.assertFalse(derivative[0, 31:].any() or derivative[1:].any())
+        update(m, tr, x[:, :-1], x[:, 1:], 0)
+
+    def test_off_and_resume(self):
+        torch.manual_seed(101)
+        plain = stock.Tiny(3, 64)
+        ref = stock.BiVote(plain, seed=101, fast_sync=True, fast_ns3=True)
+        m, tr = start(101)
+        streams, _ = data()
+        for i in range(30):
+            w = streams["A"].next()
+            x, y = w[:, :-1], w[:, 1:]
+            loss, _, ref.margin_scale = stock.chunked_margin_gated_loss(plain, x, y)
+            ref.step(loss, done=i/768)
+            update(m, tr, x, y, i/768)
+            if i == 14:
+                buf = io.BytesIO()
+                torch.save(state(m, tr), buf)
+                buf.seek(0)
+                m, tr = start(404)
+                restore(m, tr, torch.load(buf, weights_only=True, map_location="cpu"))
+            self.assertEqual(fingerprint(state(plain, ref)), fingerprint(state(m, tr)))
+            self.assertTrue(torch.equal(plain(x), m(x)))
+        RESULTS["off_step30"] = fingerprint(state(m, tr))
+
+    def test_leakage_and_mask(self):
+        groups, banned = holdout()
+        self.assertEqual(len(banned), 2048)
+        self.assertEqual([len(g) for g in groups], [1000, 1048])
+        tasks = Tasks(101)
+        self.assertEqual(tasks.digest, Tasks(909).digest)
+        RESULTS["held_sha256"] = tasks.digest
+        p = groups[0][0][0][2:]
+        original = lab.gen_example
+        forced = iter([("R:"+p[::-1], p), ("C:"+p, p)])
+        with patch.object(lab, "gen_example", lambda t, r: next(forced, original(t, r))):
+            x, y = tasks.batch()
+        self.assertGreaterEqual(tasks.rejected, 2)
+        for row, target in zip(x.tolist(), y.tolist()):
+            pos = row.index(ord("="))
+            prompt = bytes(row[:pos]).decode()
+            self.assertNotIn(key(prompt), banned)
+            answer = prompt[2:] if prompt.startswith("C:") else prompt[2:][::-1]
+            self.assertEqual(target[:pos], [-100]*pos)
+            self.assertEqual([v for v in target if v != -100], lab.enc(answer)+[lab.NL])
+        # Audit actual accepted examples independently of the rejection predicate.
+        for _ in range(511):
+            x, _ = tasks.batch()
+            for row in x.tolist():
+                payload = bytes(row[2:row.index(61)]).decode()
+                self.assertTrue({payload, payload[::-1]}.isdisjoint(banned))
+        self.assertEqual(tasks.draws, 32768)
+
+    def test_power_and_bounds(self):
+        sd = dict(B_gain=.04, macro=2.718, copy=3., reverse=3.)
+        lock = d.plan(sd)
+        self.assertGreaterEqual(lock["joint_power_lower_bound"], .8)
+        prev = lock["n"] - 1
+        self.assertLess(sum(d.power(prev, v, sd[k]) for k, v in d.BARS.items())-1, .8)
+        self.assertEqual(d.plan(dict(sd, B_gain=.001, macro=1.51))["minimum"], 6)
+        self.assertGreater(-lock["component_floor_pp"]["copy"], 1.58)
+        with self.assertRaises(ValueError):
+            d.plan(dict(sd, macro=math.nan))
+        bounds = {k: d.limits([v]*5, 2.132) for k, v in
+                  dict(B_gain=.04, macro=4., copy=-1.7, reverse=9.7,
+                       A_penalty=0., excess_forgetting=0.).items()}
+        self.assertEqual(d.classify(bounds, lock, True), "PASS")
+        self.assertEqual(d.classify(bounds, lock, False), "KILL")
+        bounds["copy"] = d.limits([-9., -7., -3., -1., 0.], 2.132)
+        self.assertEqual(d.classify(bounds, lock, True), "INCONCLUSIVE")
+        bounds["copy"] = d.limits([-4.]*5, 2.132)
+        self.assertEqual(d.classify(bounds, lock, True), "KILL")
+
+    def test_receipt_gate(self):
+        from run import validate_locks, write, read
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                validate_locks(folder, {})
+            file = folder / "calibration.json"
+            receipt = dict(mode="CALIBRATE", status="PASS", context={}, lock=5)
+            with patch("builtins.print"):
+                write(file, receipt)
+            self.assertEqual(read(file, "CALIBRATE", {})[0]["lock"], 5)
+            with self.assertRaises(ValueError):
+                read(file, "CALIBRATE", {"cpu": "different"})
+            file.write_text(file.read_text().replace('"lock": 5', '"lock": 4'))
+            with self.assertRaises(ValueError):
+                read(file, "CALIBRATE", {})
+        with self.assertRaises(ValueError):
+            d.calibrate([])
+
+    def test_opcode_diagnostic(self):
+        models = [start(101), start(101, True)]
+
+        def zero(_, args):
+            z = shift(args[0])
+            z[:, 0, :16] = 0
+            return (z,)
+
+        models[0][0].blocks[0].qkv.register_forward_pre_hook(zero)
+        tasks = Tasks(101)
+        traces = [[], []]
+        for i in range(50):
+            x, y = tasks.batch()
+            for j, (model, trainer) in enumerate(models):
+                if i in (0, 9, 19, 29, 39, 49):
+                    with torch.no_grad():
+                        logits = model(x)
+                        point = [i+1]
+                        for op in ("C", "R"):
+                            take = x[:, 0] == ord(op)
+                            point.append(F.cross_entropy(logits[take].flatten(0, 1),
+                                                         y[take].flatten()).item())
+                        traces[j].append(point)
+                update(model, trainer, x, y, i/512)
+        z = models[0][0].blocks[0].ln1(models[0][0].tok(x)).detach()
+        ratio = (zero(None, [z])[0][:, 0].norm()/z[:, 0].norm()).item()
+        self.assertTrue(0 < ratio < 1)
+        RESULTS["opcode"] = dict(columns=["step", "copy_ce", "reverse_ce"],
+                                 norm_ratios=[ratio, 1.0], zero=traces[0], self_copy=traces[1])
+
+    def test_small_costs(self):
+        arms = [start(101), start(101, True)]
+        train, panels = data()
+        tasks = Tasks(101)
+        elapsed = {name: [0., 0.] for name in d.CAPS}
+        for i in range(64):
+            w = train["A"].next()
+            for phase, (x, y) in (("text", (w[:, :-1], w[:, 1:])), ("task", tasks.batch())):
+                for j in (i%2, 1-i%2):
+                    before = time.perf_counter()
+                    update(*arms[j], x, y, i/512)
+                    elapsed[phase][j] += time.perf_counter() - before
+        for i in range(20):
+            for j in (i%2, 1-i%2):
+                elapsed["forward"][j] += forward_time(arms[j][0], panels["B"][:1, :-1])
+        ratios = {name: b/a for name, (a, b) in elapsed.items()}
+        RESULTS["small"] = dict(ratios=ratios, seconds=elapsed, **memory())
+        print("small ratios", ratios, file=sys.stderr)
+        for name, cap in d.CAPS.items():
+            self.assertLessEqual(ratios[name], cap, name)
+
+
+if __name__ == "__main__":
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Checks)
+    names = [test._testMethodName for test in suite]
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful() or result.skipped or result.testsRun != len(names):
+        sys.exit(1)
+    print(json.dumps(dict(tests=names, **RESULTS), allow_nan=False))

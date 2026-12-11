@@ -1,0 +1,119 @@
+--- a/cpp/engine.cpp
++++ b/cpp/engine.cpp
+@@ -252,6 +252,8 @@
+                                    const std::string& shared_fp32_path,
+                                    const EngineConfig& cfg) {
+     cfg_ = cfg;
++    previous_.assign(cfg.byte_shift ? cfg.dim / 4 : 0, 0.f);
++    next_pos_ = 0;
+     set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
+ 
+     // 1. Load & parse p3_scales.json (which holds BOTH alpha scales and beta offsets).
+@@ -385,6 +387,8 @@
+ }
+ 
+ void BinaryTransformerEngine::reset_kv_cache() {
++    next_pos_ = 0;
++    std::fill(previous_.begin(), previous_.end(), 0.f);
+     std::fill(k_cache_.begin(), k_cache_.end(), 0.0f);
+     std::fill(v_cache_.begin(), v_cache_.end(), 0.0f);
+ }
+@@ -507,6 +511,15 @@
+     for (std::size_t l = 0; l < cfg_.layers; ++l) {
+         const auto& blk = blocks_[l];
+         layernorm_forward(blk.ln1, ws_h_.data(), 1, ws_ln_.data());
++        if (l == 0 && cfg_.byte_shift) {
++            if (pos && pos != next_pos_) throw std::runtime_error("Noncontiguous C1 cache");
++            if (pos == 0) {
++                std::copy_n(ws_ln_.begin(), d / 4, previous_.begin());
++            } else {
++                std::swap_ranges(previous_.begin(), previous_.end(), ws_ln_.begin());
++            }
++            next_pos_ = pos + 1;
++        }
+         qlinear_forward(blk.qkv, ws_ln_.data(), 1, ws_qkv_.data());
+ 
+         float* q = ws_qkv_.data();
+@@ -637,6 +650,14 @@
+     for (std::size_t l = 0; l < cfg_.layers; ++l) {
+         const auto& blk = blocks_[l];
+         layernorm_forward(blk.ln1, ws_h_.data(), seq_len, ws_ln_.data());
++        if (l == 0 && cfg_.byte_shift) {
++            // Save the unmodified tail, then shift backwards, leaving t=0 intact.
++            auto z = ws_ln_.data();
++            std::copy_n(z + (seq_len - 1) * d, d / 4, previous_.begin());
++            for (std::size_t t = seq_len - 1; t > 0; --t)
++                std::copy_n(z + (t - 1) * d, d / 4, z + t * d);
++            next_pos_ = seq_len;
++        }
+         qlinear_forward(blk.qkv, ws_ln_.data(), seq_len, ws_qkv_.data());
+ 
+         float* kc_layer = k_cache_.data() + l * cfg_.ctx * d;
+--- a/cpp/engine.h
++++ b/cpp/engine.h
+@@ -43,6 +43,7 @@
+     int bitplanes = 16; // 1..24 bit-planes for {0,1} binary GEMM decomposition
+     int num_threads = 1;
+     ExecBackend backend = ExecBackend::Auto;
++    bool byte_shift = false;
+ };
+ 
+ class BinaryTransformerEngine {
+@@ -58,6 +59,12 @@
+ 
+     void reset_kv_cache();
+ 
++    void set_byte_shift(bool on) {
++        cfg_.byte_shift = on;
++        previous_.assign(on ? cfg_.dim / 4 : 0, 0.f);
++        reset_kv_cache();
++    }
++
+     // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).
+     // Writes `vocab` (256) logits into `logits_out`.
+     void forward_step(std::uint8_t token, std::size_t pos, float* logits_out);
+@@ -84,6 +91,8 @@
+     bool active_avx512_ = false;
+     std::string packed_sha256_;
+ 
++    std::vector<float> previous_; // original LN1 quarter, per engine stream
++    std::size_t next_pos_ = 0;
+     std::vector<float> tok_weight_; // [vocab * dim]
+     std::vector<TransformerBlock> blocks_;
+     LayerNormParams lnf_;
+--- a/python/p3_engine.py
++++ b/python/p3_engine.py
+@@ -255,6 +255,7 @@
+     def __init__(self, packed_path, scales_path, shared_state_path=None, *,
+                  threads=1, backend="auto", bitorder=None, library_path=None,
+                  config=P3, verify_p3=True, expected_packed_sha256=None):
++        self.byte_shift = False
+         self.config = config
+         self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3,
+                                               expected_packed_sha256=expected_packed_sha256)
+@@ -324,6 +325,16 @@
+         out_cache = []
+         for i in range(c.layers):
+             x = self._ln(h, f"blocks.{i}.ln1")
++            if self.byte_shift and i == 0:
++                width = c.dim // 4
++                if make_cache:
++                    tail = x[:, -1:, :width].clone()
++                if cache is None:
++                    x[:, 1:, :width] = x[:, :-1, :width].clone()
++                else:
++                    if cache[0][2].shape != (b, 1, width):
++                        raise ValueError("C1 stream mismatch")
++                    x[:, :1, :width] = cache[0][2]
+             qkv = self._proj(4*i, x).view(b,t,3,c.heads,hd)
+             q,k,v = (qkv[:,:,j].transpose(1,2) for j in range(3))
+             q,k = _rotary(q,cos,sin),_rotary(k,cos,sin)
+@@ -331,7 +342,7 @@
+                 k = torch.cat((cache[i][0], k), dim=-2)
+                 v = torch.cat((cache[i][1], v), dim=-2)
+             if make_cache:
+-                out_cache.append((k,v))
++                out_cache.append((k,v,tail) if self.byte_shift and i == 0 else (k,v))
+             # With one new query, every cached key is in its causal past.
+             a = F.scaled_dot_product_attention(q,k,v,is_causal=(cache is None))
+             h = h+self._proj(4*i+1, a.transpose(1,2).reshape(b,t,c.dim))
