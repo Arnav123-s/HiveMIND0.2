@@ -57,6 +57,9 @@ def main():
             assert cell["execution_count"] is None and cell["outputs"] == []
             cell_trees[cell["id"]] = ast.parse(source, filename=f"{NOTEBOOK.name}:{cell['id']}")
             compile(source, f"{NOTEBOOK.name}:{cell['id']}", "exec")
+    assert ids[:2] == ["frozen-rules", "print-frozen-rules"]
+    assert list(cell_trees) == ["print-frozen-rules", "pinned-source-bundle", "launch-disabled", "report-only"]
+    assert p.FROZEN_TEXT in (ROOT / PACKAGE / "recalibration-note.md").read_text(encoding="utf-8")
     assert p.FROZEN_TEXT in "".join(notebook["cells"][0]["source"])
     first = cell_trees["print-frozen-rules"]
     assert literal_assignment(first, "FROZEN_TEXT") == p.FROZEN_TEXT
@@ -64,7 +67,17 @@ def main():
     assert literal_assignment(first, "PINNED_BASE_COMMIT") == p.BASE_COMMIT
     assert literal_assignment(first, "PILOT_SEED") == p.PILOT_SEED
     assert literal_assignment(first, "SEEDS_6") == p.SEEDS_6 and literal_assignment(first, "SEEDS_8") == p.SEEDS_8
-    assert any(ast.unparse(node) == "print(FROZEN_TEXT)" for node in calls(first, "print"))
+    assert ast.unparse(first.body[1]) == "print(FROZEN_TEXT)"
+    assert ast.unparse(first.body[0].targets[0]) == "FROZEN_TEXT"
+    assert p.PILOT_SEED == 181 and p.SEEDS_8 == (191, 193, 197, 199, 211, 223, 227, 229)
+    assert {p.PILOT_SEED, *p.SEEDS_8}.isdisjoint({17, 83, 97, 109, 127, 149, 167, 173, 179})
+    assert p.B_TRAIN_EXCEPTIONS == 160 and p.B_TRAIN_EXCEPTIONS % 4 == 0
+    sample = function(trees["fixture.py"], "sample")
+    thinning = next(n for n in sample.body if isinstance(n, ast.If) and "split_name" in ast.unparse(n.test))
+    assert ast.unparse(thinning.test) == "phase == 'B' and split_name == 'train'"
+    assert "B_TRAIN_EXCEPTIONS" in ast.unparse(thinning)
+    assert not calls(thinning, "permutation") and not calls(thinning, "choice")
+    print("PASS fresh disjoint grid and B training-only recalibration")
     assert literal_assignment(cell_trees["launch-disabled"], "RUN_R7") is False
     print(f"PASS notebook JSON v4.5, {len(notebook['cells'])} cells, {len(cell_trees)} compiled code cells, all outputs empty")
     print(f"PASS all {len(p.FROZEN_LINES)} frozen lines printed first; exact embedded source bundle and seed/hash pins; launch disabled")
@@ -87,8 +100,13 @@ def main():
     gate = ast.unparse(function(trees["decision.py"], "choose_grid"))
     for name in ("PILOT_SECONDS", "PILOT_EIGHT_ARM_SECONDS", "TOTAL_SECONDS", "ANALYSIS_RESERVE_SECONDS", "SEEDS_6", "SEEDS_8"):
         assert name in gate
-    assert p.PILOT_SECONDS == 288 and p.TOTAL_SECONDS == 3600 and p.ANALYSIS_RESERVE_SECONDS == 60
-    print("PASS fix 2: excluded pilot before any main grid; shared 288/3600 s caps and analysis reserve")
+    assert p.PILOT_SECONDS == 288 and p.TOTAL_SECONDS == 3353 and p.ANALYSIS_RESERVE_SECONDS == 60
+    assert p.TOTAL_SECONDS <= 0.932 * 3600 and p.TOTAL_SECONDS + 246.2 <= 3600
+    assert "self.start + TOTAL_SECONDS" in ast.unparse(function(trees["run.py"], "__init__"))
+    assert "CUDA_VISIBLE_DEVICES=''" in ast.unparse(function(trees["run.py"], "worker_env"))
+    assert calls(coordinator, "pin_cpu") and calls(trees["run.py"], "setitimer")
+    assert calls(coordinator, "print")[0].lineno < pilot_call.lineno
+    print("PASS fix 2: excluded pilot before any main grid, CPU only, 288/3353 s caps and analysis reserve")
     factors = {n: p.T_CRITICAL_95[n] / sqrt(n) for n in (6, 8)}
     assert isclose(factors[6], 1.050, abs_tol=0.001) and isclose(factors[8], 0.836, abs_tol=0.001)
     assert p.PILOT_SEED not in p.SEEDS_8 and p.SEEDS_8[:6] == p.SEEDS_6

@@ -30,11 +30,10 @@ BASE_HASHES = {
     ),
 }
 
-# The first six are exactly the review's proposed seeds. The two extensions
-# and the excluded calibration seed are predeclared, not selected by results.
-PILOT_SEED = 17
-SEEDS_6 = (83, 97, 109, 127, 149, 167)
-SEEDS_8 = (83, 97, 109, 127, 149, 167, 173, 179)
+# First nine consecutive primes above the previous maximum, in order.
+PILOT_SEED = 181
+SEEDS_8 = (191, 193, 197, 199, 211, 223, 227, 229)
+SEEDS_6 = SEEDS_8[:6]
 ARMS = ("R", "P", "H")
 PILOT_ORDER = ("R", "P", "H")
 ARM_ORDERS = (
@@ -49,6 +48,7 @@ T_CRITICAL_95 = {6: 2.570581835636314, 8: 2.3646242515927844}
 PHASES = ("A", "B", "C")
 INPUT_WIRES, EARLY_WIRES, LATE_WIRES = 32, 20, 12
 TRAIN_ROWS, GUARD_ROWS, ASSESS_ROWS = 1000, 100, 200
+B_TRAIN_EXCEPTIONS = 160
 CANDIDATES, VOTE_BUDGET = 128, 3000
 CHECKPOINTS = (250, 500, 750, 1000)
 WIDTHS = (2, 4, 6)
@@ -59,7 +59,7 @@ MASTERY_PP = 90
 A_MIN_PP, LEARN_MIN_PP, LEARN_MAX_PP, LEARN_GAIN_PP = 60, 40, 90, 5
 PRIMARY_GAIN_PP, RETENTION_MARGIN_PP = 3, -2
 TIME_RATIO_LIMIT = 1.10
-TOTAL_SECONDS = 3600
+TOTAL_SECONDS = 3353  # floor(3600 - 246.2), also below 0.932 h
 PILOT_SECONDS = 288  # 0.08 CPU-hour; strictly within five minutes
 PILOT_EIGHT_ARM_SECONDS = 120
 ARM_WALL_SECONDS = 180
@@ -67,13 +67,11 @@ RSS_LIMIT_BYTES = 10_000_000_000  # strictly below this byte count
 ANALYSIS_RESERVE_SECONDS = 60
 RETENTION_ENDPOINTS = ("A_after_B", "A_after_C", "B_after_C")
 
-# Canonical final wording: the review's decision table with ONLY the gate's
-# required amendments, plus the operational calibration / resource validity
-# lines. The notebook displays and prints these exact strings before launch.
+# Printed verbatim before launch and stored in the run ledger.
 FROZEN_LINES = (
-    "Validity: Require identical A-state and split hashes within each triple. In at least seven of eight R seeds (or five of six on the fallback), require A-end accuracy ≥60% and both B-exception and C end accuracy in [40%, 90%], each ≥5 points above its own phase start. Chance is 25%. This checks that random can learn both new distributions and leaves room to improve. Use a single predeclared look after all eight triples (or all six on the fallback). A failed data or learnability gate yields UNRESOLVED. Check these gates on all chosen seeds before issuing a performance verdict.",
-    "Validity (calibration): Run one excluded seed (17) first, for at most 288 s (0.08 CPU-hour) within the same 1.0 CPU-hour total budget. Verify all three charged A-to-C wall times and R's learnability gate. Use eight paired seeds only if each pilot arm is ≤120 s and the projected grid fits the remaining budget; otherwise use the six predeclared seeds only if the completed, learnable pilot demonstrates that the six-seed grid fits. An incomplete, unlearnable, over-limit or unaffordable pilot yields UNRESOLVED, without a main grid.",
-    "Validity (resources): CPU only, one named CPU, one thread. Include the pilot, setup and final analysis in the 1.0 CPU-hour cap. Use the same per-arm limits for R, P and H. A logged P-only time/RAM breach can be judged only with both matched controls inside their limits, verified pairing, and the random-arm learnability gate checked over the entire chosen seed set.",
+    "Validity: Verify identical A-state and data/split hashes within every triple. Require ≥7/8 R seeds (≥5/6 on fallback) with A-end ≥60%, B-exception and whole-C ends each in [40%, 90%] and each ≥5 pp above its own start. Use all selected seeds in one paired look. Failed validity gives UNRESOLVED without intervals.",
+    f"Validity (calibration): Exclude pilot {PILOT_SEED} (R/P/H, ≤288 s including setup). Require complete pairing, all arms within limits and R learnable. Choose eight if max charged pilot arm wall ≤120 s and the projection fits, else six if it fits. Require elapsed + 3 × n × max pilot wall + 60 ≤ {TOTAL_SECONDS} s. Otherwise stop UNRESOLVED.",
+    f"Validity (resources): One named CPU, one thread, zero GPU. Setup, pilot, grid and analysis share {TOTAL_SECONDS} s (≤0.932 CPU-hour). Charge A to each arm. Require ≤180 s wall and peak RSS <10,000,000,000 bytes per arm. A logged main P-only breach is eligible for KILL only with both controls within limits, verified pairing and full-grid R validity.",
     "PASS: Against each control, the primary gain's 95% lower bound is ≥+3 points. Mean gains on B and C separately are nonnegative. At all three retention endpoints, the P−control difference's 95% lower bound is ≥−2 points. P's median paired training-time ratio is ≤1.10 against each control. Every P run finishes within 180 s end to end and below 10,000,000,000 bytes peak RSS.",
     "KILL: Either control rules out the material gain (primary 95% upper bound <+3 points), or any retention endpoint's upper bound is <−2 points against either control. Also kill for this CPU budget if P exceeds the 1.10 median time ratio against either control. A logged P-only time/RAM breach with both matched controls inside their limits is sufficient for a resource kill, even when that P run has no final accuracy. A win over R with a ruled-out gain over H closes the ordering claim.",
     "UNRESOLVED: Any other interval pattern, shared resource failure, incomplete pairing for reasons other than the specified P-only breach, or exhausted overall budget. Publish all eight seed results or identify missing pairs (all six on the fallback). No replacement seeds, changed floor, extra looks or post-run threshold selection.",
@@ -83,7 +81,8 @@ SCOPE = (
     "During B/C, the pyramid should learn new structure faster than both the original four-wire random baseline and a random schedule with the same mix of widths. "
     "This tests small-to-large arity scheduling, including front-loading the motif-matched two-wire proposals, not a claim that six-wire proposals caused the gain. "
     "The 32-wire fixture keeps twelve two-bit motifs and two noncolliding selector wires, a 6.3× distractor reduction (38 → 6) from the 64-wire fixture, increasing the signal-wire share from 40.6% to 81.3%. "
-    "It is a deliberately easier synthetic fixture; indefinite retention, full-trainer transfer and performance on other devices remain open."
+    f"B has {B_TRAIN_EXCEPTIONS}/1,000 training exceptions, 30/100 guard exceptions and 60/200 assessment exceptions. "
+    "This synthetic test leaves indefinite retention, full-trainer transfer and performance on other devices open."
 )
 
 
@@ -97,11 +96,12 @@ def assert_frozen():
     if not __debug__:
         raise RuntimeError("Run R7 without -O: frozen assertions must be enabled")
     assert BASE_COMMIT == "0280e1adb7178a418d8508bb14fea0ec1e47cb54"
-    assert PILOT_SEED == 17
-    assert SEEDS_6 == (83, 97, 109, 127, 149, 167)
-    assert SEEDS_8 == (83, 97, 109, 127, 149, 167, 173, 179)
-    assert SEEDS_6 == SEEDS_8[:6] and len(set(SEEDS_8)) == 8
-    assert not set(SEEDS_8) & {PILOT_SEED, 11, 23, 37, 53, 71}
+    assert PILOT_SEED == 181
+    assert SEEDS_8 == (191, 193, 197, 199, 211, 223, 227, 229)
+    grid = {PILOT_SEED, *SEEDS_8}
+    assert SEEDS_6 == SEEDS_8[:6] and len(grid) == 9
+    assert grid.isdisjoint({17, 83, 97, 109, 127, 149, 167, 173, 179, 11, 23, 37, 53, 71})
+    assert B_TRAIN_EXCEPTIONS == 160
     assert len(set(ARM_ORDERS[:6])) == 6 and len(ARM_ORDERS) == 8
     assert all(set(order) == set(ARMS) and len(order) == 3 for order in ARM_ORDERS)
     assert LEARNABILITY_REQUIRED == {6: 5, 8: 7}
@@ -115,7 +115,7 @@ def assert_frozen():
         (250, 500, 750, 1000), (4,), ((2, 2, 2, 4, 6), (2, 4, 4, 4, 6), (2, 4, 6, 6, 6)),
     )
     assert (TOTAL_SECONDS, PILOT_SECONDS, PILOT_EIGHT_ARM_SECONDS, ARM_WALL_SECONDS,
-            RSS_LIMIT_BYTES, ANALYSIS_RESERVE_SECONDS) == (3600, 288, 120, 180, 10_000_000_000, 60)
+            RSS_LIMIT_BYTES, ANALYSIS_RESERVE_SECONDS) == (3353, 288, 120, 180, 10_000_000_000, 60)
 
 
 def verify_base_hashes(root):

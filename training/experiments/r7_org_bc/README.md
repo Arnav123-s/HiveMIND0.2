@@ -1,6 +1,8 @@
-# R7 — scheduled placement during B/C
+# R7 — recalibrated scheduled placement during B/C
 
-**Frozen build only. No pilot or main experiment has been run.** This is an
+**Frozen build only.** The previous run at `bc7c077` was UNRESOLVED.
+See [the recalibration note](recalibration-note.md) for the new fixture,
+budget and frozen lines. No recalibrated pilot or main run has started. This is an
 isolated test of the organization claim, not a change to production training.
 It starts from the [original v3 CPU integer-vote harness](https://github.com/Arnav123-s/HiveMIND0.2/blob/0280e1adb7178a418d8508bb14fea0ec1e47cb54/training/experiments/switch_org/REPORT.md).
 The original `switch_org` files are untouched; the runner verifies the pinned
@@ -24,7 +26,7 @@ If authorized to run later from a complete checkout instead of the notebook:
 ```sh
 # This command STARTS the calibration and, if valid, the frozen main grid.
 # Do not issue it for build-only verification.
-python -m training.experiments.r7_org_bc.run --execute --output runs/r7_org_bc_frozen
+python -m training.experiments.r7_org_bc.run --execute --output runs/r7_org_bc_recal
 ```
 
 The output directory must be new. No automatic resumes, seed replacements,
@@ -33,16 +35,16 @@ uses no GPU, external APIs or production generation/workflow.
 
 ## Frozen design and accounting
 
-- **Pilot:** excluded seed **17**, R/P/H order. It trains the same common A
+- **Pilot:** excluded seed **181**, R/P/H order. It trains the same common A
   prefix and all three B/C arms as a main triple, within **288 s** (0.08 h)
-  including setup, inside the hard **3,600 s** cap. Every pilot arm must
+  including setup, inside the hard **3,353 s** cap. Every pilot arm must
   finish within 180 s charged A-to-C wall and below 10,000,000,000 bytes RSS;
   R must pass the full learnability gate. An incomplete, invalid or over-limit
   pilot stops with UNRESOLVED; it contributes no main observations.
-- **Grid:** `(83, 97, 109, 127, 149, 167, 173, 179)` if the longest charged
-  pilot arm time is ≤120 s and `elapsed + 8*3*max_pilot_wall + 60 ≤ 3600`.
-  Otherwise use exactly `(83, 97, 109, 127, 149, 167)` if the pilot is valid
-  and `elapsed + 6*3*max_pilot_wall + 60 ≤ 3600`; otherwise stop. Projection
+- **Grid:** `(191, 193, 197, 199, 211, 223, 227, 229)` if the longest charged
+  pilot arm time is ≤120 s and `elapsed + 8*3*max_pilot_wall + 60 ≤ 3353`.
+  Otherwise use exactly `(191, 193, 197, 199, 211, 223)` if the pilot is valid
+  and `elapsed + 6*3*max_pilot_wall + 60 ≤ 3353`; otherwise stop. Projection
   deliberately charges A three times and uses the slowest measured arm.
   The first six main seeds use all six arm orders once. The additional two
   use R/P/H and P/H/R. Seeds and orders are frozen before execution.
@@ -58,7 +60,7 @@ uses no GPU, external APIs or production generation/workflow.
   coordinator samples worker high-water RSS, terminates logged cap breaches
   and obtains exact per-worker Linux `wait4` peak RSS, including terminated
   workers. Charged peak is the maximum of the common A and arm worker peaks.
-  A 60 s reserve **inside** the hour is for final analysis and the ledger;
+  A 60 s reserve **inside** the remaining budget is for final analysis and the ledger;
   the overall cutoff prevents launching or continuing training beyond it.
   `timing.json` measures both elapsed wall and actual process/child CPU seconds.
 - **Measurements:** A stays random; R/P/H differ only in width profiles.
@@ -67,7 +69,9 @@ uses no GPU, external APIs or production generation/workflow.
   H shuffles P's 1,000 whole row profiles separately within B and C. The
   pinned third boundaries are 334/333/333 rows. Actual 2/4/6 proposals and
   accepts are logged by third (not merely the scheduled mixture). The pinned
-  data grammar is retained, on 32 instead of 64 wires. The 6.3× distractor
+  data grammar is retained on 32 wires. B training has 160 exceptions
+  among 1,000 rows (40 per class). Guard and assessment keep 30/100
+  and 60/200 exceptions. The 6.3× distractor
   reduction (38 → 6) limits interpretation to the easier synthetic fixture;
   the test includes front-loading motif-matched two-wire proposals. It cannot
   establish late six-wire efficacy, indefinite retention or trainer transfer.
@@ -113,4 +117,10 @@ python -B -m training.experiments.r7_org_bc.build_notebook
 ```
 
 Neither packaging nor static checking imports the learner or generates data.
-The calibration, training, learnability and timing outcomes remain unmeasured.
+The separate NumPy pre-flight below decodes B inputs on three non-record
+seeds and checks decision boundaries on fabricated records. It never loads
+the learner. Recalibrated learnability and timing remain unmeasured.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -B -m training.experiments.r7_org_bc.check_preflight
+```

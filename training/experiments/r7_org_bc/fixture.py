@@ -1,16 +1,16 @@
 """32-wire version of the pinned v3 switch_org.data fixture.
 
-Only the layout dimensions/packing change. The original stratification,
-activation rules and selector-domain conditioning are kept. Split and
-fingerprint are imported from the unchanged pinned harness.
+Thin only the B training exceptions before activating motifs. Keep the
+original selector conditioning and every other R7 split for a given seed.
+Split and fingerprint come from the unchanged pinned harness.
 """
 import hashlib
 
 import numpy as np
 
 from training.experiments.switch_org.data import Split, fingerprint, pack
-from .protocol import (ASSESS_ROWS, EARLY_WIRES, GUARD_ROWS, INPUT_WIRES,
-                       PHASES, TRAIN_ROWS)
+from .protocol import (ASSESS_ROWS, B_TRAIN_EXCEPTIONS, EARLY_WIRES, GUARD_ROWS,
+                       INPUT_WIRES, PHASES, TRAIN_ROWS)
 
 
 def rule_layout(seed):
@@ -51,11 +51,18 @@ def generate(seed):
     assert len(set(selector)) == 2 and not set(selector) & set(motifs.ravel())
     assert INPUT_WIRES - len(set(motifs.ravel()) | set(selector)) == 6
 
-    def sample(phase, n):
+    def sample(phase, split_name, n):
         # This is the v3 stratified sampling/label logic, with 32 raw bits.
         m = 0 if phase == "A" else round(n * (0.3 if phase == "B" else 0.5))
         kind = np.concatenate((np.zeros(n-m, dtype=np.int64), np.ones(m, dtype=np.int64)))
         cls = np.concatenate((rng.permutation(np.arange(n-m) % 4), rng.permutation(np.arange(m) % 4)))
+        if phase == "B" and split_name == "train":
+            # Keep the original permutations and RNG position. Convert the
+            # excess to ordinary stays before setting domains, bits or labels.
+            # The final independent shuffle mixes both kinds across thirds.
+            for c in range(4):
+                ix = np.flatnonzero((kind == 1) & (cls == c))
+                kind[ix[B_TRAIN_EXCEPTIONS // 4:]] = 0
         x = rng.integers(0, 2, (n, INPUT_WIRES), dtype=np.uint8)
         for j, wires in enumerate(motifs):
             code = int(patterns[j] @ weights)
@@ -98,14 +105,18 @@ def generate(seed):
         order = rng.permutation(n)
         return Split(pack32(x[order]), y[order], kind[order], composition[order])
 
-    data = {p: {s: sample(p, n) for s, n in (("train", TRAIN_ROWS), ("guard", GUARD_ROWS),
-                                             ("test", ASSESS_ROWS))} for p in PHASES}
+    sizes = (("train", TRAIN_ROWS), ("guard", GUARD_ROWS), ("test", ASSESS_ROWS))
+    data = {p: {s: sample(p, s, n) for s, n in sizes} for p in PHASES}
     for p in PHASES:
-        for s, n in (("train", TRAIN_ROWS), ("guard", GUARD_ROWS), ("test", ASSESS_ROWS)):
+        for s, n in sizes:
             split = data[p][s]
             assert all(len(a) == n for a in (split.x, split.y, split.kind, split.composition))
             assert set(split.y) == set(range(4))
-            assert split.kind.sum() == round(n * {"A": 0, "B": 0.3, "C": 0.5}[p])
+            if p == "B" and s == "train":
+                assert np.all(np.bincount(split.y[split.kind == 1], minlength=4) == B_TRAIN_EXCEPTIONS // 4)
+                assert split.kind.sum() == B_TRAIN_EXCEPTIONS
+            else:
+                assert split.kind.sum() == round(n * {"A": 0, "B": 0.3, "C": 0.5}[p])
             assert np.all((split.x >= 0) & (split.x < (1 << INPUT_WIRES)))
             if p == "C":
                 assert (split.composition[split.kind == 0] == -1).all()

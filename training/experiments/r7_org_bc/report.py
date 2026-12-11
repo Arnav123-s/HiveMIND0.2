@@ -32,7 +32,7 @@ def render(summary):
     lines = [f"# R7: {decision['verdict']}", "", summary["scope"], "",
              f"Pinned base: `{summary['base']['commit']}`. CPU: {summary['cpu']['model']} "
              f"(logical CPU {summary['cpu']['logical_cpu']}, one thread; 0 GPU-hours).", "",
-             "## Excluded calibration (seed 17)", "", selection["reason"],
+             f"## Excluded calibration (seed {selection['pilot_seed']})", "", selection["reason"],
              f"Pilot elapsed including setup: {number(selection['elapsed_seconds'])} s.",
              f"Selected main seeds: {selection['selected_seeds'] or 'none'}.",
              f"Projected total seconds (including pilot and analysis reserve): {selection['projected_seconds'] or 'not available'}.",

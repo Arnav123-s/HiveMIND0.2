@@ -37,7 +37,7 @@ class Budget:
         self.cpu_start = cpu_seconds()
         self.deadline = self.start + TOTAL_SECONDS
         # Reserve time for a single final analysis and publication of missing
-        # pairs. This reserve is inside, not additional to, the 1 h cap.
+        # pairs. This reserve is inside, not additional to, the remaining cap.
         self.work_deadline = self.deadline - ANALYSIS_RESERVE_SECONDS
         self.pilot_deadline = min(self.start + PILOT_SECONDS, self.work_deadline)
 
@@ -288,7 +288,7 @@ def main(argv=None):
     budget = Budget()
 
     def expire(_signum, _frame):
-        raise HardBudgetExpired("Overall 1.0 CPU-hour cap reached; partial run is UNRESOLVED")
+        raise HardBudgetExpired(f"Overall {TOTAL_SECONDS} s cap reached. Partial run is UNRESOLVED")
 
     prior_handler = signal.signal(signal.SIGALRM, expire)
     # The work cutoff leaves 60 s for the report. An independent hard alarm
