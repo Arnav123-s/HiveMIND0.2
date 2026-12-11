@@ -1,0 +1,121 @@
+{
+  "status": "PASS",
+  "triton": "3.5.1",
+  "target": "sm75",
+  "gpu_launched": false,
+  "kernel_source_sha256": "30f47f27d7175d1954d0e7f955da8db3dafc2faac63e1f1940de22574953fc83",
+  "variants": [
+    {
+      "shape": [
+        2304,
+        768
+      ],
+      "strides": [
+        1,
+        2304
+      ],
+      "margin": false,
+      "sm": 75,
+      "cubin_bytes": 33840,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        2304,
+        768
+      ],
+      "strides": [
+        1,
+        2304
+      ],
+      "margin": true,
+      "sm": 75,
+      "cubin_bytes": 34224,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        768,
+        768
+      ],
+      "strides": [
+        768,
+        1
+      ],
+      "margin": false,
+      "sm": 75,
+      "cubin_bytes": 34480,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        768,
+        768
+      ],
+      "strides": [
+        768,
+        1
+      ],
+      "margin": true,
+      "sm": 75,
+      "cubin_bytes": 34864,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        3072,
+        768
+      ],
+      "strides": [
+        1,
+        3072
+      ],
+      "margin": false,
+      "sm": 75,
+      "cubin_bytes": 33840,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        3072,
+        768
+      ],
+      "strides": [
+        1,
+        3072
+      ],
+      "margin": true,
+      "sm": 75,
+      "cubin_bytes": 34224,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        768,
+        3072
+      ],
+      "strides": [
+        3072,
+        1
+      ],
+      "margin": false,
+      "sm": 75,
+      "cubin_bytes": 34480,
+      "no_fp32_fma": true
+    },
+    {
+      "shape": [
+        768,
+        3072
+      ],
+      "strides": [
+        3072,
+        1
+      ],
+      "margin": true,
+      "sm": 75,
+      "cubin_bytes": 34864,
+      "no_fp32_fma": true
+    }
+  ]
+}

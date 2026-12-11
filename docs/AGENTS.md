@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 04:15 R: claim chassis-margin-gate. Port the opt-in margin gate from a90dd07 onto e3c9683; compare 30-step state digests, gated smoke, and focused tests.
 
 - 2026-12-11 09:05 S: claim S-W7-bivote-fuse. Fuse only the BiVote evidence/flip update behind an off switch; compare exact counters, packed bits, flip totals and RNG across 200 steps against cb3909e, and prepare (not run) the paired T4 timing notebook.
+
+- 2026-12-11 09:20 S: S-W7 fused BiVote on 19a11d4, --bivote-fuse independent/default off. Exact 200-step CPU parity against cb3909e PASS with flag on (and off), 201/201 checkpoints, zero evidence/packed-bit/flip/RNG differences, 291518 flips all, 9600 fused updates. Also PASS with margin gate enabled. T4 SM75 offline compile 8/8; no actual CUDA execution or race. 35 focused tests passed, 8 CUDA skipped; full suite exits 2 on same four pre-existing collection errors as base. Unrun paired notebook and receipts in training/experiments/BIVOTE_FUSE.md.
