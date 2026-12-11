@@ -1,0 +1,1115 @@
+{
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "suite": "threads",
+  "hashes": {
+    "p3b_packed_weights.bin": "6fe8152f81b45f0b2d89950a6236c527bcb3728ff079f2bdc0e3b3bd7cf88dfe",
+    "p3b_scales.json": "74f3fcb797a05ceb377b01f311f67017c73f5e0adf24909a3e909f5f9d8ab824",
+    "p3b_fp32_tensors.npz": "e47617067f5ab5dfa9c7277bf500a057b737d8977621e57c0d96dc1960e3a4c3",
+    "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c"
+  },
+  "avx512": true,
+  "cpu_ids": [
+    0,
+    2,
+    4,
+    1
+  ],
+  "sweeps": [
+    {
+      "cores": 1,
+      "affinity": [
+        0
+      ],
+      "peak_rss_mib": 79.41796875,
+      "max_cold_s": 0.36012363,
+      "passed": true,
+      "decode_sha256": "907d554ce1b9aeee6f622ad6d056b7a5aaef74bd14ef4143a61725eb4675003e",
+      "prefill_sha256": "056b942f184c5e933956c0bfc8c9d239c4c4cd612cca5679e582fcac107e6280",
+      "scores": {
+        "decode": {
+          "best": "avx512/1",
+          "best_tok_s": 315.84597674,
+          "auto_tok_s": 306.66493813,
+          "ratio": 0.9709319121150062,
+          "choices": [
+            "avx512/1",
+            "avx512/1",
+            "avx512/1",
+            "avx512/1",
+            "avx512/1"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 137.16760137,
+            "avx512/1": 315.84597674
+          },
+          "passed": true
+        },
+        "prefill": {
+          "best": "avx512/1",
+          "best_tok_s": 300.29236007,
+          "auto_tok_s": 307.75773913,
+          "ratio": 1.0248603696020098,
+          "choices": [
+            "avx512/1",
+            "avx512/1",
+            "avx512/1",
+            "avx512/1",
+            "avx512/1"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 137.20926702,
+            "avx512/1": 300.29236007
+          },
+          "passed": true
+        }
+      },
+      "runs": {
+        "scalar/1": [
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 137.16760137,
+            "prefill_tok_s": 136.77192375,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 131.1413246,
+            "prefill_tok_s": 137.20926702,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 113.93282684,
+            "prefill_tok_s": 138.98116146,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 137.61513975,
+            "prefill_tok_s": 138.56237367,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 140.96283931,
+            "prefill_tok_s": 134.91735734,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          }
+        ],
+        "avx512/1": [
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 317.41412906,
+            "prefill_tok_s": 304.12705004,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41015625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 312.87985952,
+            "prefill_tok_s": 299.5014385,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 296.60373774,
+            "prefill_tok_s": 309.79222011,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41015625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 317.20768734,
+            "prefill_tok_s": 300.29236007,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 315.84597674,
+            "prefill_tok_s": 299.05301615,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          }
+        ],
+        "auto": [
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 304.04842653,
+            "prefill_tok_s": 303.37028477,
+            "tune_s": 0.3522502,
+            "probes": 73,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 299.00484274,
+            "prefill_tok_s": 304.39076726,
+            "tune_s": 0.35377256,
+            "probes": 73,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 310.6546032,
+            "prefill_tok_s": 307.75773913,
+            "tune_s": 0.35171858,
+            "probes": 74,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 306.66493813,
+            "prefill_tok_s": 307.87035297,
+            "tune_s": 0.36012363,
+            "probes": 70,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 310.84725301,
+            "prefill_tok_s": 309.35389842,
+            "tune_s": 0.35047531,
+            "probes": 66,
+            "peak_rss_mib": 79.41796875
+          }
+        ]
+      }
+    },
+    {
+      "cores": 2,
+      "affinity": [
+        0,
+        2
+      ],
+      "peak_rss_mib": 79.484375,
+      "max_cold_s": 0.70852647,
+      "passed": true,
+      "decode_sha256": "907d554ce1b9aeee6f622ad6d056b7a5aaef74bd14ef4143a61725eb4675003e",
+      "prefill_sha256": "056b942f184c5e933956c0bfc8c9d239c4c4cd612cca5679e582fcac107e6280",
+      "scores": {
+        "decode": {
+          "best": "avx512/2",
+          "best_tok_s": 396.34716421,
+          "auto_tok_s": 406.38155045,
+          "ratio": 1.0253171642088081,
+          "choices": [
+            "avx512/2",
+            "avx512/2",
+            "avx512/2",
+            "avx512/2",
+            "avx512/2"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 136.44226893,
+            "scalar/2": 203.29049457,
+            "avx512/1": 301.24780713,
+            "avx512/2": 396.34716421
+          },
+          "passed": true
+        },
+        "prefill": {
+          "best": "avx512/2",
+          "best_tok_s": 573.10457867,
+          "auto_tok_s": 583.20135052,
+          "ratio": 1.0176176778650616,
+          "choices": [
+            "avx512/2",
+            "avx512/2",
+            "avx512/2",
+            "avx512/2",
+            "avx512/2"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 136.95503879,
+            "scalar/2": 266.53687223,
+            "avx512/1": 303.41573116,
+            "avx512/2": 573.10457867
+          },
+          "passed": true
+        },
+        "scalar_decode": {
+          "best": "scalar/2",
+          "best_tok_s": 203.29049457,
+          "auto_tok_s": 203.76969964,
+          "ratio": 1.0023572428755885,
+          "choices": [
+            "scalar/2",
+            "scalar/2",
+            "scalar/2",
+            "scalar/2",
+            "scalar/2"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 136.44226893,
+            "scalar/2": 203.29049457
+          },
+          "passed": true
+        }
+      },
+      "runs": {
+        "scalar/1": [
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 139.86362384,
+            "prefill_tok_s": 132.13773879,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 136.29917172,
+            "prefill_tok_s": 137.9322787,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 140.89988502,
+            "prefill_tok_s": 128.17785385,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 136.030225,
+            "prefill_tok_s": 136.95503879,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 136.44226893,
+            "prefill_tok_s": 137.85421994,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          }
+        ],
+        "scalar/2": [
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 203.29049457,
+            "prefill_tok_s": 270.04741601,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 199.09344294,
+            "prefill_tok_s": 274.0925929,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 187.19612192,
+            "prefill_tok_s": 260.54912321,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 207.97282662,
+            "prefill_tok_s": 266.53687223,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 209.14144973,
+            "prefill_tok_s": 264.8450089,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          }
+        ],
+        "avx512/1": [
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 298.19210437,
+            "prefill_tok_s": 305.02512783,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 315.6260483,
+            "prefill_tok_s": 305.76965237,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 312.97766803,
+            "prefill_tok_s": 294.42541549,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 301.24780713,
+            "prefill_tok_s": 303.41573116,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 296.41886138,
+            "prefill_tok_s": 300.77184311,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          }
+        ],
+        "avx512/2": [
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 396.34716421,
+            "prefill_tok_s": 573.10457867,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 409.40744487,
+            "prefill_tok_s": 592.08423072,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 394.41329589,
+            "prefill_tok_s": 595.05696938,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 355.33305981,
+            "prefill_tok_s": 564.20158674,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 399.95620355,
+            "prefill_tok_s": 562.9659634,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          }
+        ],
+        "auto": [
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 392.60165853,
+            "prefill_tok_s": 573.90132392,
+            "tune_s": 0.695893,
+            "probes": 189,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 374.11115446,
+            "prefill_tok_s": 576.89405281,
+            "tune_s": 0.70852647,
+            "probes": 191,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 406.38155045,
+            "prefill_tok_s": 583.20135052,
+            "tune_s": 0.70177759,
+            "probes": 197,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 411.84438386,
+            "prefill_tok_s": 600.6857809,
+            "tune_s": 0.69887496,
+            "probes": 195,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 407.64090196,
+            "prefill_tok_s": 594.46102695,
+            "tune_s": 0.70551659,
+            "probes": 203,
+            "peak_rss_mib": 79.484375
+          }
+        ],
+        "scalar/auto": [
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 194.85309702,
+            "prefill_tok_s": 263.43116829,
+            "tune_s": 0.35584824,
+            "probes": 52,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 203.76969964,
+            "prefill_tok_s": 260.15534371,
+            "tune_s": 0.35203802,
+            "probes": 51,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 194.45374516,
+            "prefill_tok_s": 269.44402849,
+            "tune_s": 0.3491979,
+            "probes": 53,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 212.13504012,
+            "prefill_tok_s": 268.1622021,
+            "tune_s": 0.36225585,
+            "probes": 54,
+            "peak_rss_mib": 79.484375
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 207.14443386,
+            "prefill_tok_s": 270.56132021,
+            "tune_s": 0.35791491,
+            "probes": 49,
+            "peak_rss_mib": 79.484375
+          }
+        ]
+      }
+    },
+    {
+      "cores": 4,
+      "affinity": [
+        0,
+        2,
+        4,
+        1
+      ],
+      "peak_rss_mib": 79.52734375,
+      "max_cold_s": 1.1747991,
+      "passed": true,
+      "decode_sha256": "907d554ce1b9aeee6f622ad6d056b7a5aaef74bd14ef4143a61725eb4675003e",
+      "prefill_sha256": "056b942f184c5e933956c0bfc8c9d239c4c4cd612cca5679e582fcac107e6280",
+      "scores": {
+        "decode": {
+          "best": "avx512/4",
+          "best_tok_s": 465.64839996,
+          "auto_tok_s": 463.49457605,
+          "ratio": 0.9953745703621336,
+          "choices": [
+            "avx512/4",
+            "avx512/4",
+            "avx512/4",
+            "avx512/4",
+            "avx512/3"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.9879126737888855
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 136.11710545,
+            "scalar/2": 199.4434863,
+            "scalar/3": 236.35738787,
+            "scalar/4": 271.80527651,
+            "avx512/1": 304.08650221,
+            "avx512/2": 391.80421794,
+            "avx512/3": 460.01995585,
+            "avx512/4": 465.64839996
+          },
+          "passed": true
+        },
+        "prefill": {
+          "best": "avx512/4",
+          "best_tok_s": 1085.35659312,
+          "auto_tok_s": 1044.70033812,
+          "ratio": 0.9625411083714631,
+          "choices": [
+            "avx512/4",
+            "avx512/4",
+            "avx512/4",
+            "avx512/4",
+            "avx512/3"
+          ],
+          "choice_ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.7618083141257362
+          ],
+          "fixed_tok_s": {
+            "scalar/1": 135.55455656,
+            "scalar/2": 268.09096134,
+            "scalar/3": 374.43333281,
+            "scalar/4": 487.07826318,
+            "avx512/1": 299.81985664,
+            "avx512/2": 589.47410809,
+            "avx512/3": 826.83367643,
+            "avx512/4": 1085.35659312
+          },
+          "passed": true
+        }
+      },
+      "runs": {
+        "scalar/1": [
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 138.91607407,
+            "prefill_tok_s": 134.1738775,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 136.11710545,
+            "prefill_tok_s": 138.07590598,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4140625
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 137.75577781,
+            "prefill_tok_s": 135.55455656,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 135.53970699,
+            "prefill_tok_s": 134.44110094,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "scalar/1",
+            "prefill_choice": "scalar/1",
+            "decode_tok_s": 135.5228397,
+            "prefill_tok_s": 139.6629991,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          }
+        ],
+        "scalar/2": [
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 198.55585102,
+            "prefill_tok_s": 269.71464543,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 205.87269142,
+            "prefill_tok_s": 268.09096134,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4765625
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 206.03261534,
+            "prefill_tok_s": 267.33730388,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 199.4434863,
+            "prefill_tok_s": 272.76079184,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4765625
+          },
+          {
+            "decode_choice": "scalar/2",
+            "prefill_choice": "scalar/2",
+            "decode_tok_s": 188.90052593,
+            "prefill_tok_s": 265.20226287,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4765625
+          }
+        ],
+        "scalar/3": [
+          {
+            "decode_choice": "scalar/3",
+            "prefill_choice": "scalar/3",
+            "decode_tok_s": 232.61730332,
+            "prefill_tok_s": 369.59542042,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48828125
+          },
+          {
+            "decode_choice": "scalar/3",
+            "prefill_choice": "scalar/3",
+            "decode_tok_s": 247.21573138,
+            "prefill_tok_s": 374.43333281,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48828125
+          },
+          {
+            "decode_choice": "scalar/3",
+            "prefill_choice": "scalar/3",
+            "decode_tok_s": 236.35738787,
+            "prefill_tok_s": 385.34762007,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          },
+          {
+            "decode_choice": "scalar/3",
+            "prefill_choice": "scalar/3",
+            "decode_tok_s": 215.46121664,
+            "prefill_tok_s": 366.39743976,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48828125
+          },
+          {
+            "decode_choice": "scalar/3",
+            "prefill_choice": "scalar/3",
+            "decode_tok_s": 247.58471583,
+            "prefill_tok_s": 376.8649103,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          }
+        ],
+        "scalar/4": [
+          {
+            "decode_choice": "scalar/4",
+            "prefill_choice": "scalar/4",
+            "decode_tok_s": 271.80527651,
+            "prefill_tok_s": 498.90421098,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          },
+          {
+            "decode_choice": "scalar/4",
+            "prefill_choice": "scalar/4",
+            "decode_tok_s": 266.04570269,
+            "prefill_tok_s": 487.07826318,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.50390625
+          },
+          {
+            "decode_choice": "scalar/4",
+            "prefill_choice": "scalar/4",
+            "decode_tok_s": 280.34105535,
+            "prefill_tok_s": 483.67207619,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          },
+          {
+            "decode_choice": "scalar/4",
+            "prefill_choice": "scalar/4",
+            "decode_tok_s": 257.02828045,
+            "prefill_tok_s": 468.68612135,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.50390625
+          },
+          {
+            "decode_choice": "scalar/4",
+            "prefill_choice": "scalar/4",
+            "decode_tok_s": 282.71809207,
+            "prefill_tok_s": 490.49946791,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          }
+        ],
+        "avx512/1": [
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 304.08650221,
+            "prefill_tok_s": 307.25492735,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 306.11107548,
+            "prefill_tok_s": 295.78484254,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 310.88575796,
+            "prefill_tok_s": 296.68056166,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 301.90701595,
+            "prefill_tok_s": 302.02430754,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          },
+          {
+            "decode_choice": "avx512/1",
+            "prefill_choice": "avx512/1",
+            "decode_tok_s": 301.51977639,
+            "prefill_tok_s": 299.81985664,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.41796875
+          }
+        ],
+        "avx512/2": [
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 401.67940464,
+            "prefill_tok_s": 597.27504506,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 417.20473991,
+            "prefill_tok_s": 590.2320143,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 385.2777689,
+            "prefill_tok_s": 570.73813689,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4765625
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 375.43692205,
+            "prefill_tok_s": 589.47410809,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48046875
+          },
+          {
+            "decode_choice": "avx512/2",
+            "prefill_choice": "avx512/2",
+            "decode_tok_s": 391.80421794,
+            "prefill_tok_s": 587.97152904,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4765625
+          }
+        ],
+        "avx512/3": [
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 452.48805435,
+            "prefill_tok_s": 826.83367643,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          },
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 476.4033849,
+            "prefill_tok_s": 812.10521624,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.48828125
+          },
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 460.01995585,
+            "prefill_tok_s": 830.1682076,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          },
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 464.33949242,
+            "prefill_tok_s": 780.24984889,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          },
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 433.6472946,
+            "prefill_tok_s": 833.99414746,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.4921875
+          }
+        ],
+        "avx512/4": [
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 465.64839996,
+            "prefill_tok_s": 1070.32951265,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 441.38377365,
+            "prefill_tok_s": 1090.78436576,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.50390625
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 468.79460731,
+            "prefill_tok_s": 1085.35659312,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.50390625
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 462.12252109,
+            "prefill_tok_s": 1085.87299551,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 472.47594257,
+            "prefill_tok_s": 895.02664599,
+            "tune_s": 0.0,
+            "probes": 0,
+            "peak_rss_mib": 79.5
+          }
+        ],
+        "auto": [
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 483.75486627,
+            "prefill_tok_s": 1069.09303567,
+            "tune_s": 1.17273695,
+            "probes": 444,
+            "peak_rss_mib": 79.5234375
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 493.40535792,
+            "prefill_tok_s": 1064.85095381,
+            "tune_s": 1.16342472,
+            "probes": 456,
+            "peak_rss_mib": 79.5234375
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 452.30444903,
+            "prefill_tok_s": 1044.70033812,
+            "tune_s": 1.17018036,
+            "probes": 438,
+            "peak_rss_mib": 79.5234375
+          },
+          {
+            "decode_choice": "avx512/4",
+            "prefill_choice": "avx512/4",
+            "decode_tok_s": 405.38295998,
+            "prefill_tok_s": 966.64106761,
+            "tune_s": 1.16541982,
+            "probes": 441,
+            "peak_rss_mib": 79.5234375
+          },
+          {
+            "decode_choice": "avx512/3",
+            "prefill_choice": "avx512/3",
+            "decode_tok_s": 463.49457605,
+            "prefill_tok_s": 825.70585534,
+            "tune_s": 1.1747991,
+            "probes": 403,
+            "peak_rss_mib": 79.52734375
+          }
+        ]
+      }
+    }
+  ],
+  "passed": true,
+  "decode_tokens": 256,
+  "prefill_tokens": 512,
+  "repeats": 5,
+  "peak_rss_mib": 79.52734375,
+  "max_cold_s": 1.1747991,
+  "bit_exact": true,
+  "implementation": "644b45ac262339e6acd6ef2c89adfd05e7bff03a",
+  "status": "Superseded. This sweep graded median thread choices. The final suite checks each choice.",
+  "passed_stricter_gate": false
+}

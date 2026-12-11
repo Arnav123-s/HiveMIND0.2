@@ -1,0 +1,64 @@
+{
+  "torch_version": "2.15.0+cpu",
+  "ref_peak_rss_mib": 714.37890625,
+  "gen_sha256": "6fbd93f39ee136cc742514ff1085bd62df76c41b88eda9a272014650ab9f1d77",
+  "hashes": {
+    "p3b_packed_weights.bin": "6fe8152f81b45f0b2d89950a6236c527bcb3728ff079f2bdc0e3b3bd7cf88dfe",
+    "p3b_scales.json": "74f3fcb797a05ceb377b01f311f67017c73f5e0adf24909a3e909f5f9d8ab824",
+    "p3b_fp32_tensors.npz": "e47617067f5ab5dfa9c7277bf500a057b737d8977621e57c0d96dc1960e3a4c3",
+    "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c"
+  },
+  "reference": "pytorch_ref.load_p3_model",
+  "teacher_tokens": 256,
+  "prompt_bytes": 16,
+  "greedy_steps": 256,
+  "threads": 1,
+  "paths": {
+    "d5fb8f1": {
+      "active_primary_backend": "avx512_vpopcntdq",
+      "parity_256_teacher_forced": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.01266384,
+        "seq_vs_kv_step_max_diff": 0.0
+      },
+      "parity_256_greedy_rollout": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.0119791
+      },
+      "peak_rss_mib": 81.59765625
+    },
+    "auto": {
+      "active_primary_backend": "avx512_vpopcntdq",
+      "parity_256_teacher_forced": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.01266384,
+        "seq_vs_kv_step_max_diff": 0.0
+      },
+      "parity_256_greedy_rollout": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.0119791
+      },
+      "peak_rss_mib": 79.9453125
+    },
+    "scalar": {
+      "active_primary_backend": "scalar_fallback",
+      "parity_256_teacher_forced": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.01266384,
+        "seq_vs_kv_step_max_diff": 0.0
+      },
+      "parity_256_greedy_rollout": {
+        "argmax_agreement_pct": 100.0,
+        "argmax_matches": 256,
+        "max_abs_logit_diff": 0.0119791
+      },
+      "peak_rss_mib": 79.94140625
+    }
+  },
+  "unchanged_vs_base": true
+}

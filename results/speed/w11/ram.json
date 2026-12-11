@@ -1,0 +1,126 @@
+{
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "suite": "ram",
+  "hashes": {
+    "p3b_packed_weights.bin": "6fe8152f81b45f0b2d89950a6236c527bcb3728ff079f2bdc0e3b3bd7cf88dfe",
+    "p3b_scales.json": "74f3fcb797a05ceb377b01f311f67017c73f5e0adf24909a3e909f5f9d8ab824",
+    "p3b_fp32_tensors.npz": "e47617067f5ab5dfa9c7277bf500a057b737d8977621e57c0d96dc1960e3a4c3",
+    "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c"
+  },
+  "avx512": true,
+  "cpu_ids": [
+    3
+  ],
+  "passed": true,
+  "cases": [
+    {
+      "request_bytes": null,
+      "effective_bytes": 9500000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.9453125,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 1000000000,
+      "effective_bytes": 1000000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.9453125,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 2000000000,
+      "effective_bytes": 2000000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.9453125,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 4000000000,
+      "effective_bytes": 4000000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.9453125,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 8000000000,
+      "effective_bytes": 8000000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.94140625,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 12000000000,
+      "effective_bytes": 9500000000,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.9453125,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 134217728,
+      "effective_bytes": 134217728,
+      "reserved_bytes": 100094658,
+      "peak_rss_mib": 78.94140625,
+      "refused": false,
+      "exit_code": 0
+    },
+    {
+      "request_bytes": 1,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 1,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 33554432,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 33554432,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 67108864,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 67108864,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 94371840,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    },
+    {
+      "request_bytes": 94371840,
+      "refused": true,
+      "exit_code": 1,
+      "peak_rss_mib": 26.05078125
+    }
+  ],
+  "admitted_logits_sha256": [
+    "f440dd15bd5039cb9bdfe0538a27080900aa1b88e418410a297b73610ca8a5fc"
+  ],
+  "over_budget_admissions": 0,
+  "peak_rss_mib": 78.9453125
+}
