@@ -17,6 +17,10 @@ from . import data, gates, preflight, lifecycle
 ROOT=preflight.ROOT
 MOD='training.experiments.k11b.run'
 
+# The original payload fingerprint covers the reducer and CPU driver too.
+# Permit precisely the archived selection, never arbitrary old binaries.
+K11B_SELECTION_SHA='c15295750a482aa050b2f7d4f6f51367beb8e74b00581b6dcf1a8f464dafffd7'
+
 
 def preset(): return data.load_json(preflight.PRESET)
 def now(): return time.monotonic()
@@ -66,13 +70,15 @@ def common(a): return ['--archive',str(a.archive.resolve()),'--package-xml',str(
 
 def check_selection(path):
     p=Path(path); r=data.load_json(p); reg=preset()['shape_registry']
-    gates.require(r['status']=='SELECTED' and r['code_fingerprint']==preflight.fingerprint()[0] and r['manifest_sha256']==data.MANIFEST_SHA,'selection receipt drift')
+    sel_sha=data.sha(data.jbytes(r))
+    compatible=sel_sha==K11B_SELECTION_SHA or r['code_fingerprint']==preflight.fingerprint()[0]
+    gates.require(r['status']=='SELECTED' and compatible and r['manifest_sha256']==data.MANIFEST_SHA,'selection receipt drift')
     gates.require(r['shape_registry']==reg and r['dim'] in [x['dim'] for x in reg] and r['selected_parameter_count']==next(x['parameters'] for x in reg if x['dim']==r['dim']), 'selection shape not registered')
     widths=[x['dim'] for x in reg]; profiles=r['profiles']; ix=widths.index(r['dim'])
     gates.require([x['dim'] for x in profiles]==widths[:ix+1] and profiles[-1]['status']=='FEASIBLE' and profiles[-1]['projected_battery_s']<=3240,'selection not largest-first feasible')
     gates.require(all(x['status'] in ('INFEASIBLE','INFEASIBLE_TRAINING_ALONE','INFEASIBLE_OOM') for x in profiles[:-1]), 'unprofiled larger shape')
     e=r['T4_environment']; gates.require(e==profiles[-1]['environment'] and 'T4' in e['device'] and e['deterministic'] is True and e['tf32'] is False and e['binary']==r['code_fingerprint'] and r['spec_sha256']==data.SPEC_SHA,'invalid T4 selection environment')
-    return r,data.sha(data.jbytes(r))
+    return r,sel_sha
 
 
 def t4(a):
@@ -148,30 +154,69 @@ def target_cpu():
     return e
 
 
+def cpu_resources(entry, plan, selection_sha, binary, dim, seed):
+    """Rebuild cost from raw evidence even when the receipt includes a summary."""
+    provenance={'selection_sha256':selection_sha,'binary':binary,'dim':dim}
+    res,detail=gates.valid_cpu_blocks(entry.get('blocks',[]),plan,provenance=provenance,seed=seed)
+    # A verified hard overrun stands independently of complete timing pairs.
+    for over in entry.get('overruns',[]):
+        e=over.get('environment',{}); arm=over.get('arm')
+        if (arm in (gates.ARMS if seed is not None else gates.CPU_ORDERS[0])
+            and over.get('seed')==detail['scope_seed'] and over.get('selection_sha256')==selection_sha
+            and over.get('target_class_verified') is True and e.get('binary')==binary
+            and e.get('runner_environment')=='github-hosted' and e.get('os')=='Linux'
+            and e.get('vcpu')==4 and 14_000_000_000<=e.get('ram_bytes',0)<=19_000_000_000
+            and type(over.get('peak_host_bytes')) is int and over['peak_host_bytes']>=gates.RAM_LIMIT):
+            res[arm]['memory']=gates.FAIL
+            res[arm]['peak_host_bytes']=max(res[arm].get('peak_host_bytes') or 0,over['peak_host_bytes'])
+    return res,detail
+
+
 def cpu(a):
     e=target_cpu(); selection,sel_sha=check_selection(a.selection); dim=selection['dim']
     out=a.out.resolve(); out.mkdir(parents=True,exist_ok=False); pre=out/'preflight'; preflight.run(a.archive,a.package_xml,pre); path=pre/'preflight.json'
-    fx=data.Fixture(a.archive,a.package_xml); plan=data.reference_plan(fx,101); blocks=[]; overruns=[]; fail=[]
-    data.write_json(out/'selection.json',selection); data.write_json(out/'cpu-reference-plan.json',plan)
-    for i,order in enumerate(gates.CPU_ORDERS,1):
-        block={'block':i,'seed':101,'order':order,'complete':False,'target_class_verified':True,'environment':e,'selection_sha256':sel_sha,'lifecycles':[]}
-        for arm in order:
-            gates.require(target_cpu()==e,'CPU runner migrated')
-            bdir=out/f'block-{i}'; bdir.mkdir(exist_ok=True); dest=bdir/arm; envfile=bdir/'environment.json'; data.write_json(envfile,e)
-            r=child(['cpu-child',*common(a),'--preflight',path,'--dim',dim,'--seed',101,'--arm',arm,'--out',dest,'--environment',envfile],bdir/f'{arm}.log',device='cpu',ram_stop=True)
-            if r['exit_code']!=0:
-                if r['stopped']=='measured_host_RAM_overrun': overruns.append({'seed':101,'arm':arm,'block':i,'peak_host_bytes':max(r['peak_tree_sampled_bytes'],r['peak_root_hwm_sampled_bytes']),'target_class_verified':True,'environment':e,'selection_sha256':sel_sha})
-                fail.append({'block':i,'arm':arm,'process':r}); break
-            report=data.load_json(dest/'cpu-arm.json'); report['process_tree']=r
-            report['peak_host_bytes']=max(report['peak_host_bytes'],r['peak_tree_sampled_bytes'],r['peak_root_hwm_sampled_bytes']); report['memory_peak_verified']=r['descendants_seen']==0
-            if report['peak_host_bytes']>=gates.RAM_LIMIT: overruns.append({'seed':101,'arm':arm,'block':i,'peak_host_bytes':report['peak_host_bytes'],'target_class_verified':True,'environment':e,'selection_sha256':sel_sha})
-            data.write_json(dest/'cpu-arm.json',report); block['lifecycles'].append(report)
-        block['complete']=len(block['lifecycles'])==3 and target_cpu()==e; blocks.append(block)
-        resources, detail=gates.valid_cpu_blocks(blocks,plan,provenance={'selection_sha256':sel_sha,'binary':e['binary'],'dim':dim})
-        data.write_json(out/'cpu-blocks.json',{'seed':101,'selection_sha256':sel_sha,'blocks':blocks,'overruns':overruns,'failures':fail,'resources':resources,'reduction':detail})
-        lifecycle.ledger(out/'watch-ledger.jsonl',{'kind':'CPU_block','seed':101,'within_job_CPU_bank_timing':block,'final_verdict':resources})
-        if fail: break
+    fx=data.Fixture(a.archive,a.package_xml)
+    data.write_json(out/'selection.json',selection)
+    receipt={'schema':'k11b-cpu-v2','selection_sha256':sel_sha,'binary':e['binary'],'seeds':{}}
+    for seed in gates.SEEDS:
+        root=out/'seeds'/str(seed)
+        plan=data.reference_plan(fx,seed)
+        data.write_json(root/'cpu-reference-plan.json',plan)
+        entry=receipt['seeds'][str(seed)]={'blocks':[],'overruns':[],'failures':[]}
+        for i,order in enumerate(gates.CPU_FULL_ORDERS,1):
+            bdir=root/f'block-{i}'
+            envfile=bdir/'environment.json'; data.write_json(envfile,e)
+            identity=dict(block=i,seed=seed,target_class_verified=True,environment=e,selection_sha256=sel_sha)
+            block=dict(identity,order=order,lifecycles=[])
+            for arm in order:
+                gates.require(target_cpu()==e,'CPU runner migrated')
+                dest=bdir/arm
+                r=child(['cpu-child',*common(a),'--preflight',path,'--dim',dim,'--seed',seed,'--arm',arm,'--out',dest,'--environment',envfile],bdir/f'{arm}.log',device='cpu',ram_stop=True)
+                peak=max(r['peak_tree_sampled_bytes'],r['peak_root_hwm_sampled_bytes'])
+                if r['exit_code']==0:
+                    report=data.load_json(dest/'cpu-arm.json')
+                    peak=max(peak,report['peak_host_bytes'])
+                    report.update(process_tree=r,peak_host_bytes=peak,memory_peak_verified=r['descendants_seen']==0)
+                    data.write_json(dest/'cpu-arm.json',report)
+                    block['lifecycles'].append(report)
+                if peak>=gates.RAM_LIMIT:
+                    entry['overruns'].append(dict(identity,arm=arm,peak_host_bytes=peak))
+                if r['exit_code']!=0:
+                    entry['failures'].append(dict(block=i,arm=arm,process=r))
+                    break
+            block['complete']=len(block['lifecycles'])==len(order) and target_cpu()==e
+            entry['blocks'].append(block)
+            cost,detail=cpu_resources(entry,plan,sel_sha,e['binary'],dim,seed)
+            entry['cost']=cost
+            entry['reduction']=detail
+            data.write_json(out/'cpu-blocks.json',receipt)
+            lifecycle.ledger(out/'watch-ledger.jsonl',{'kind':'CPU_block','seed':seed,'within_job_CPU_bank_timing':block,'final_verdict':cost})
+            print('CPU',seed,i,order,cost,flush=True)
+            if entry['failures']: break
     print('CPU timing receipt',out/'cpu-blocks.json',flush=True)
+    for entry in receipt['seeds'].values():
+        gates.require(not entry['failures'] and not entry['reduction']['invalid'] and not entry['reduction']['missing'],
+                      'incomplete or invalid CPU certification; see cpu-blocks.json')
 
 
 def summarize_diagnostics(rec):
@@ -192,8 +237,13 @@ def reduce_run(out,cpu_report):
     battery=data.load_json(out/'battery.json') if (out/'battery.json').exists() else {'status':'UNASSESSED','completed_arms':[]}
     selection,sel_sha=check_selection(out/'selection.json') if (out/'selection.json').exists() else (None,None)
     cpu_data=data.load_json(cpu_report) if cpu_report and Path(cpu_report).exists() else None
+    widened=cpu_data is not None and cpu_data.get('schema')=='k11b-cpu-v2'
     if cpu_data is not None:
         gates.require(selection is not None and cpu_data.get('selection_sha256')==sel_sha,'CPU receipt belongs to another selection')
+        if widened:
+            gates.require(cpu_data.get('binary')==preflight.fingerprint()[0], 'CPU certification binary mismatch')
+        else:
+            gates.require('schema' not in cpu_data and cpu_data.get('seed')==101,'unknown CPU receipt format')
     if (out/'preflight/D-separation.json').exists():
         sep=data.load_json(out/'preflight/D-separation.json'); dstatus=sep['status']
     else: sep=None; dstatus=gates.UNKNOWN
@@ -202,15 +252,12 @@ def reduce_run(out,cpu_report):
         if p.exists(): plans[seed]=data.load_json(p)
         rr={}
         res=gates.resource_defaults(); timing={}
-        if seed==101 and cpu_data is not None and seed in plans:
-            res,timing=gates.valid_cpu_blocks(cpu_data['blocks'],plans[seed],provenance={'selection_sha256':sel_sha,'binary':selection['code_fingerprint'],'dim':selection['dim']})
-            # A hard measured overrun is independent of full timing pairing.
-            for over in cpu_data.get('overruns',[]):
-                e=over.get('environment',{}); arm=over.get('arm')
-                if (arm in ('N','R','C') and over.get('seed')==101 and over.get('selection_sha256')==sel_sha and over.get('target_class_verified') is True
-                    and e.get('runner_environment')=='github-hosted' and e.get('os')=='Linux' and e.get('vcpu')==4 and e.get('binary')==selection['code_fingerprint']
-                    and type(over.get('peak_host_bytes')) is int and over['peak_host_bytes']>=gates.RAM_LIMIT):
-                    res[arm]['memory']=gates.FAIL; res[arm]['peak_host_bytes']=over['peak_host_bytes']
+        if cpu_data is not None and seed in plans:
+            if widened:
+                entry=cpu_data['seeds'].get(str(seed),{})
+                res,timing=cpu_resources(entry,plans[seed],sel_sha,cpu_data['binary'],selection['dim'],seed)
+            elif seed==101:
+                res,timing=cpu_resources(cpu_data,plans[seed],sel_sha,selection['code_fingerprint'],selection['dim'],None)
         for arm in gates.ARMS:
             rpath=out/'seeds'/str(seed)/arm/'arm.json'
             if rpath.exists():
@@ -249,7 +296,8 @@ def reduce_run(out,cpu_report):
     overall=gates.aggregate(results)
     if battery['status']!='COMPLETE' and overall['promotion']==gates.PASS: overall['promotion']=gates.UNKNOWN
     report={'overall':overall,'seed_decisions':results,'details':details,'battery':battery,'D_separation':sep,'CPU_receipt_present':cpu_data is not None,
-            'CPU_scope_note':'§5.2 seed 101 only; no CPU cost/RAM extrapolation for seeds 202/303; P timing not gate-certified', 'arm_diagnostics':arm_table,
+            'CPU_scope_note':('Six matched N/R/C/P blocks per seed (101, 202, 303); no imputation' if widened else
+                              'Legacy seed 101 N/R/C only' if cpu_data is not None else 'No CPU receipt'), 'arm_diagnostics':arm_table,
             'preset':preset()}
     data.write_json(out/'verdict.json',report)
     # Compact tabular companion; nested raw counts and all gate receipts stay JSON.
@@ -273,7 +321,7 @@ def reduce_run(out,cpu_report):
                 with watch.open('a') as f: f.write(p.read_text())
     lifecycle.ledger(watch,{'kind':'CPU_certification','within_job_CPU_bank_timing':cpu_data if cpu_data is not None else {'status':gates.UNKNOWN,'reason':'No matched target-CPU receipt; T4 ratios provisional'}})
     units=data.load_json(out/'colab-units.json') if (out/'colab-units.json').exists() else {'status':gates.UNKNOWN,'method':'owner observed UI balance before/after'}
-    lifecycle.ledger(watch,{'kind':'billing_and_verdict','Colab_units':units,'within_job_CPU_bank_timing':details.get(101,{}).get('CPU_timing'),'final_verdict':overall})
+    lifecycle.ledger(watch,{'kind':'billing_and_verdict','Colab_units':units,'within_job_CPU_bank_timing':{s:d['CPU_timing'] for s,d in details.items()},'final_verdict':overall})
     print('FINAL VERDICT AGAINST PRESET:',json.dumps(overall,indent=2),flush=True)
     return report
 

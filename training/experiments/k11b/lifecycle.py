@@ -23,11 +23,17 @@ def ledger(path,row):
 
 
 def environment(torch,device):
-    import subprocess
+    # platform.platform() can fork uname -p, invalidating the single-process
+    # CPU peak even after the timed work. os.uname is a direct system call.
+    if device=='cpu':
+        system=os.uname()
+        host=f'{system.sysname}-{system.release}-{system.machine}'
+    else:
+        host=platform.platform()
     return {'python':sys.version,'torch':str(torch.__version__),'cuda':str(torch.version.cuda),
             'device':torch.cuda.get_device_name(0) if device=='cuda' else 'CPU','deterministic':torch.are_deterministic_algorithms_enabled(),
             'cpu_threads':torch.get_num_threads(),'interop_threads':torch.get_num_interop_threads(),'CUBLAS_WORKSPACE_CONFIG':os.environ.get('CUBLAS_WORKSPACE_CONFIG'),
-            'platform':platform.platform(),'binary':preflight.fingerprint()[0], 'tf32':torch.backends.cuda.matmul.allow_tf32}
+            'platform':host,'binary':preflight.fingerprint()[0], 'tf32':torch.backends.cuda.matmul.allow_tf32}
 
 
 def product_bank(fx,arm,seed,a_offsets,a_payload,bank,aux):
@@ -186,7 +192,7 @@ def t4_arm(fx,torch,seed,dim,arm,dest,shared_dir):
 def cpu_arm(fx,torch,seed,dim,arm,dest,env):
     """Complete warm-reset product lifecycle on one target runner. No §5.1 probes/audits/trace I/O."""
     dest=Path(dest); dest.mkdir(parents=True,exist_ok=False)
-    gates.require(seed==101 and arm in 'NRC','registered CPU seed/arm')
+    gates.require(seed in gates.SEEDS and arm in gates.ARMS,'registered CPU seed/arm')
     plan=data.reference_plan(fx,seed)
     temp=trainer.Trainer(torch,seed,dim,'cpu'); temp.update(fx.payloads('A',list(range(64))),1); del temp; gc.collect()
     started=ns(); tr=trainer.Trainer(torch,seed,dim,'cpu'); aux=None
@@ -194,7 +200,7 @@ def cpu_arm(fx,torch,seed,dim,arm,dest,env):
     def record_bank(start,kind,occurrences):
         end=ns(); bank_intervals.append({'kind':kind,'start_ns':start,'end_ns':end,'occurrences':occurrences})
     if arm!='N':
-        st=ns(); aux=random.Random(seed+data.D_RNG_OFFSET) if arm=='C' else None
+        st=ns(); aux=random.Random(seed+(data.D_RNG_OFFSET if arm=='C' else data.P_RNG_OFFSET)) if arm in ('C','P') else None
         bank=data.Bank(fx,ROLE[arm],seed,audit_decisions=False); record_bank(st,'allocate',0)
     for tick in range(1,401):
         offs=data.sample_offsets(tr.data_rng,fx.pool('A')); raw=fx.payloads('A',offs); tr.update(raw,tick); ordinary.extend(offs)

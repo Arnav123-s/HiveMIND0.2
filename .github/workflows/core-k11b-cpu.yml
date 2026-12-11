@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  six-matched-blocks:
+  all-seeds-matched-blocks:
     # Public-repository standard GitHub-hosted Linux runner (4 vCPU, 16 GB).
     # Actual class, model, image version and job/boot identity are checked.
     runs-on: ubuntu-24.04
@@ -43,12 +43,29 @@ jobs:
           url=https://raw.githubusercontent.com/nltk/nltk_data/$revision/packages/corpora
           curl -fLsS "$url/gutenberg.zip" -o /tmp/k11b-gutenberg.zip
           curl -fLsS "$url/gutenberg.xml" -o /tmp/k11b-gutenberg.xml
-      - name: Mandatory preflight and all six complete blocks in one job
+      - name: Preflight and six matched N/R/C/P blocks per seed (101, 202, 303)
         run: |
           set -euo pipefail
           /tmp/k11b-venv/bin/python -B -u -m training.experiments.k11b.run cpu \
             --archive /tmp/k11b-gutenberg.zip --package-xml /tmp/k11b-gutenberg.xml \
             --selection /tmp/k11b-selection.json --out /tmp/k11b-cpu-receipt
+      - name: Verify receipt coverage and report CPU costs
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          receipt = json.loads(Path('/tmp/k11b-cpu-receipt/cpu-blocks.json').read_text())
+          assert receipt['schema'] == 'k11b-cpu-v2'
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('| Seed | Arm | Wall | Memory | Peak bytes |', file=summary)
+              print('|---|---|---|---|---|', file=summary)
+              for seed in ('101', '202', '303'):
+                  entry = receipt['seeds'][seed]
+                  assert len(entry['reduction']['blocks']) == 6
+                  for arm in 'NRCP':
+                      cost = entry['cost'][arm]
+                      print(f"| {seed} | {arm} | {cost['wall']} | {cost['memory']} | {cost['peak_host_bytes']} |", file=summary)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

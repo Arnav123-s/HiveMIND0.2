@@ -12,7 +12,7 @@ PRESET=data.HERE/'core_k11b_preset.json'
 
 
 def fingerprint():
-    paths=sorted((data.HERE/'k11b').glob('*.py'))+[PRESET,ROOT/'tests/test_core_k11b_preflight.py',data.HERE/'micro_lab.py',data.HERE/'core_k1.py',data.HERE/'core_k1_manifest.json',data.HERE/'CORE_K1.md',data.HERE/'core_k11_pin_corpus.py',data.HERE/'K12_V5_K11B.md',data.HERE/'core_k11_corpus_manifest.json',data.HERE/'core_k11_disjointness.json']
+    paths=sorted((data.HERE/'k11b').glob('*.py'))+[PRESET,ROOT/'tests/test_core_k11b_preflight.py',ROOT/'tests/test_core_k11b_reconcile.py',data.HERE/'micro_lab.py',data.HERE/'core_k1.py',data.HERE/'core_k1_manifest.json',data.HERE/'CORE_K1.md',data.HERE/'core_k11_pin_corpus.py',data.HERE/'K12_V5_K11B.md',data.HERE/'core_k11_corpus_manifest.json',data.HERE/'core_k11_disjointness.json']
     hashes={str(p.relative_to(ROOT)):data.sha(p.read_bytes()) for p in paths}
     return data.sha(data.jbytes(hashes)),hashes
 
@@ -25,7 +25,7 @@ def run(archive,xml,out):
         data.verify_locked_files()
         code,files=fingerprint(); rec.update(code_fingerprint=code,code_sha256=files,preset_sha256=data.sha(PRESET.read_bytes()))
         env=dict(os.environ,K11B_ARCHIVE=str(Path(archive).resolve()),K11B_PACKAGE_XML=str(Path(xml).resolve()),PYTHONHASHSEED='0')
-        command=[sys.executable,'-B','-m','unittest','discover','-s','tests','-p','test_core_k11b_preflight.py','-v']
+        command=[sys.executable,'-B','-m','unittest','discover','-s','tests','-p','test_core_k11b_*.py','-v']
         p=subprocess.run(command,cwd=ROOT,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=False)
         (out/'preflight-tests.log').write_text(p.stdout); print(p.stdout,end='',flush=True)
         rec.update(unit_test_exit=p.returncode,unit_tests_sha256=data.sha(p.stdout.encode()))

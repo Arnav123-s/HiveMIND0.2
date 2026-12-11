@@ -7,6 +7,8 @@ SEEDS = (101, 202, 303)
 ARMS = ('N', 'R', 'C', 'P')
 ORDERS = (('N','R','C','P'), ('R','C','P','N'), ('C','P','N','R'))
 CPU_ORDERS = ('NRC','CRN','RCN','NCR','CNR','RNC')
+# Insert P in each original §5.2 order, keeping each pair in reverse order.
+CPU_FULL_ORDERS = ('NRCP','PCRN','RPCN','NCPR','CNPR','RPNC')
 N_TARGETS = 32768
 STATES = tuple(f'{t}+' for t in range(385,400)) + ('400-', '400+')
 OPERATING = tuple(f'{t}+' for t in range(385,401))
@@ -107,14 +109,18 @@ def resource_defaults():
     return {a:{'wall':UNKNOWN,'memory':UNKNOWN} for a in ARMS}
 
 
-def valid_cpu_blocks(blocks, expected, *, provenance=None):
-    """Strict §5.2 reducer of completed seed-101 lifecycles (no extrapolation).
+def valid_cpu_blocks(blocks, expected, *, provenance=None, seed=None):
+    """Reduce one seed. Only legacy seed-101 NRC receipts omit seed.
 
     expected: bank hashes and ordinary tape hash from the selected fixture. A
     runner records same-image/binary/CPU/affinity/boot/job evidence. Do not
     subtract separate jobs; every B and bank interval is measured directly.
     """
-    result=resource_defaults(); detail={'blocks':[], 'invalid':[], 'missing':[], 'scope_seed':101}
+    orders = CPU_ORDERS if seed is None else CPU_FULL_ORDERS
+    seed = 101 if seed is None else seed
+    require(seed in SEEDS and expected.get('seed',seed)==seed, 'wrong CPU reference seed')
+    arms = orders[0]
+    result=resource_defaults(); detail={'blocks':[], 'invalid':[], 'missing':[], 'scope_seed':seed}
     if not isinstance(blocks,list):
         return result,detail
     by={}; duplicated=False
@@ -124,12 +130,12 @@ def valid_cpu_blocks(blocks, expected, *, provenance=None):
             duplicated=True; detail['invalid'].append('duplicate/unknown timing block'); continue
         by[idx]=block
     paired=[]; hw_sig=None; software_sig=None
-    for i,order in enumerate(CPU_ORDERS,1):
+    for i,order in enumerate(orders,1):
         block=by.get(i)
         if not block:
             detail['missing'].append(i); continue
         try:
-            require(block.get('seed')==101 and block.get('order')==order, 'seed/order mismatch')
+            require(block.get('seed')==seed and block.get('order')==order, 'seed/order mismatch')
             require(block.get('complete') is True and block.get('target_class_verified') is True, 'partial/non-target block')
             e=block['environment']; lifecycles=block['lifecycles']
             require(e['runner_environment']=='github-hosted' and e['os']=='Linux' and e['vcpu']==4 and 14_000_000_000<=e['ram_bytes']<=19_000_000_000, 'wrong CPU class')
@@ -139,7 +145,7 @@ def valid_cpu_blocks(blocks, expected, *, provenance=None):
             if hw_sig is None: hw_sig=sig
             require(sig==hw_sig, 'changed CPU/image/binary/threads')
             require([x['arm'] for x in lifecycles]==list(order), 'lifecycle order mismatch')
-            require(len({x['pid'] for x in lifecycles})==3, 'not fresh processes')
+            require(len({x['pid'] for x in lifecycles})==len(arms), 'not fresh processes')
             require(len({x['boundary_hash'] for x in lifecycles})==1, 'A boundary mismatch')
             if provenance:
                 require(block.get('selection_sha256')==provenance['selection_sha256'], 'selected shape/selection mismatch')
@@ -150,7 +156,7 @@ def valid_cpu_blocks(blocks, expected, *, provenance=None):
                 sw=x['execution_environment']; sw_sig=tuple(str(sw[k]) for k in ('python','torch','device','cpu_threads','interop_threads','binary','deterministic','tf32'))
                 if software_sig is None: software_sig=sw_sig
                 require(sw_sig==software_sig and sw['device']=='CPU' and sw['deterministic'] is True and sw['cpu_threads']==4 and sw['interop_threads']==1 and sw['binary']==e['binary'],'CPU executable/runtime drift')
-                require(x['seed']==101 and x['a_updates']==400 and x['b_updates']==(400 if a=='N' else 425),'partial update lifecycle')
+                require(x['seed']==seed and x['a_updates']==400 and x['b_updates']==(400 if a=='N' else 425),'partial update lifecycle')
                 require(x.get('warmup_reset') is True and x.get('research_probes') is False and x.get('memory_peak_verified') is True, 'nonmatched CPU lifecycle or unverified process peak')
                 require(x['job_id']==e['job_id'] and x['boot_id']==e['boot_id'] and x['runner_id']==e['runner_id'], 'migrated runner/job')
                 require(x.get('ordinary_tape_hash')==expected['ordinary_tape_hash'], 'input mismatch')
@@ -172,14 +178,16 @@ def valid_cpu_blocks(blocks, expected, *, provenance=None):
                 require(a!='N' or x['bank_ns']==0, 'N charged bank')
                 times[a]=x['bank_ns']+x['b_ns']; peaks[a]=x['peak_host_bytes']; prev=x['ended_ns']
             paired.append((times,peaks,block))
-            detail['blocks'].append({'block':i,'order':order,'environment':e,'lifecycles':lifecycles,
-                                     'charged_ns':times,'ratios':{a:times[a]/times['N'] for a in ('R','C')}})
+            detail['blocks'].append({'block':i,'order':order,'environment':e,'peak_host_bytes':peaks,
+                                     'bank_ns':{x['arm']:x['bank_ns'] for x in lifecycles},
+                                     'b_ns':{x['arm']:x['b_ns'] for x in lifecycles},
+                                     'charged_ns':times,'ratios':{a:times[a]/times['N'] for a in arms if a!='N'}})
         except (KeyError,TypeError,ValueError) as exc:
             detail['invalid'].append({'block':i,'reason':str(exc)})
     full=len(paired)==6 and not duplicated and not detail['invalid'] and not detail['missing']
     if full and len({p[2]['lifecycles'][0]['boundary_hash'] for p in paired})!=1:
         detail['invalid'].append('starting state changed between blocks'); full=False
-    for a in ('N','R','C'):
+    for a in arms:
         peak=max((p[1][a] for p in paired),default=None)
         result[a]['peak_host_bytes']=peak
         result[a]['memory']=(FAIL if peak is not None and peak>=RAM_LIMIT else PASS if full else UNKNOWN)
@@ -189,7 +197,6 @@ def valid_cpu_blocks(blocks, expected, *, provenance=None):
         ratios=[p[0][a]/p[0]['N'] for p in paired]
         result[a].update(wall=(PASS if all(gates) else FAIL if not any(gates) else UNKNOWN) if full else UNKNOWN,
                          block_passes=sum(gates), block_count=len(gates), min_ratio=min(ratios,default=None), max_ratio=max(ratios,default=None))
-    # P is not one of §5.2's CPU timing arms. No invented CPU P measurement.
     return result,detail
 
 
