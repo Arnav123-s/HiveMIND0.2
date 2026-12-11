@@ -131,6 +131,67 @@ static std::vector<std::uint32_t> reference_gemm(const std::vector<std::uint8_t>
     return c;
 }
 
+// Independent dense bit planes check the scalar path even on non-AVX hosts.
+static bool test_activation_packing() {
+    constexpr std::size_t m = 5;
+    const bool avx = cpu_has_avx512_vpopcntdq();
+    std::mt19937 rng(8192);
+    std::uniform_real_distribution<float> dist(-3.0f, 5.0f);
+    for (std::size_t k : {1, 63, 64, 65, 513, 768, 3072}) {
+        std::vector<float> x(m * k);
+        for (float& v : x) v = dist(rng);
+        std::fill_n(x.begin(), k, -1.25f);
+        for (std::size_t j = 0; j < k; ++j) x[k+j] = (j % 3) * 0.5f;
+
+        for (int p = 1; p <= 24; ++p) {
+            const std::uint32_t limit = (1u << p) - 1;
+            std::vector<std::uint8_t> dense(m * p * k);
+            std::vector<TokenQuantMeta> expected(m);
+            for (std::size_t t = 0; t < m; ++t) {
+                const float* row = x.data() + t*k;
+                const auto bounds = std::minmax_element(row, row + k);
+                const float lo = *bounds.first, span = *bounds.second - lo;
+                const float delta = span / limit;
+                const float scale = span ? limit / span : 0.0f;
+                std::uint64_t sum = 0;
+                for (std::size_t j = 0; j < k; ++j) {
+                    // Force a float rounding point in the oracle even on FMA hosts.
+                    volatile float scaled = (row[j] - lo) * scale;
+                    const auto q = std::min(limit, static_cast<std::uint32_t>(scaled + 0.5f));
+                    sum += q;
+                    for (int b = 0; b < p; ++b) dense[(t*p+b)*k+j] = (q >> b) & 1;
+                }
+                expected[t] = {lo, delta, static_cast<float>(double(lo)*k + double(delta)*sum)};
+            }
+            const Words reference = reference_pack(dense, m*p, k, MR);
+            for (int threads : {1, 2}) {
+                for (bool simd : {false, true}) {
+                    if (simd && !avx) continue;
+                    Words packed(reference.size(), UINT64_MAX);
+                    std::vector<TokenQuantMeta> meta(m);
+                    auto pack_fn = simd ? pack_activations_avx512 : pack_activations_scalar;
+                    pack_fn(x.data(), m, k, p, packed.data(), meta.data(), threads);
+                    auto same = [](float a, float b) { return std::memcmp(&a, &b, sizeof(float)) == 0; };
+                    bool ok = packed == reference;
+                    for (std::size_t t = 0; t < m; ++t) {
+                        ok &= same(meta[t].xmin, expected[t].xmin) &&
+                              same(meta[t].delta, expected[t].delta) &&
+                              same(meta[t].s_tilde, expected[t].s_tilde);
+                    }
+                    if (!ok) {
+                        std::cerr << "FAIL: packer vs dense oracle, avx512=" << simd
+                                  << " k=" << k << " planes=" << p << " threads=" << threads << "\n";
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    std::cout << "PASS: bit-exact packed words and metadata, 1..24 planes, scalar"
+              << (avx ? " and AVX-512\n" : " (AVX-512 skipped, unavailable)\n");
+    return true;
+}
+
 static bool run_self_tests() {
     std::cout << "=== Running Kernel & Bit-Plane Self-Tests ===\n";
     // 1. Verify SHA-256 implementation on standard NIST test vector ("abc")
@@ -178,7 +239,8 @@ static bool run_self_tests() {
         }
     }
 
-    // 3. Verify bit-plane activation quantization + packing matches reference_pack
+    // Keep the original 24-plane reproducer and check the entire supported range.
+    if (!test_activation_packing()) return false;
     {
         const std::size_t m = 5, k = 768;
         const int P = 24;
@@ -424,6 +486,7 @@ int main(int argc, char** argv) {
         bool do_parity = false;
         bool do_bpb = false;
         bool do_bench = false;
+        ExecBackend eval_backend = ExecBackend::Auto;
         int bitplanes = 16;
         int max_threads = std::max(1, omp_get_max_threads());
         std::size_t bpb_offset = 0;
@@ -458,6 +521,13 @@ int main(int argc, char** argv) {
             else if (arg == "--ref-tf") ref_tf_path = next_val();
             else if (arg == "--ref-gen-logits") ref_gen_logits_path = next_val();
             else if (arg == "--ref-gen-tokens") ref_gen_tokens_path = next_val();
+            else if (arg == "--eval-backend") {
+                const auto value = next_val();
+                if (value == "auto") eval_backend = ExecBackend::Auto;
+                else if (value == "scalar") eval_backend = ExecBackend::Scalar;
+                else if (value == "avx512") eval_backend = ExecBackend::AVX512;
+                else throw std::runtime_error("Expected auto, scalar or avx512");
+            }
             else if (arg == "--bitplanes") bitplanes = std::stoi(next_val());
             else if (arg == "--threads") max_threads = std::stoi(next_val());
             else if (arg == "--bpb-offset") bpb_offset = static_cast<std::size_t>(std::stoul(next_val()));
@@ -491,7 +561,7 @@ int main(int argc, char** argv) {
         EngineConfig cfg;
         cfg.bitplanes = bitplanes;
         cfg.num_threads = max_threads;
-        cfg.backend = ExecBackend::Auto;
+        cfg.backend = eval_backend;
 
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
@@ -506,6 +576,7 @@ int main(int argc, char** argv) {
                   << ") in " << load_s << " s | bitplanes=" << bitplanes
                   << " | active_backend=" << (engine.using_avx512() ? "AVX-512-VPOPCNTDQ" : "Scalar-64bit") << "\n";
 
+        const bool eval_avx512 = engine.using_avx512();
         ParityMetrics pm;
         if (do_parity) {
             pm = run_parity_suite(engine, held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path);
@@ -521,17 +592,18 @@ int main(int argc, char** argv) {
             }
         }
 
+        std::string logits_sha;
         double held_bpb = 0.0;
         double held_total_nll = 0.0;
         double bpb_seconds = 0.0;
         if (do_bpb) {
             auto held_all = read_binary_file<std::uint8_t>(held_path);
-            if (held_all.size() < (bpb_offset + bpb_blocks) * 512) {
+            if (!bpb_blocks || bpb_offset > held_all.size() / 512 ||
+                bpb_blocks > held_all.size() / 512 - bpb_offset) {
                 throw std::runtime_error("held file too small for requested --bpb-offset + --bpb-blocks");
             }
-            engine.set_runtime(ExecBackend::Auto, max_threads, bitplanes);
             const auto tb0 = std::chrono::steady_clock::now();
-            held_bpb = engine.evaluate_bpb(held_all.data() + bpb_offset * 512, bpb_blocks, &held_total_nll);
+            held_bpb = engine.evaluate_bpb(held_all.data() + bpb_offset * 512, bpb_blocks, &held_total_nll, &logits_sha);
             bpb_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tb0).count();
             std::cout << std::setprecision(6);
             std::cout << "[Held-Out Eval] offset=" << bpb_offset << " blocks=" << bpb_blocks
@@ -593,7 +665,7 @@ int main(int argc, char** argv) {
                << "  \"has_avx512_vpopcntdq\": " << (cpu.has_avx512_vpopcntdq ? "true" : "false") << ",\n"
                << "  \"avx512_flags\": \"" << json_escape(cpu.avx512_flags) << "\",\n"
                << "  \"cpu_flags\": \"" << json_escape(cpu.flags) << "\",\n"
-               << "  \"active_primary_backend\": \"" << (cpu.has_avx512_vpopcntdq ? "avx512_vpopcntdq" : "scalar_fallback") << "\",\n"
+               << "  \"active_primary_backend\": \"" << (eval_avx512 ? "avx512_vpopcntdq" : "scalar_fallback") << "\",\n"
                << "  \"bitplanes\": " << bitplanes << ",\n"
                << "  \"packed_sha256\": \"" << engine.packed_sha256() << "\",\n"
                << "  \"parity_256_teacher_forced\": {\n"
@@ -608,6 +680,7 @@ int main(int argc, char** argv) {
                << "    \"max_abs_logit_diff\": " << pm.gen_max_abs_logit_diff << "\n"
                << "  },\n"
                << "  \"held_out_bpb\": " << held_bpb << ",\n"
+               << "  \"held_out_logits_sha256\": " << "\"" << logits_sha << "\"" << ",\n"
                << "  \"held_out_total_nll\": " << held_total_nll << ",\n"
                << "  \"held_out_bpb_offset\": " << bpb_offset << ",\n"
                << "  \"held_out_bpb_blocks\": " << bpb_blocks << ",\n"

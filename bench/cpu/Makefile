@@ -1,6 +1,8 @@
 CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
 OMPFLAGS ?= -fopenmp
+# Both packers round the FP32 product before adding 0.5, including tails.
+QUANTFLAGS = -ffp-contract=off
 
 .PHONY: all clean check bench selftest
 
@@ -22,10 +24,10 @@ engine.o: engine.cpp engine.h kernel.h
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
 
 kernel.o: kernel.cpp kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -mavx512f -mavx512vpopcntdq -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(QUANTFLAGS) -mavx512f -mavx512vpopcntdq -c $< -o $@
 
 kernel_scalar.o: kernel_scalar.cpp kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(QUANTFLAGS) -c $< -o $@
 
 check: cpu_bench
 	./cpu_bench --check

@@ -17,7 +17,7 @@ At runtime, each FP32 activation vector $x \in \mathbb{R}^K$ is decomposed per t
 
 $$q_c = \operatorname{round}\!\left(\frac{x_c - x_{\min}}{\Delta}\right) = \sum_{b=0}^{P-1} 2^b A_{b,c}, \qquad A_{b,c} \in \{0, 1\}$$
 
-Stacked across $M$ tokens, the $(M \cdot P) \times K$ `{0,1}` matrix $A$ is multiplied by pre-packed $B^T$ in a single call to PR #36's `tile4x5` `AND + VPOPCNTQ` kernel (`gemm_avx512`, or `gemm_scalar` when AVX-512 VPOPCNTDQ is absent or `--scalar` is benchmarked), and reconstructed in 64-bit integer + FP64 precision using self-consistent $\tilde{S} = K x_{\min} + \Delta \sum_c q_c$:
+Stacked across $M$ tokens, the $(M \cdot P) \times K$ `{0,1}` matrix $A$ is multiplied by pre-packed $B^T$ in a single call to PR #36's `tile4x5` `AND + VPOPCNTQ` kernel (`gemm_avx512`, or `gemm_scalar` when AVX-512 VPOPCNTDQ is absent or the scalar backend is selected), and reconstructed in 64-bit integer + FP64 precision using self-consistent $\tilde{S} = K x_{\min} + \Delta \sum_c q_c$:
 
 $$y_r = \alpha_r \left(x_{\min} N_r + \Delta \sum_{b=0}^{P-1} 2^b C_{b, r}\right) + \beta_r \tilde{S}$$
 
@@ -43,3 +43,23 @@ On a Colab **CPU** runtime:
 %cd HiveMIND0.2
 !python3 bench/cpu/pytorch_ref.py --p3-dir /content/drive/MyDrive/hivemind-team/results/speed/p3-run --json-out w2b_colab_results.json
 ```
+
+### P3b packed-weight parity
+
+From this directory on an AVX-512 VPOPCNTDQ host, run
+
+    make -B -j4 selftest check
+    python3 p3b_gate.py /path/to/speed-p3b-export parity.json --jobs 4
+
+The packers round the FP32 product before adding 0.5. Keep FP contraction off
+when compiling both kernel files. The self-test checks packed words including
+padding and all three metadata fields against a dense oracle. It reports a skip
+for the vector checks when AVX-512 is unavailable.
+
+The NumPy driver checks four SHA-256 digests, serializes the trained shared
+tensors and forces each backend with `--eval-backend scalar|avx512`.
+It scores the first 256 blocks of the 2 MiB slice in eight-block shards,
+sums NLL over 511 targets per block and checks both results against 2.17034
+within 0.0005 bpb. It also requires identical SHA-256 digests of all scored
+FP32 logits per shard. The engine's regular throughput benchmark still
+compares all available backends.

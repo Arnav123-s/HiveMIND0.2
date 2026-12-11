@@ -152,8 +152,9 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
                 const __m512i vmaxq = _mm512_set1_epi32(static_cast<int>(max_q));
                 for (int v = 0; v < 4; ++v) {
                     __m512 xf = _mm512_loadu_ps(xm + c0 + v * 16);
-                    __m512 sc = _mm512_fmadd_ps(_mm512_sub_ps(xf, vmin), vscale, vhalf);
-                    sc = _mm512_max_ps(sc, vzero);
+                    // FMA changes half-way cases, especially at 24 planes.
+                    const __m512 scaled = _mm512_mul_ps(_mm512_sub_ps(xf, vmin), vscale);
+                    const __m512 sc = _mm512_add_ps(_mm512_max_ps(scaled, vzero), vhalf);
                     __m512i qi = _mm512_cvttps_epi32(sc);
                     qi = _mm512_min_epu32(qi, vmaxq);
                     _mm512_store_si512(qbuf + v * 16, qi);

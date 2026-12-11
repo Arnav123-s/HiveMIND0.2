@@ -68,7 +68,7 @@ public:
 
     // Compute held-out bits-per-byte (BPB) over `n_blocks` contiguous 512-byte blocks.
     double evaluate_bpb(const std::uint8_t* blocks_512, std::size_t n_blocks,
-                        double* total_nll_out = nullptr);
+                        double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
 
     const EngineConfig& config() const { return cfg_; }
     bool using_avx512() const { return active_avx512_; }

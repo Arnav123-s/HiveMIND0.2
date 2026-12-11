@@ -758,15 +758,19 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
 
 double BinaryTransformerEngine::evaluate_bpb(const std::uint8_t* blocks_512,
                                              std::size_t n_blocks,
-                                             double* total_nll_out) {
+                                             double* total_nll_out, std::string* logits_sha) {
     const std::size_t T = cfg_.ctx; // 512
     const std::size_t V = cfg_.vocab; // 256
     std::vector<float> logits(T * V);
+    Sha256Ctx digest;
+    if (logits_sha) digest.init();
     double total_nll = 0.0;
 
     for (std::size_t b = 0; b < n_blocks; ++b) {
         const std::uint8_t* blk = blocks_512 + b * T;
         forward_sequence(blk, T, logits.data());
+        if (logits_sha) digest.update(reinterpret_cast<const std::uint8_t*>(logits.data()),
+                                      (T - 1) * V * sizeof(float));
         for (std::size_t t = 0; t + 1 < T; ++t) {
             const float* row = logits.data() + t * V;
             float max_l = row[0];
@@ -783,6 +787,7 @@ double BinaryTransformerEngine::evaluate_bpb(const std::uint8_t* blocks_512,
         }
     }
 
+    if (logits_sha) *logits_sha = digest.final_hex();
     if (total_nll_out) *total_nll_out = total_nll;
     const double scored = static_cast<double>(n_blocks) * static_cast<double>(T - 1);
     return total_nll / (scored * std::log(2.0));
