@@ -323,9 +323,16 @@ class Watch:
             if os.getpid() not in [int(i) for i in (self.leaf/"cgroup.procs").read_text().split()]:
                 raise ResourceHarnessError("worker not in declared child cgroup")
         self.baseline = group_current(self.leaf) if self.leaf else rss_current()
+        self._self_peak = self.baseline
 
     def peak(self):
-        return group_peak(self.leaf) if self.leaf else rss_peak()
+        if self.leaf is not None:
+            return group_peak(self.leaf)
+        # VmRSS and ru_maxrss are distinct Linux counters and may differ by
+        # a few pages. Report the max of measured instantaneous and kernel
+        # self high-water observations, on this diagnostic path only.
+        self._self_peak = max(self._self_peak, rss_current(), rss_peak())
+        return self._self_peak
 
     def cpu_hours(self):
         job = os.environ.get("K13_JOB_CGROUP")

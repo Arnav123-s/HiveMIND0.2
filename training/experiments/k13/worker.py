@@ -330,6 +330,8 @@ def benchmark(root, *, startup, prior_cpu=0., prior_wall=0., start_wall=None):
     components = {"source_verify": load_time, "A_engine_init": init_time, "worker_startup": startup}
     io_samples, updates = [], []
     benchmark_step = 0
+    overall_watch = Watch(root/"watch.jsonl", scope="timing_benchmark", seed=c.SEEDS[0], arm=None)
+    l_tied = None
 
     def update_one(tr, arm, phase, watch, *, policy=None, bank=None, tied=None):
         nonlocal benchmark_step
@@ -379,6 +381,8 @@ def benchmark(root, *, startup, prior_cpu=0., prior_wall=0., start_wall=None):
             policy, bank, rec = e.prepare_mechanism(engine, arm, c.SEEDS[0], timer,
                                                      bank_path=td/"bank.bin", bank_receipt=bank_receipt)
             charge = timer.receipt()
+            if arm == "L":
+                l_tied = rec["tied_fraction"]
             components[f"{arm}_boundary"] = {k:charge[k] for k in ("wall_seconds","cpu_seconds")}
             watch.log("boundary_prepare", step=engine.bi.step_n, flips_total=engine.bi.total_flip_count,
                       tied_fraction=rec.get("tied_fraction"), echo=True,
@@ -392,9 +396,22 @@ def benchmark(root, *, startup, prior_cpu=0., prior_wall=0., start_wall=None):
         # diagnostic hybrid reads; all are read-only and no result is retained
         # as an experimental observation.
         engine.restore(ordinary_snapshot)
-        _, components["full_AB_probes"] = _timed(lambda:e.probe(engine, corpus))
-        _, components["diagnostic_pairs_worst_case"] = _timed(
+        probe_watch = Watch(root/"watch.jsonl", scope="timing_benchmark", seed=c.SEEDS[0], arm="N-probe")
+        scored, components["full_AB_probes"] = _timed(lambda:e.probe(engine, corpus))
+        # These are timing-fixture scores at A2/B2, never inference at B512.
+        probe_watch.log("full_probe",step=engine.bi.step_n,
+                        bpb={r:v["bpb"] for r,v in scored.items()},
+                        flips_total=engine.bi.total_flip_count,echo=True,
+                        finite=all(v["log_probabilities_finite"] for v in scored.values()),
+                        probe_timing=components["full_AB_probes"])
+        diagnostic, components["diagnostic_pairs_worst_case"] = _timed(
             lambda:e.diagnostic_pair(engine, a_bits, corpus, list(range(c.PANEL_SIZE)), c.HORIZONS[0]))
+        probe_watch.log("worst_case_hybrid_probe",step=engine.bi.step_n,
+                        flips_total=engine.bi.total_flip_count,echo=True,
+                        loss_ids_are_timing_fixture_only=True,loss_count=c.PANEL_SIZE,
+                        finite=all(diagnostic[k]["log_probabilities_finite"] for k in ("true","sham")),
+                        probe_timing=components["diagnostic_pairs_worst_case"])
+        del scored,diagnostic
         data.require(benchmark_step == 10, "benchmark must run exactly 10 updates")
 
     for arm, values in samples.items():
@@ -416,7 +433,7 @@ def benchmark(root, *, startup, prior_cpu=0., prior_wall=0., start_wall=None):
               "source": corpus.receipt, "allocation": engine.allocation_receipt(),
               "measured_components": components, "projection": result}
     write_json(root/"benchmark.json", report)
-    watch.log("timing_gate", step=engine.bi.step_n, flips_total=engine.bi.total_flip_count,
+    overall_watch.log("timing_gate", step=benchmark_step, tied_fraction=l_tied,
               echo=True, timing_gate=result["gate"], projection_CPU_hours=result["projected_CPU_hours"],
               projection_wall_hours=result["projected_wall_hours"], benchmark_updates=benchmark_step)
     print("TIMING_COMPONENTS", json.dumps(components, sort_keys=True), flush=True)

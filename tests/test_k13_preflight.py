@@ -387,6 +387,7 @@ class ResourceHarness(unittest.TestCase):
             self.assertTrue({"step","loss","bpb","s/step","flips_total","CPU_hours","Colab_units",
                              "baseline_ram_bytes","peak_ram_bytes","tied_fraction","verdicts"}<=set(r))
             self.assertEqual(r["verdicts"],resources.PENDING)
+            self.assertGreaterEqual(r["peak_ram_bytes"],r["baseline_ram_bytes"])
 
 
 if __name__ == "__main__":
