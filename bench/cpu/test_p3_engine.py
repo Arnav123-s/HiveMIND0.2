@@ -81,6 +81,8 @@ def test_cache_and_validation(tmp_path):
     c,p,s,f,model = fixture(tmp_path,config=ModelConfig(dim=32,layers=2,heads=4,ctx=8))
     extract_shared_state(model.state_dict(),p,s,f,config=c)
     with P3Model(p,s,f,config=c,backend="scalar") as engine:
+        with pytest.raises(ExportError, match="original P3b"):
+            engine.swap_last_block(None)
         seq = np.array([[17,0,22,91,4,8]],dtype=np.int64)
         got = engine.generate(seq,5)
         ref = []
@@ -103,6 +105,72 @@ def test_cache_and_validation(tmp_path):
     p.write_bytes(p.read_bytes()[:-1])
     with pytest.raises(ExportError):
         inspect_export(p,s,config=c)
+
+
+def test_swap_and_rollback(tmp_path, monkeypatch):
+    """Use a small synthetic 12-block export as the pinned fixture."""
+    import checkpoint_inputs
+    import p3_engine
+
+    c,p,s,f,model = fixture(tmp_path,config=ModelConfig(dim=32,layers=12,heads=4,ctx=8))
+    extract_shared_state(model.state_dict(),p,s,f,config=c)
+    p = p.rename(tmp_path/"p3b_packed_weights.bin")
+    s = s.rename(tmp_path/"p3b_scales.json")
+    f = f.rename(tmp_path/"p3b_fp32_tensors.npz")
+    digest = checkpoint_inputs.sha256_file(p)
+    (tmp_path/"p3b_summary.json").write_text(json.dumps({"packed_sha256": digest}))
+    (tmp_path/"p3b_run.py").write_bytes(b"")
+    (tmp_path/"p3b_eval_slice.bin").write_bytes(b"")
+    hashes = tmp_path/"p3b_hashes.txt"
+    hashes.write_text("".join(f"{checkpoint_inputs.sha256_file(q)}  {q.name}\n"
+                              for q in tmp_path.glob("p3b_*")))
+    monkeypatch.setattr(checkpoint_inputs, "P3B_HASHES", checkpoint_inputs.sha256_file(hashes))
+    monkeypatch.setattr(p3_engine, "P3", c)
+    duplicate = tmp_path/"other.npz"
+    duplicate.write_bytes(f.read_bytes())
+    with P3Model(p,s,duplicate,config=c,expected_packed_sha256=digest) as engine:
+        with pytest.raises(ExportError, match="original P3b"):
+            engine.swap_last_block(None)
+    with P3Model(p,s,f,config=c,expected_packed_sha256=digest) as engine:
+        tokens = [17,0,22,91]
+        base = engine(tokens)
+        base_dense = engine.reference(tokens)
+        _, cache = engine._forward(engine._tokens(tokens), make_cache=True)
+        overlay = {k: v.clone() for k,v in engine.shared.items() if k.startswith("blocks.11.ln")}
+        overlay["blocks.11.ln2.bias"] += 0.4
+        for i in range(44,48):
+            _, a, b = engine.layers[i]
+            overlay[f"alpha_{i}"] = a.numpy() * 1.25
+            overlay[f"beta_{i}"] = b * 0.9
+        with pytest.raises(ExportError):
+            engine.swap_last_block(dict(overlay, beta_47=torch.full_like(b, float("nan"))))
+        np.testing.assert_array_equal(engine(tokens), base)
+        assert engine._dense is not None
+        engine._forward(engine._tokens([12]), cache)
+
+        engine.swap_last_block(overlay)
+        assert engine._dense is None
+        with pytest.raises(ValueError, match="stale KV"):
+            engine._forward(engine._tokens([12]), cache)
+        overlay["blocks.11.ln2.bias"].zero_()
+        overlay["alpha_47"].fill(0)
+        for i in range(44,48):
+            _, a, b = engine.layers[i]
+            assert (a > 0).all()
+            assert torch.equal(engine.projections[i].w0, b)
+            assert torch.equal(engine.projections[i].w1, a+b)
+        assert engine.shared["blocks.11.ln2.bias"].count_nonzero()
+        got = engine(tokens)
+        assert not np.array_equal(got, base)
+        np.testing.assert_allclose(got, engine.reference(tokens), atol=1e-3)
+
+        _, cache = engine._forward(engine._tokens(tokens), make_cache=True)
+        engine.swap_last_block(None)
+        assert engine._dense is None
+        with pytest.raises(ValueError, match="stale KV"):
+            engine._forward(engine._tokens([12]), cache)
+        np.testing.assert_array_equal(engine(tokens), base)
+        np.testing.assert_array_equal(engine.reference(tokens), base_dense)
 
 
 def test_optional_full_payload(tmp_path):

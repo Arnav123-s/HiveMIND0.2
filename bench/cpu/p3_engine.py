@@ -176,24 +176,38 @@ def _load_shared(path, meta, config):
     return {name: _float_tensor(state[name], shape, name) for name, shape in config.shared_shapes.items()}
 
 
+def _block_parameters(layers, shared):
+    params = {k: v for k, v in shared.items() if k.startswith("blocks.11.ln")}
+    for i in range(44, 48):
+        _, params[f"alpha_{i}"], params[f"beta_{i}"] = layers[i]
+    return params
+
+
+def _stage_block(overlay, layers, shared, *, metadata=()):
+    """Own all tensors and check both rounded levels before changing live state."""
+    expected = _block_parameters(layers, shared)
+    if set(overlay) != set(expected).union(metadata):
+        raise ExportError("wrong or incomplete S-W8 overlay")
+    values = {k: _float_tensor(overlay[k], v.shape, k).clone() for k, v in expected.items()}
+    rows = []
+    for i in range(44, 48):
+        a, b = values.pop(f"alpha_{i}"), values.pop(f"beta_{i}")
+        if (a <= 0).any() or (b < -2*a).any() or (b > a).any() or not (a+b).isfinite().all():
+            raise ExportError("invalid S-W8 row scales")
+        rows.append((layers[i][0], a, b))
+    return rows, values
+
+
 def _last_block(path, layers, shared, expected_digest):
     """Validate a W8 overlay before building any native or dense caches."""
-    norms = {k for k in shared if k.startswith("blocks.11.ln")}
-    rows = {f"{key}_{i}" for i in range(44, 48) for key in ("alpha", "beta")}
     with np.load(path, allow_pickle=False) as data:
-        if (set(data.files) != norms | rows | {"packed_sha256", "base_sha256"}
+        hashes = {"packed_sha256", "base_sha256"}
+        if (not hashes.issubset(data.files)
                 or data["packed_sha256"].item() != expected_digest
                 or data["base_sha256"].item() != P3B_HASHES):
             raise ExportError("wrong or incomplete S-W8 overlay")
-        for name in norms:
-            shared[name] = _float_tensor(data[name], shared[name].shape, name)
-        for i in range(44, 48):
-            raw, a, b = layers[i]
-            a = _float_tensor(data[f"alpha_{i}"], a.shape, f"alpha_{i}")
-            b = _float_tensor(data[f"beta_{i}"], b.shape, f"beta_{i}")
-            if (a <= 0).any() or (b < -2*a).any() or (b > a).any():
-                raise ExportError("invalid S-W8 row scales")
-            layers[i] = raw, a, b
+        layers[44:48], norms = _stage_block(data, layers, shared, metadata=hashes)
+        shared.update(norms)
 
 
 def load_p3b(directory):
@@ -274,6 +288,12 @@ def _rotary(x, c, s):
     return torch.cat([a*c-b*s, a*s+b*c], dim=-1)
 
 
+class _KVCache(list):
+    def __init__(self, version):
+        super().__init__()
+        self.version = version
+
+
 class P3Model:
     """Packed CPU forward and KV-cached decoding.
 
@@ -289,13 +309,24 @@ class P3Model:
         self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3,
                                               expected_packed_sha256=expected_packed_sha256)
         self.shared = _load_shared(shared_state_path, self.meta, config)
+        self._base_overlay = None
+        self._cache_version = object()
+        directory = Path(packed_path).parent
+        # Standalone W2 also accepts partial exports without the S-W8 artifacts.
+        if (config == P3 and verify_p3 and Path(packed_path).name == "p3b_packed_weights.bin"
+                and all((directory / ("p3b_" + suffix)).is_file() for suffix in
+                        ("hashes.txt", "summary.json", "run.py", "eval_slice.bin",
+                         "scales.json", "fp32_tensors.npz"))):
+            files, manifest = p3b_inputs(directory)
+            if (Path(scales_path) == files["scales"] and shared_state_path is not None
+                    and Path(shared_state_path) == files["shared"]
+                    and self.meta["packed_sha256"] == manifest["packed_sha256"]):
+                self._base_overlay = {k: v.clone() for k, v in
+                                      _block_parameters(self.layers, self.shared).items()}
         if last_block_path is not None:
-            files, manifest = p3b_inputs(Path(packed_path).parent)
-            if (config != P3 or not verify_p3 or Path(packed_path) != files["packed"]
-                    or Path(scales_path) != files["scales"] or shared_state_path is None
-                    or Path(shared_state_path) != files["shared"]):
+            if self._base_overlay is None:
                 raise ExportError("S-W8 needs the original P3b export")
-            _last_block(last_block_path, self.layers, self.shared, manifest["packed_sha256"])
+            _last_block(last_block_path, self.layers, self.shared, self.meta["packed_sha256"])
         # Both original P3 and P3b exports use np.packbits
         # with its default MSB-first bitorder, after C-order flatten.
         recorded_order = "big" if config == P3 and verify_p3 else self.meta.get("bitorder")
@@ -317,6 +348,20 @@ class P3Model:
         for raw,a,b in self.layers:
             little = raw if bitorder == "little" else BYTE_REVERSE[raw]
             self.projections.append(PackedLinear(self.native, little, a, b))
+
+    def swap_last_block(self, overlay):
+        """Between requests install a verified snapshot's W8 tensors or None for P3b."""
+        if self._base_overlay is None:
+            raise ExportError("snapshot swap needs the original P3b export")
+        rows, norms = _stage_block(self._base_overlay if overlay is None else overlay,
+                                   self.layers, self.shared)
+        levels = [(b, a+b) for _, a, b in rows]
+        self.layers[44:48] = rows
+        self.shared.update(norms)
+        for projection, (w0, w1) in zip(self.projections[44:48], levels, strict=True):
+            projection.w0, projection.w1 = w0, w1
+        self._dense = None
+        self._cache_version = object()
 
     def close(self):
         for p in self.projections:
@@ -357,6 +402,8 @@ class P3Model:
 
     def _blocks(self, h, start, stop, cache=None, make_cache=False):
         """Full forward or an uncached block range for frozen-prefix evaluation."""
+        if cache is not None and getattr(cache, "version", None) is not self._cache_version:
+            raise ValueError("stale KV cache")
         c = self.config
         b,t,_ = h.shape
         hd = c.dim//c.heads
@@ -366,7 +413,7 @@ class P3Model:
         if cache is not None and t != 1:
             raise ValueError("incremental forward requires one token")
         cos,sin = _rotary_tables(t, hd, offset)
-        out_cache = []
+        out_cache = _KVCache(self._cache_version) if make_cache else None
         for i in range(start, stop):
             x = self._ln(h, f"blocks.{i}.ln1")
             qkv = self._proj(4*i, x).view(b,t,3,c.heads,hd)
@@ -382,7 +429,7 @@ class P3Model:
             h = h+self._proj(4*i+1, a.transpose(1,2).reshape(b,t,c.dim))
             x = self._ln(h, f"blocks.{i}.ln2")
             h = h+self._proj(4*i+3,F.gelu(self._proj(4*i+2,x)))
-        return h, out_cache if make_cache else None
+        return h, out_cache
 
     @torch.inference_mode()
     def __call__(self, tokens):

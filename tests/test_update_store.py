@@ -1,0 +1,216 @@
+"""S-W9 persistence contract on a small CPU model. No export required."""
+import io
+import multiprocessing
+import os
+from pathlib import Path
+import sys
+
+import pytest
+
+np = pytest.importorskip("numpy")
+torch = pytest.importorskip("torch")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training" / "experiments"))
+import update_store as us
+
+device = us.device
+DATA = bytes(range(256)) * 4 + b"x"
+OTHER = DATA[::-1]
+
+
+@pytest.fixture
+def factory(tmp_path, monkeypatch):
+    def load(directory, *, rescue):
+        assert rescue
+        m = device.train.Tiny(layers=2, dim=32)
+        u = device.AnchoredLastBlock(m, 7)
+        with torch.no_grad():
+            for b in u.bits:
+                b.random_(2)
+            u.install()
+        return m, u, {"packed_sha256": "1" * 64}
+
+    (tmp_path / "p3b_eval_slice.bin").write_bytes(bytes(2048))
+    monkeypatch.setattr(device, "load", load)
+    old = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        yield lambda name="store", **kwargs: us.UpdateStore(tmp_path, tmp_path / name, **kwargs)
+    finally:
+        torch.set_num_threads(old)
+
+
+def check(store, expected):
+    state = store.state()
+    assert state.keys() == expected.keys()
+    for key in state:
+        np.testing.assert_array_equal(state[key], expected[key], err_msg=key)
+
+
+@pytest.mark.parametrize("stop", [1, 2, 4, 7])
+def test_restart_during_replay_and_exact_rollback(factory, stop):
+    store = factory()
+    base = store.state()
+    store.advance(DATA, replay=True)
+    first = store.save()
+    state = store.state()
+    uninterrupted = store.advance(OTHER, replay=True)
+    final = store.state()
+    tokens = torch.arange(32)[None]
+    with torch.no_grad():
+        logits = store.model(tokens)
+    store.rollback(first)
+    check(store, state)
+    prefix = store.advance(OTHER, replay=True, stop=stop)
+    store.save()
+    resumed = factory()
+    with pytest.raises(ValueError, match="wrong stream"):
+        resumed.advance(DATA)
+    assert prefix + resumed.advance(OTHER) == uninterrupted
+    check(resumed, final)
+    assert torch.equal(logits, resumed.model(tokens))
+    resumed.save()
+    assert resumed.step == 16 and resumed.cursor == 14 * 128
+    resumed.rollback(first)
+    check(factory(), state)
+    resumed.rollback()
+    check(factory(), base)
+
+
+def test_first_session_is_unmodified_w8b_and_reservoir_survives(factory):
+    direct = factory("direct")
+    losses = device.adapt(direct.model, direct.update, DATA)
+    s = factory()
+    assert s.advance(DATA) == losses
+    for k, t in device.overlay(direct.update).items():
+        assert torch.equal(t, device.overlay(s.update)[k])
+    s.save()
+    for _ in range(10):
+        s.advance(OTHER)
+        s.save()
+    assert s.cursor == 88 * 128 and s.pool.shape == (64, 129)
+    assert s.pool.ne(0).any(1).all()
+    check(factory(), s.state())
+
+
+def test_stale_parent_and_failed_evaluation_restore_live_state(factory):
+    a, b = factory(), factory()
+    a.advance(DATA)
+    first = a.save()
+    expected = a.state()
+    with pytest.raises(ValueError, match="stale parent"):
+        b.rollback()
+    b.advance(OTHER)
+    with pytest.raises(ValueError, match="stale parent"):
+        b.save()
+    assert b.head == first
+    check(b, expected)
+    a.advance(OTHER)
+    with pytest.raises(ValueError, match="evaluation"):
+        a.save(evaluate=lambda model: False)
+    check(a, expected)
+    check(factory(), expected)
+    with pytest.raises(ValueError, match="holdout"):
+        a.advance(DATA[:256] + bytes(769))
+    with pytest.raises(ValueError):
+        a.rollback("../bad")
+    assert a.head == first
+
+
+def test_reject_hash_corruption_and_recover_base(factory):
+    store = factory()
+    store.advance(DATA)
+    first = store.save()
+    store.advance(OTHER)
+    current = store.save()
+    path = store.folder / (first + ".npz")
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(ValueError, match="hash"):
+        store.rollback(first)
+    assert factory().head == current
+    (store.folder / "HEAD").write_text(first)
+    with pytest.raises(ValueError, match="hash"):
+        factory()
+    recovered = factory(rollback_to=current)
+    assert recovered.head == current
+    assert recovered.rollback() == us.BASE
+    assert factory().head == us.BASE
+
+
+@pytest.mark.parametrize("field,value", [
+    ("base", "0"*64), ("packed", "0"*64), ("schema", "sw9-2"),
+    ("adam_45_step", 0), ("adam_46_exp_avg_sq", -1), ("adam_47_exp_avg", np.nan),
+    ("blocks.11.ln1.weight", 2), ("beta_44", 0), ("beta_47", 0), ("cursor", 9),
+])
+def test_reject_incompatible_state_even_with_recomputed_hash(factory, field, value):
+    s = factory()
+    s.advance(DATA)
+    state = s.state()
+    state[field][...] = value
+    buf = io.BytesIO()
+    np.savez(buf, **state, parent=s.head)
+    data = buf.getvalue()
+    key = us._sha(data)
+    (s.folder / (key + ".npz")).write_bytes(data)
+    with pytest.raises(ValueError):
+        s.rollback(key)
+    assert factory().head == us.BASE
+
+
+def test_pruning_preserves_new_head_and_recent_history(factory, monkeypatch):
+    monkeypatch.setattr(us, "HISTORY", 2)
+    s = factory()
+    keys = []
+    for _ in range(4):
+        s.advance(DATA)
+        keys.append(s.save())
+    assert {p.stem for p in s.folder.glob("*.npz")} == set(keys[-2:])
+    s.rollback(keys[-2])
+    assert factory().head == keys[-2]
+
+
+def _interrupt(store, stage):
+    # Abrupt death leaves no Python finally blocks to clean up the transaction.
+    count = 0
+    def boundary():
+        nonlocal count
+        count += 1
+        if count == stage:
+            os._exit(73)
+
+    sync, replace = os.fsync, os.replace
+    def cut_sync(fd):
+        boundary()
+        sync(fd)
+        boundary()
+
+    def cut_rename(a, b):
+        replace(a, b)
+        boundary()
+
+    os.fsync, os.replace = cut_sync, cut_rename
+    store.save()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux directory locks and fork")
+def test_100_interrupted_publications_never_tear(factory):
+    # Five crash points each for the object and HEAD. No multithreaded math
+    # runs in children. Verify every tensor and cursor after every interruption.
+    ctx = multiprocessing.get_context("fork")
+    s = factory()
+    s.advance(DATA)
+    old = s.save()
+    before = s.state()
+    s.advance(OTHER)
+    after = s.state()
+    reader = factory()
+    for trial in range(100):
+        stage = trial % 10 + 1
+        child = ctx.Process(target=_interrupt, args=(s, stage))
+        child.start()
+        child.join()
+        assert child.exitcode == 73
+        reader.reload()
+        assert (reader.head == old) == (stage < 8)
+        check(reader, before if stage < 8 else after)
+        reader.rollback(old)
+    assert not list(s.folder.glob(".pending-*"))

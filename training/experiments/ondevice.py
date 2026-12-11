@@ -129,13 +129,15 @@ class AnchoredLastBlock(LastBlock):
         active[1]["lr"] *= 0.5
         return super()._optimizer(active)
 
+    def bind_base(self):
+        """Call after installing P3b, before restoring any persistent overlay."""
+        self.rates = [group["lr"] for group in self.opt.param_groups]
+        self.anchors = [(bits.float().mean(1), a.detach().clone(), b.detach().clone())
+                        for bits, a, b in zip(self.bits[1:], self.alpha[1:], self.beta[1:], strict=True)]
+
     def begin(self):
-        # At construction the bits are placeholders. Anchor to the restored
-        # checkpoint before the first backward in either arm.
-        if self.step_n == 0:
-            self.rates = [group["lr"] for group in self.opt.param_groups]
-            self.anchors = [(bits.float().mean(1), a.detach().clone(), b.detach().clone())
-                            for bits, a, b in zip(self.bits[1:], self.alpha[1:], self.beta[1:], strict=True)]
+        if not hasattr(self, "anchors"):
+            self.bind_base()
         super().begin()
 
     def _row_gradients(self, i, g):
@@ -196,17 +198,20 @@ def windows(data):
     return ids[:-1].view(STEPS, WIDTH), ids[1:].view(STEPS, WIDTH)
 
 
+def adapt_window(model, update, x, y):
+    loss, _, update.margin_scale = train.chunked_margin_gated_loss(model, x, y)
+    value = loss.item()
+    if not math.isfinite(value):
+        raise FloatingPointError("nonfinite S-W8 loss")
+    update.step(loss, done=update.step_n / STEPS)
+    return value
+
+
 def adapt(model, update, data, *, observe=None):
     x, y = windows(data)
     losses = []
     for i in range(STEPS):
-        loss, _, update.margin_scale = train.chunked_margin_gated_loss(
-            model, x[i:i+1], y[i:i+1])
-        value = loss.item()
-        if not math.isfinite(value):
-            raise FloatingPointError("nonfinite S-W8 loss")
-        update.step(loss, done=i/STEPS)
-        losses.append(value)
+        losses.append(adapt_window(model, update, x[i:i+1], y[i:i+1]))
         if observe is not None:
             observe(model, update)
     return losses
