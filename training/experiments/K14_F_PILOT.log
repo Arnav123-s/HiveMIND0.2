@@ -1,0 +1,42 @@
+Pinned implementation 37344b9ffeb4a880e2f586cdff96eb42eb5ad632
+Prepared /workspace/work/k14-f-ajb94nw7
+Starting PILOT
+Running live K13 and K14-F checks
+41/41 passed. Timing A, N and eight B steps per remaining arm.
+Projected seconds {'cpu': 2699.0, 'wall': 2212.13} N signal {'seed': 101, 'acquired': 9331, 'lost': 1858, 'Q': 0.800878791126353, 'd_bpb_drop': 0.7830899994417289}
+PILOT_PASS /workspace/work/k14-f-ajb94nw7/receipts/summary.json
+Supervisor exit code 0
+{
+  "status": "PILOT_PASS",
+  "preflight": {
+    "modules": {
+      "test_k13_preflight": 17,
+      "test_k14_preflight": 11,
+      "test_k14_runner_preflight": 7,
+      "test_k14_stats_preflight": 6
+    },
+    "passed": 41,
+    "skipped": 0
+  },
+  "signal": {
+    "Q": 0.800878791126353,
+    "acquired": 9331,
+    "d_bpb_drop": 0.7830899994417289,
+    "lost": 1858,
+    "seed": 101
+  },
+  "screen_launched": false,
+  "budget": {
+    "CPU_hours": 0.05335267555499999,
+    "cpu_seconds": 192.06963199799998,
+    "hard_seconds": 3600,
+    "reporting_reserve_seconds": 60,
+    "wall_seconds": 171.4925075409999
+  },
+  "decision": null,
+  "error": null
+}
+CPU 2699.0 s projected / 3540 s
+WALL 2212.13 s projected / 3540 s
+PILOT passed on this runtime. Select SCREEN and run all for a guarded eight-seed run.
+Receipts /workspace/work/k14-f-ajb94nw7/k14-f-pilot.zip

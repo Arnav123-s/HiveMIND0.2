@@ -1,0 +1,55 @@
+test_archive_source_stream_and_concat_pins (test_k13_preflight.Manifest.test_archive_source_stream_and_concat_pins) ... ok
+test_manifest_pin (test_k13_preflight.Manifest.test_manifest_pin) ... ok
+test_boundary_preparation_is_charged (test_k13_preflight.ResourceHarness.test_boundary_preparation_is_charged) ... ok
+test_live_process_tree_memory (test_k13_preflight.ResourceHarness.test_live_process_tree_memory) ... LIVE PROCESS TREE PEAK {"cgroup_mount_options": "ro,nosuid,nodev,noexec,relatime", "child": {"address_space_limit_bytes": 8981641728, "baseline_bytes_at_spawn": 90112, "budget_stop": false, "cpu_seconds": 0.413833, "isolated_oom": false, "job_ceiling_bytes": 10000000000, "kernel_high_water_bytes": 60211200, "label": "probe-memory", "log": "/tmp/tmph0zae048/process-tree-probe.log", "longest_sample_interval_seconds": 0.14486874599992916, "max_live_processes": 3, "measurement": "linux_procfs_tree_rss_wait4", "measurement_verified": true, "memory_stop": false, "observed_pids": [4412, 4414, 4415], "peak_bytes": 130314240, "peak_members_rss_bytes": {"4412": 26660864, "4414": 43442176, "4415": 60211200}, "reaped_exit_codes": {"4412": 0}, "returncode": 0, "root_pid": 4412, "sample_interval_seconds": 0.02, "sampled_peak_bytes": 130314240, "samples": 35, "stop_reason": null, "swap_peak_bytes": 0, "swap_stop": false, "wall_seconds": 0.8909697029999961}, "job": {"baseline_bytes": 14544896, "job_ceiling_bytes": 10000000000, "kernel_high_water_bytes": 60211200, "max_live_processes": 4, "measurement": "linux_procfs_tree_rss_wait4", "measurement_verified": true, "memory_stops": 0, "observed_pids": [4411, 4412, 4414, 4415], "peak_bytes": 145076224, "peak_members_rss_bytes": {"4411": 14761984, "4412": 26660864, "4414": 43442176, "4415": 60211200}, "sample_interval_seconds": 0.02, "sampled_peak_bytes": 145076224, "samples": 37, "swap_peak_bytes": 0}, "observed": [{"after": 26611712, "before": 9617408, "pid": 4412, "rlimit_as": 8981641728, "touched_bytes": 16777216}, {"after": 43393024, "before": 9621504, "pid": 4414, "rlimit_as": 8981641728, "touched_bytes": 33554432}, {"after": 60178432, "before": 9629696, "pid": 4415, "rlimit_as": 8981641728, "touched_bytes": 50331648}]}
+ok
+test_peak_is_measured_not_configured_limit (test_k13_preflight.ResourceHarness.test_peak_is_measured_not_configured_limit) ... ok
+test_short_lived_children_exit_mid_sample (test_k13_preflight.ResourceHarness.test_short_lived_children_exit_mid_sample) ... LIVE CHILD EXITS 12 (6 ESRCH, 6 ENOENT), root and sibling retained
+ok
+test_timing_gate_and_launch_guard (test_k13_preflight.ResourceHarness.test_timing_gate_and_launch_guard) ... ok
+test_watch_schema (test_k13_preflight.ResourceHarness.test_watch_schema) ... ok
+test_frozen_cohort_and_empty_losses (test_k13_preflight.Runner.test_frozen_cohort_and_empty_losses) ... ok
+test_independent_tapes_reservoir_and_rotation (test_k13_preflight.Runner.test_independent_tapes_reservoir_and_rotation) ... ok
+test_live_paths (test_k13_preflight.Runner.test_live_paths) ... ok
+test_mask_and_ambiguity (test_k13_preflight.Runner.test_mask_and_ambiguity) ... ok
+test_model_and_all_position_update (test_k13_preflight.Runner.test_model_and_all_position_update) ... ok
+test_reducer (test_k13_preflight.Runner.test_reducer) ... ok
+test_relative_and_absolute_ram_gate (test_k13_preflight.Runner.test_relative_and_absolute_ram_gate) ... ok
+test_seeded_ties_and_packed_storage (test_k13_preflight.Runner.test_seeded_ties_and_packed_storage) ... ok
+test_source_and_panels (test_k13_preflight.Runner.test_source_and_panels) ... ok
+test_capacity (test_k14_preflight.Stream.test_capacity) ... ok
+test_distinct_authors (test_k14_preflight.Stream.test_distinct_authors) ... ok
+test_dose_parity_and_provenance (test_k14_preflight.Stream.test_dose_parity_and_provenance) ... ok
+test_sources_and_panels (test_k14_preflight.Stream.test_sources_and_panels) ... ok
+test_tapes (test_k14_preflight.Stream.test_tapes) ... ok
+test_constant_bcd_vote_and_adam_rates (test_k14_preflight.Switches.test_constant_bcd_vote_and_adam_rates) ... ok
+test_eight_causal_predictions_per_window (test_k14_preflight.Switches.test_eight_causal_predictions_per_window) ... ok
+test_fork_and_widths (test_k14_preflight.Switches.test_fork_and_widths) ... ok
+test_signed_ties (test_k14_preflight.Switches.test_signed_ties) ... ok
+test_static_union_and_deferral (test_k14_preflight.Switches.test_static_union_and_deferral) ... ok
+test_supervised_budget (test_k14_preflight.Switches.test_supervised_budget) ... ok
+test_costs_and_launch_ceiling (test_k14_runner_preflight.Runner.test_costs_and_launch_ceiling) ... ok
+test_full_log_path_and_tamper_rejection (test_k14_runner_preflight.Runner.test_full_log_path_and_tamper_rejection) ... 202 A start
+202 R start
+202 L start
+202 F start
+202 N start
+ok
+test_history_accounting (test_k14_runner_preflight.Runner.test_history_accounting) ... ok
+test_phase_rss_is_not_shared_a_or_lifetime_high_water (test_k14_runner_preflight.Runner.test_phase_rss_is_not_shared_a_or_lifetime_high_water) ... LIVE K14 CHILD RSS {'A': 126095360, 'N': 12861440, 'R': 17055744, 'L': 17055744, 'F': 79970304}
+ok
+test_reject_bad_panels (test_k14_runner_preflight.Runner.test_reject_bad_panels) ... ok
+test_screen_refuses_failed_pilot (test_k14_runner_preflight.Runner.test_screen_refuses_failed_pilot) ... ok
+test_weighted_median_and_signal (test_k14_runner_preflight.Runner.test_weighted_median_and_signal) ... ok
+test_bonferroni_kill_only (test_k14_stats_preflight.Inference.test_bonferroni_kill_only) ... ok
+test_effects (test_k14_stats_preflight.Inference.test_effects) ... ok
+test_fail_closed (test_k14_stats_preflight.Inference.test_fail_closed) ... ok
+test_lines (test_k14_stats_preflight.Inference.test_lines) ... ok
+test_no_within_seed_extrema (test_k14_stats_preflight.Inference.test_no_within_seed_extrema) ... ok
+test_resource_priority_and_child_delta (test_k14_stats_preflight.Inference.test_resource_priority_and_child_delta) ... ok
+
+----------------------------------------------------------------------
+Ran 41 tests in 21.824s
+
+OK
+PASS ALL 41

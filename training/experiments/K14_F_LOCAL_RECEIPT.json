@@ -1,0 +1,391 @@
+{
+  "budget": {
+    "CPU_hours": 0.05335267555499999,
+    "cpu_seconds": 192.06963199799998,
+    "hard_seconds": 3600,
+    "reporting_reserve_seconds": 60,
+    "wall_seconds": 171.4925075409999
+  },
+  "cost_breaches": [],
+  "decision": null,
+  "gpu_count": 0,
+  "job_memory": {
+    "baseline_bytes": 18173952,
+    "job_ceiling_bytes": 9000000000,
+    "kernel_high_water_bytes": 412786688,
+    "max_live_processes": 6,
+    "measurement": "linux_procfs_tree_rss_wait4",
+    "measurement_verified": true,
+    "memory_stops": 0,
+    "observed_pids": [
+      4379,
+      4382,
+      4411,
+      4412,
+      4414,
+      4415,
+      4424,
+      4425,
+      4427,
+      4428,
+      4429,
+      4431,
+      4432,
+      4488,
+      4489
+    ],
+    "peak_bytes": 530116608,
+    "peak_members_rss_bytes": {
+      "4379": 18501632,
+      "4382": 385519616,
+      "4488": 126095360
+    },
+    "sample_interval_seconds": 0.02,
+    "sampled_peak_bytes": 530116608,
+    "samples": 4515,
+    "swap_peak_bytes": 0
+  },
+  "manifest": {
+    "adamw": [
+      0.001,
+      0.0003
+    ],
+    "archive": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+    "arms": "NRLF",
+    "code_sha256": {
+      "tests/test_k13_preflight.py": "823257ab71ad9174340d0a3a452238e2adc9ced168bd1a7b38495d1e060db897",
+      "tests/test_k14_preflight.py": "30961eab700d9fcdb787e64210819c1d0c68c91aa8157d5c0d3c2b6f01879404",
+      "tests/test_k14_runner_preflight.py": "70d016f85616dee36cd2beefc9997892e356c43ebbafcafbb7fdd1936e2e15e9",
+      "tests/test_k14_stats_preflight.py": "ebf6fcad768077264ad7a06e0722fd9b702b1c3c3034920aeba051c61d95e8f6",
+      "training/experiments/core_k1.py": "f81f985a01655b2c9a6c0183c76056f603ec5d1d8a3e3f4a387706b21ffb96b9",
+      "training/experiments/core_k1_manifest.json": "4a02e3d6416c50cad60005efbdde4c74c7f36065cd1935bea1bae844b1a40c7e",
+      "training/experiments/k13/__init__.py": "7b918e6a404ac22b2c102bd5e52bdfb171b7eacdd45f49fdd732ee3d5b175e72",
+      "training/experiments/k13/__main__.py": "3371e5aefb63db9d4dbf67dcf569ab0f9f9435e3611e63d907de91f7ba9ced77",
+      "training/experiments/k13/config.py": "6061bb6ded54920211c950d9d6eddf8c2e47f9e32daceffe1fefda91986ceab3",
+      "training/experiments/k13/data.py": "0d03bcdaba8a47a1f4899832c0c2e51199b01a819acba24dee9b36673dbeeb99",
+      "training/experiments/k13/engine.py": "b89b21bed9767ad3182c68e16d0e4495ebd4a03a8056507b3ce1bca66fb3e17a",
+      "training/experiments/k13/proc_tree.py": "3a57e55cb5e1a16fa37d06b89e6bb4752e353aa1f5dcd81cae097a3f63d6203a",
+      "training/experiments/k13/resources.py": "236e1d5420c22f1f2e3464cc4863848e8f33e6d7ce098a778716a7cffe11963c",
+      "training/experiments/k13/runner.py": "ac4b7a42981974238c889fb677786e4d0038a9582695241d0a48b0d79378f444",
+      "training/experiments/k13/verdict.py": "9866c930e331bef2dff81c3bbfa573ffa80cfb7fd44c579696128d6d2c87dd3e",
+      "training/experiments/k13/worker.py": "9300dc8bb5f215b979c14972356ea68e930948c15721a3b38f5578e9d4c866d3",
+      "training/experiments/k14/__init__.py": "b74beaa602c157941d813ec9a13a4a8f9cdde286915bccfcdf73106874484b7a",
+      "training/experiments/k14/__main__.py": "3371e5aefb63db9d4dbf67dcf569ab0f9f9435e3611e63d907de91f7ba9ced77",
+      "training/experiments/k14/audit.py": "1d4e71e4bd7c0b252b60417a280706b4b31101ca91600c62cffd4f6cdc45eee2",
+      "training/experiments/k14/meter.py": "8f5adaacee9f3300592a443d8d1fbe5323cef3024e0c6f09cefc1a56f8dde615",
+      "training/experiments/k14/preflight.py": "6854b82219c0fc2758a5f51407404c89c06bdbd1b8fd2464ae18fc8406a762f7",
+      "training/experiments/k14/runner.py": "51ee319c8ba4a25b1b006f2767a846a3574e8d8d0e5aeabd06e40b64fbd81794",
+      "training/experiments/k14/stats.py": "55f2c98eef5e33344d11b3f30d7dfdc24d083d8996abb4b95463f87a83f36abb",
+      "training/experiments/k14/timing.py": "6d001fea07164a00fa135b197a62b7de90852d46de7b63750b3120e9ea99b30b",
+      "training/experiments/k14/worker.py": "5e1e0708db8b1a83a4d787110e48ec103f8f63013b6f69a498e804e22dc91ad7",
+      "training/experiments/k14_contract.py": "1e68c830586f7a944b746409f9968cce60ac90b1be836235323d180b601e8bff",
+      "training/experiments/micro_lab.py": "69cf564a4bfaafc946ae0b0ec2c9b75ce4cad8742d0e8d00a9f8029f65cf7553"
+    },
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "floors": {
+      "anchor": 0.03,
+      "current_B": -0.005,
+      "current_C": -0.005,
+      "current_D": -0.005,
+      "old_vs_L": -0.005,
+      "old_vs_N": 0.005,
+      "old_vs_R": -0.005,
+      "old_vs_R_BA": -0.015,
+      "old_vs_R_CA": -0.015,
+      "old_vs_R_CB": -0.015,
+      "old_vs_R_DA": -0.015,
+      "old_vs_R_DB": -0.015,
+      "old_vs_R_DC": -0.015,
+      "plasticity_B": -0.02,
+      "plasticity_C": -0.02,
+      "plasticity_D": -0.02
+    },
+    "fresh_rows": 64,
+    "host": "local CPU",
+    "job_bytes": 9000000000,
+    "k11_manifest": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "offsets": [
+      10000,
+      20000,
+      70000,
+      80000
+    ],
+    "panel_windows": 4096,
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "post_a_eta": 6.293478260869565,
+    "predictions_per_window": 8,
+    "python": "3.12.14",
+    "replay_rows": 4,
+    "revision": "37344b9ffeb4a880e2f586cdff96eb42eb5ad632",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606,
+      707,
+      808
+    ],
+    "slots": 4096,
+    "steps": [
+      400,
+      112,
+      112,
+      112
+    ],
+    "tasks": [
+      "austen-emma",
+      "melville-moby_dick",
+      "bible-kjv",
+      "edgeworth-parents"
+    ],
+    "threads": {
+      "BLIS_NUM_THREADS": "1",
+      "CUDA_VISIBLE_DEVICES": "",
+      "MKL_DYNAMIC": "FALSE",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "OMP_DYNAMIC": "FALSE",
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "PYTHONHASHSEED": "0",
+      "VECLIB_MAXIMUM_THREADS": "1"
+    }
+  },
+  "meter_commit": "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+  "mode": "PILOT",
+  "notebook_sha256": "81674e38674ab2ac88756557dbbcc1300db07a6252baaa52abd2055758c7c467",
+  "pairs": [],
+  "pilot_archive_sha256": "53dd8446fb5f6885fd47dd47e55024b452eedc1fcad22929c4090dc914e20517",
+  "pilot_environment": {
+    "affinity": [
+      0
+    ],
+    "device": "cpu",
+    "numpy": "2.3.5",
+    "order": "NRLF",
+    "pid": 4489,
+    "pilot": true,
+    "seed": 101,
+    "sources": {
+      "A": {
+        "member": "austen-emma",
+        "panel": "26252ee2a88e64af5de920d1b2ee8d4da21cebfcf2760ff7132a82f102e0cf03",
+        "stream": "ccfff2f02af21b1029087ebe8c89fa2daed104e4e2045e56184687f27667abc4"
+      },
+      "B": {
+        "member": "melville-moby_dick",
+        "panel": "45b0b65fefaa934eecfb7697e665186ea56e1a5341a11e04b502698fb0766bb9",
+        "stream": "55dc261630707afd6767b18f9196ff2c9138dd245d7d727eae4466ce7ed88716"
+      },
+      "C": {
+        "member": "bible-kjv",
+        "panel": "e275f0f94bbe6fc239b03a4f60dcecdb8ddf0e8f9f2a72e46460d9671baa5f32",
+        "stream": "0a631f33d920e9082cc1bb5d04580adce9ebef0a2becb04d9c2a36e2e277ad68"
+      },
+      "D": {
+        "member": "edgeworth-parents",
+        "panel": "80889ba3a933bc888200ef78c56f73f4c34a25683b7cee54581c32ad1f8bebf5",
+        "stream": "dbcc6453493a94a00f1beafc2de1d13f03ac0cd191394025553bb0a424578577"
+      }
+    },
+    "threads": 1,
+    "torch": "2.8.0+cpu"
+  },
+  "preflight": {
+    "modules": {
+      "test_k13_preflight": 17,
+      "test_k14_preflight": 11,
+      "test_k14_runner_preflight": 7,
+      "test_k14_stats_preflight": 6
+    },
+    "passed": 41,
+    "skipped": 0
+  },
+  "preflight_log_sha256": "757f63e7626bf9f1269c2077dbec972d536214a9bb8ca5bc2abf7197da2ce52d",
+  "projection": {
+    "counts": {
+      "closes": 128,
+      "panels": 480,
+      "updates_64": 8576,
+      "updates_68": 5376,
+      "workers": 8
+    },
+    "cpu": {
+      "costs_s": {
+        "closes": 0.048595314323152713,
+        "panels": 1.2014105827676633,
+        "updates_64": 0.11273763451635682,
+        "updates_68": 0.1230828388080895,
+        "workers": 8.450056981082437
+      },
+      "incurred_s": 192.06864273899998,
+      "medians_s": {
+        "A": 0.088219659,
+        "F": 0.10108378600000001,
+        "L": 0.0940052975,
+        "N": 0.0920060015,
+        "R": 0.09809718750000002,
+        "closes": 0.023319568000000002,
+        "panels": 0.9721019265
+      },
+      "projected_s": 2699.0005766795734
+    },
+    "limit_seconds": 3540,
+    "margin": 1.1,
+    "may_launch": true,
+    "sample_counts": {
+      "A": 400,
+      "F": 8,
+      "L": 8,
+      "N": 336,
+      "R": 8,
+      "closes": 9,
+      "panels": 18
+    },
+    "wall": {
+      "costs_s": {
+        "closes": 0.039888645,
+        "panels": 0.9726848635,
+        "updates_64": 0.09220023547761194,
+        "updates_68": 0.099773416,
+        "workers": 7.005455361000017
+      },
+      "incurred_s": 171.49152474699986,
+      "medians_s": {
+        "A": 0.089278303,
+        "F": 0.1017592145,
+        "L": 0.09489694400000001,
+        "N": 0.092982018,
+        "R": 0.09778761750000001,
+        "closes": 0.023859291,
+        "panels": 0.9726848635
+      },
+      "projected_s": 2212.1336753270007
+    }
+  },
+  "scope": "Unscored PILOT. All notebook cells executed on local Linux CPU in order from a clean pinned clone. No Colab allocation or scored run.",
+  "screen_launched": false,
+  "signal": {
+    "Q": 0.800878791126353,
+    "acquired": 9331,
+    "d_bpb_drop": 0.7830899994417289,
+    "lost": 1858,
+    "seed": 101
+  },
+  "source_branch": "core/k14-f-reservoir",
+  "spec_commit": "36698702b6b4392add32e79c31df6a6212077dd9",
+  "started_utc": "2026-12-11T21:18:31.837955+00:00",
+  "status": "PILOT_PASS",
+  "supervisor_exit_code": 0,
+  "timing_samples_sha256": "7f7ea7132655ba165e8e15be7952dc1285aaf57e11d66d16d3b1d0790eb3697e",
+  "workers": [
+    {
+      "address_space_limit_bytes": 8981641728,
+      "baseline_bytes_at_spawn": 942080,
+      "budget_stop": false,
+      "cpu_seconds": 23.531457999999997,
+      "isolated_oom": false,
+      "job_ceiling_bytes": 9000000000,
+      "kernel_high_water_bytes": 412786688,
+      "label": "preflight",
+      "log": "/workspace/work/k14-f-ajb94nw7/receipts/preflight.log",
+      "longest_sample_interval_seconds": 0.11935887399999956,
+      "max_live_processes": 5,
+      "measurement": "linux_procfs_tree_rss_wait4",
+      "measurement_verified": true,
+      "memory_stop": false,
+      "observed_pids": [
+        4382,
+        4411,
+        4412,
+        4414,
+        4415,
+        4424,
+        4425,
+        4427,
+        4428,
+        4429,
+        4431,
+        4432,
+        4488
+      ],
+      "peak_bytes": 511614976,
+      "peak_members_rss_bytes": {
+        "4382": 385519616,
+        "4488": 126095360
+      },
+      "reaped_exit_codes": {
+        "4382": 0
+      },
+      "returncode": 0,
+      "root_pid": 4382,
+      "sample_interval_seconds": 0.02,
+      "sampled_peak_bytes": 511614976,
+      "samples": 878,
+      "stop_reason": null,
+      "swap_peak_bytes": 0,
+      "swap_stop": false,
+      "wall_seconds": 25.216273021000006
+    },
+    {
+      "address_space_limit_bytes": 8981498368,
+      "baseline_bytes_at_spawn": 2236416,
+      "budget_stop": false,
+      "child_phases": {
+        "A": {
+          "peak_bytes": 373854208,
+          "samples": 1567
+        },
+        "F": {
+          "peak_bytes": 388415488,
+          "samples": 45
+        },
+        "L": {
+          "peak_bytes": 389787648,
+          "samples": 43
+        },
+        "N": {
+          "peak_bytes": 397017088,
+          "samples": 1775
+        },
+        "R": {
+          "peak_bytes": 387141632,
+          "samples": 45
+        }
+      },
+      "cpu_seconds": 96.34267700000001,
+      "isolated_oom": false,
+      "job_ceiling_bytes": 9000000000,
+      "kernel_high_water_bytes": 398057472,
+      "label": "pilot",
+      "log": "/workspace/work/k14-f-ajb94nw7/receipts/pilot/worker.log",
+      "longest_sample_interval_seconds": 0.21409363300006135,
+      "max_live_processes": 1,
+      "measurement": "linux_procfs_tree_rss_wait4",
+      "measurement_verified": true,
+      "memory_stop": false,
+      "monitor_cpu_seconds": 22.726227777000002,
+      "observed_pids": [
+        4489
+      ],
+      "peak_bytes": 398057472,
+      "peak_members_rss_bytes": {
+        "4489": 397017088
+      },
+      "reaped_exit_codes": {
+        "4489": 0
+      },
+      "returncode": 0,
+      "root_pid": 4489,
+      "sample_interval_seconds": 0.02,
+      "sampled_peak_bytes": 397017088,
+      "samples": 3634,
+      "stop_reason": null,
+      "swap_peak_bytes": 0,
+      "swap_stop": false,
+      "wall_seconds": 97.30275800100003
+    }
+  ]
+}

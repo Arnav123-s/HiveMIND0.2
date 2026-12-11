@@ -1,5 +1,7 @@
 # K14 · Continual retention with a fixed replay budget
 
+> **Historical design.** The [K14-F build and run instructions](k14-f-reservoir.md) supersede this proposal on this branch.
+
 **Can one binary learner match growing replay on A, B and C after learning D?** Screen two policies on A → B → C → D. F shares a fixed reservoir across tasks. X adds a renewable switch mask. Advance X only if support-based placement also beats F and random placement. A pass earns a longer stream test. Four tasks cannot establish indefinite retention.
 
 ## Evidence and scope
