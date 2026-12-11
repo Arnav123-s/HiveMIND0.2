@@ -1,0 +1,57 @@
+name: K11b target CPU matched timing (manual only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      selection_json:
+        description: 'Paste full selection.json emitted by the pinned K11b T4 notebook'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  six-matched-blocks:
+    # Public-repository standard GitHub-hosted Linux runner (4 vCPU, 16 GB).
+    # Actual class, model, image version and job/boot identity are checked.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    if: github.ref == 'refs/heads/core/k11-replay-scale'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up pinned CPU dependencies (not a training launch from build)
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/k11b-venv
+          /tmp/k11b-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1'
+          /tmp/k11b-venv/bin/python -m pip install 'numpy==2.1.3'
+      - name: Materialize immutable inputs
+        env:
+          INPUT_SELECTION: ${{ inputs.selection_json }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib
+          s=json.loads(os.environ['INPUT_SELECTION'])
+          pathlib.Path('/tmp/k11b-selection.json').write_text(json.dumps(s,sort_keys=True,indent=2,ensure_ascii=False,allow_nan=False)+'\n',encoding='utf-8')
+          PY
+          revision=550b6625bcef1f2abff2ff770a5a0d272c9c6b2a
+          url=https://raw.githubusercontent.com/nltk/nltk_data/$revision/packages/corpora
+          curl -fLsS "$url/gutenberg.zip" -o /tmp/k11b-gutenberg.zip
+          curl -fLsS "$url/gutenberg.xml" -o /tmp/k11b-gutenberg.xml
+      - name: Mandatory preflight and all six complete blocks in one job
+        run: |
+          set -euo pipefail
+          /tmp/k11b-venv/bin/python -B -u -m training.experiments.k11b.run cpu \
+            --archive /tmp/k11b-gutenberg.zip --package-xml /tmp/k11b-gutenberg.xml \
+            --selection /tmp/k11b-selection.json --out /tmp/k11b-cpu-receipt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k11b-cpu-receipt-${{ github.run_id }}
+          path: /tmp/k11b-cpu-receipt/
+          if-no-files-found: warn
