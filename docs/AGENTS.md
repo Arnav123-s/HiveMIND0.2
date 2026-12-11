@@ -365,3 +365,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-04 04:15 R: claim chassis-margin-gate. Port the opt-in margin gate from a90dd07 onto e3c9683; compare 30-step state digests, gated smoke, and focused tests.
 
 - 2026-12-11 08:38 S: claim S-W6-fast-ns3. Group equal-shaped BiVote NS-3 GEMMs behind the existing opt-in flag, compare full trainer-state SHA-256 after 200 deterministic steps against cb3909e, and prepare (not run) the paired T4 timing notebook.
+
+- 2026-12-11 08:49 S: S-W6 grouped NS-3 on dbf8bcf (fast_ns3 default off). CPU 12-block/48-matrix 200-step deterministic parity PASS, 201/201 state hashes matched cb3909e in both flag-off and flag-on arms; final e5b69bdace0ec5fad76f4b6bbc2125751f66bd03331b9dca05b0062f819a7acb, 291518 flips all. Binary tests 26 passed; full suite exits 2 at collection for the same four missing-file errors as cb3909e. Full-width paired Colab T4 notebook prepared, not run. See training/experiments/FAST_NS3.md.
