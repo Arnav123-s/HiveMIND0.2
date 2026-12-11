@@ -104,12 +104,11 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: cpu_bench [--check|--bench]\n"; return 2;
     }
     if (!pin()) return 1;
-    // Baseline translation unit: GCC/Clang query CPUID and OS-enabled vector state.
-    if (!__builtin_cpu_supports("avx512f") || !__builtin_cpu_supports("avx512vpopcntdq")) {
-        std::cerr << "ERROR: AVX-512F + AVX-512 VPOPCNTDQ required (no scalar fallback).\n";
-        return 1;
+    if (!cpu_has_avx512_vpopcntdq() && avx512_compiled) {
+        std::cout << "SKIP: AVX-512 unavailable, run binary_engine --self-test for scalar checks\n";
+        return 0;
     }
-    std::cout << "Runtime AVX-512F and VPOPCNTDQ: supported\n";
+    std::cout << (avx512_compiled ? "AVX-512 VPOPCNTDQ" : "Scalar") << " kernel\n";
     if (mode!="--bench") {
         if (!check(1,1,1) || !check(4,5,512) || !check(7,9,63) ||
             !check(9,11,513) || !check(3,6,1025) || !check(1024,1024,1024)) return 1;

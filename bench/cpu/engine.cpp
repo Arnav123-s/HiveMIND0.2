@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <omp.h>
 #include <sstream>
 #include <stdexcept>
 
@@ -131,12 +132,14 @@ static std::size_t find_json_key(const std::string& js, const std::string& key) 
     return pos + 1;
 }
 
-static std::vector<float> parse_json_float_array(const std::string& js, const std::string& key) {
+static std::vector<float> parse_json_float_array(const std::string& js, const std::string& key,
+                                                  std::size_t count) {
     std::size_t pos = find_json_key(js, key);
     pos = js.find('[', pos);
     if (pos == std::string::npos) throw std::runtime_error("Expected '[' for " + key);
     ++pos;
     std::vector<float> out;
+    out.reserve(count);
     const char* base = js.c_str();
     const char* p = base + pos;
     const char* end = base + js.size();
@@ -147,23 +150,23 @@ static std::vector<float> parse_json_float_array(const std::string& js, const st
         float val = std::strtof(p, &next);
         if (next == p) throw std::runtime_error("Invalid float in " + key);
         if (!std::isfinite(val)) throw std::runtime_error("Non-finite float in " + key);
+        if (out.size() == count) throw std::runtime_error("Too many values in " + key);
         out.push_back(val);
         p = next;
     }
+    if (out.size() != count || p >= end) throw std::runtime_error("Invalid length in " + key);
     return out;
 }
 
-static std::pair<std::size_t, std::size_t> parse_json_shape2(const std::string& js, const std::string& key) {
-    auto vals = parse_json_float_array(js, key);
-    if (vals.size() != 2) throw std::runtime_error("Expected 2D shape for " + key);
-    return {static_cast<std::size_t>(vals[0]), static_cast<std::size_t>(vals[1])};
+static std::array<std::pair<std::size_t, std::size_t>, 4> projection_shapes(std::size_t d) {
+    return {{{3*d, d}, {d, d}, {4*d, d}, {d, 4*d}}};
 }
 
 static std::string parse_json_string(const std::string& js, const std::string& key) {
     std::size_t pos = find_json_key(js, key);
     std::size_t q1 = js.find('"', pos);
     std::size_t q2 = js.find('"', q1 + 1);
-    if (q1 == std::string::npos || q2 == std::string::npos) {
+    if (q1 == std::string::npos || q2 == std::string::npos || q2 - q1 - 1 > 64) {
         throw std::runtime_error("Expected string for " + key);
     }
     return js.substr(q1 + 1, q2 - q1 - 1);
@@ -226,25 +229,84 @@ std::string sha256_bytes(const std::uint8_t* data, std::size_t len) {
     return ctx.final_hex();
 }
 
-void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, int bitplanes) {
-    if (bitplanes < 1 || bitplanes > MAX_BITPLANES) {
-        throw std::runtime_error("bitplanes must be between 1 and 24");
-    }
-    cfg_.backend = backend;
-    cfg_.num_threads = std::max(1, num_threads);
-    cfg_.bitplanes = bitplanes;
+void BinaryTransformerEngine::activate(Choice choice) {
+    active_avx512_ = choice.avx512;
+    cfg_.num_threads = choice.threads;
+}
 
-    const bool hw_avx512 = cpu_has_avx512_vpopcntdq();
-    if (backend == ExecBackend::AVX512) {
-        if (!hw_avx512) {
-            throw std::runtime_error("Requested AVX-512 backend, but CPU lacks avx512f + avx512vpopcntdq");
-        }
-        active_avx512_ = true;
-    } else if (backend == ExecBackend::Scalar) {
-        active_avx512_ = false;
+void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, int bitplanes) {
+    if (bitplanes < 1 || bitplanes > MAX_BITPLANES)
+        throw std::runtime_error("bitplanes must be between 1 and 24");
+    if (num_threads < 0 || num_threads > cpu_.workers)
+        throw std::runtime_error("Requested threads exceed the available CPU limit");
+    const bool vector = resolve_avx512(backend, cpu_.avx512);
+    cfg_.backend = backend;
+    cfg_.bitplanes = bitplanes;
+    if (num_threads) {
+        plan_ = {};
+        plan_.prefill = plan_.decode = {num_threads, vector};
     } else {
-        active_avx512_ = hw_avx512;
+        if (blocks_.empty()) throw std::logic_error("Load weights before tuning");
+        std::ostringstream key;
+        key << packed_sha256_ << '/' << cfg_.ctx << '/' << cfg_.dim << '/' << cfg_.layers
+            << '/' << cfg_.heads << '/' << bitplanes << '/' << budget_.cap();
+        plan_ = tune(cpu_, backend, key.str(),
+                     [this](Choice c, bool prefill) { probe(c, prefill); });
     }
+    activate(plan_.decode);
+}
+
+void BinaryTransformerEngine::probe(Choice choice, bool prefill) {
+    activate(choice);
+    budget_.check();
+    if (!prefill) {
+        // A representative cached step (midpoint of the 128-token benchmark).
+        // Suppress writes so retuning cannot invalidate a live prefix.
+        decode(84, std::min<std::size_t>(64, cfg_.ctx - 1), ws_logits_.data(), false);
+        return;
+    }
+    // One full chunk of all four projection shapes, including reconstruction.
+    const auto m = std::min(MAX_CHUNK_M, cfg_.ctx);
+    const auto& block = blocks_.front();
+    qlinear_forward(block.qkv, tok_weight_.data(), m, ws_qkv_.data());
+    qlinear_forward(block.proj, tok_weight_.data(), m, ws_proj_.data());
+    qlinear_forward(block.fc1, tok_weight_.data(), m, ws_mlp_.data());
+    qlinear_forward(block.fc2, ws_mlp_.data(), m, ws_proj_.data());
+}
+
+void BinaryTransformerEngine::reserve_memory(std::uint64_t json_bytes) {
+    const auto d = cfg_.dim, l = cfg_.layers, t = cfg_.ctx;
+    if (!d || d % 64 || !l || !t || !cfg_.heads || d % cfg_.heads ||
+        (d / cfg_.heads) % 2 || cfg_.vocab != 256)
+        throw std::runtime_error("Invalid binary transformer dimensions");
+
+    // Conservative sum (even mutually exclusive staging buffers). All sizes
+    // depend on validated model dimensions, never on JSON-provided shapes.
+    auto add = [&](std::initializer_list<std::uint64_t> factors) { budget_.reserve(factors); };
+    add({l, 12, d, d / 8});  // raw packed checkpoint, also bounds d*d
+    add({json_bytes});
+    add({l, sizeof(TransformerBlock) + 4 * sizeof(BinaryLinearLayer)});
+    for (auto [rows, cols] : projection_shapes(d)) {
+        add({l, (rows + NR - 1) / NR, (cols + KB - 1) / KB, NR, 8, sizeof(std::uint64_t)});
+        add({l, rows, 2 * sizeof(float) + sizeof(std::uint32_t)});
+    }
+    add({cfg_.vocab, d, sizeof(float)});
+    add({l, 4, d, sizeof(float)}); // block norms
+    add({2, d, sizeof(float)});    // final norm
+    add({t, d / cfg_.heads, sizeof(float)}); // both RoPE tables
+    add({2, l, t, d, sizeof(float)});       // KV
+    add({11, t, d, sizeof(float)});         // h, ln, qkv, attention, proj, mlp
+    add({t, cfg_.vocab, sizeof(float)});    // one evaluation block
+    const auto workers = static_cast<std::uint64_t>(cpu_.workers);
+    add({workers, t, sizeof(float)});
+    constexpr auto rows = MAX_CHUNK_M * MAX_BITPLANES;
+    add({rows, (4 * d + KB - 1) / KB, 8, sizeof(std::uint64_t)});
+    add({rows, 4, d, sizeof(std::uint32_t)});
+    add({MAX_CHUNK_M, sizeof(TokenQuantMeta)});
+    // Page rounding, parser and thread runtime overhead, and bounded CLI I/O.
+    add({4 * 1024 * 1024});
+    add({l, 24, 4096});
+    add({workers, 128 * 1024});
 }
 
 void BinaryTransformerEngine::load(const std::string& packed_weights_path,
@@ -252,34 +314,47 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
                                    const std::string& shared_fp32_path,
                                    const EngineConfig& cfg) {
     cfg_ = cfg;
-    set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
+    budget_.start(cfg.ram_cap_bytes);
+    cpu_ = detect_cpu();
+    resolve_avx512(cfg.backend, cpu_.avx512);
+    if (cfg.num_threads < 0 || cfg.num_threads > cpu_.workers)
+        throw std::runtime_error("Requested threads exceed the available CPU limit");
+    if (cfg.bitplanes < 1 || cfg.bitplanes > MAX_BITPLANES)
+        throw std::runtime_error("bitplanes must be between 1 and 24");
+    std::ifstream jf(scales_json_path, std::ios::binary | std::ios::ate);
+    if (!jf || jf.tellg() < 0) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
+    const auto json_bytes = static_cast<std::uint64_t>(jf.tellg());
+    reserve_memory(json_bytes);
 
-    // 1. Load & parse p3_scales.json (which holds BOTH alpha scales and beta offsets).
+    // 1. Read exactly the reserved size, even if the file changes during load.
     std::vector<BinaryLinearLayer> flat_layers(cfg_.layers * 4);
     std::string expected_sha;
     {
-        std::ifstream jf(scales_json_path, std::ios::binary);
-        if (!jf) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
-        std::string js((std::istreambuf_iterator<char>(jf)), std::istreambuf_iterator<char>());
+        jf.seekg(0);
+        std::string js(json_bytes, '\0');
+        if (!jf.read(js.data(), json_bytes)) throw std::runtime_error("Truncated scales JSON");
         expected_sha = parse_json_string(js, "packed_sha256");
+        const auto shapes = projection_shapes(cfg_.dim);
         for (std::size_t i = 0; i < flat_layers.size(); ++i) {
             const std::string prefix = "layer_" + std::to_string(i) + "_";
-            auto [rows, cols] = parse_json_shape2(js, prefix + "shape");
+            const auto [rows, cols] = shapes[i % 4];
+            const auto shape = parse_json_float_array(js, prefix + "shape", 2);
+            if (shape[0] != rows || shape[1] != cols)
+                throw std::runtime_error("Wrong shape for " + prefix);
             flat_layers[i].out_features = rows;
             flat_layers[i].in_features = cols;
-            flat_layers[i].alpha = parse_json_float_array(js, prefix + "alpha");
-            flat_layers[i].beta = parse_json_float_array(js, prefix + "beta");
-            if (flat_layers[i].alpha.size() != rows || flat_layers[i].beta.size() != rows) {
-                throw std::runtime_error("Alpha/beta size mismatch at layer " + std::to_string(i));
-            }
+            flat_layers[i].alpha = parse_json_float_array(js, prefix + "alpha", rows);
+            flat_layers[i].beta = parse_json_float_array(js, prefix + "beta", rows);
         }
-    } // Free 3.6 MB JSON string immediately.
+    }
 
     // 2. Load p3_packed_weights.bin, verify SHA-256, and stream-pack into NR=5 Words.
     {
         std::ifstream bf(packed_weights_path, std::ios::binary | std::ios::ate);
         if (!bf) throw std::runtime_error("Failed to open packed weights: " + packed_weights_path);
         const std::size_t fsize = static_cast<std::size_t>(bf.tellg());
+        if (fsize != cfg_.layers * 12 * cfg_.dim * (cfg_.dim / 8))
+            throw std::runtime_error("Unexpected packed weights length");
         bf.seekg(0, std::ios::beg);
         std::vector<std::uint8_t> raw(fsize);
         if (!bf.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(fsize))) {
@@ -323,12 +398,12 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
         if (!sf) throw std::runtime_error("Failed to open shared FP32 params: " + shared_fp32_path);
         char magic[8];
         sf.read(magic, 8);
-        if (std::memcmp(magic, "HMP3SH01", 8) != 0) {
+        if (!sf || std::memcmp(magic, "HMP3SH01", 8) != 0) {
             throw std::runtime_error("Invalid shared FP32 header magic");
         }
         std::uint32_t hdr[5];
         sf.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
-        if (hdr[0] != cfg_.vocab || hdr[1] != cfg_.dim || hdr[2] != cfg_.layers ||
+        if (!sf || hdr[0] != cfg_.vocab || hdr[1] != cfg_.dim || hdr[2] != cfg_.layers ||
             hdr[3] != cfg_.heads || hdr[4] != cfg_.ctx) {
             throw std::runtime_error("Shared FP32 header dimensions mismatch EngineConfig");
         }
@@ -382,6 +457,11 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     ws_attn_.resize(cfg_.ctx * cfg_.dim);
     ws_proj_.resize(cfg_.ctx * cfg_.dim);
     ws_mlp_.resize(cfg_.ctx * 4 * cfg_.dim);
+    ws_scores_.resize(cfg_.ctx * cpu_.workers);
+    ws_logits_.resize(cfg_.ctx * cfg_.vocab);
+    budget_.check();
+    set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
+    budget_.check();
 }
 
 void BinaryTransformerEngine::reset_kv_cache() {
@@ -490,6 +570,13 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
     if (pos >= cfg_.ctx) {
         throw std::runtime_error("Position exceeds context window");
     }
+    budget_.check();
+    activate(plan_.decode);
+    decode(token, pos, logits_out, true);
+}
+
+void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
+                                     float* logits_out, bool write_kv) {
     const std::size_t d = cfg_.dim;
     const std::size_t heads = cfg_.heads;
     const std::size_t hd = d / heads;
@@ -502,7 +589,7 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
     const float* cos_p = rope_cos_.data() + pos * half;
     const float* sin_p = rope_sin_.data() + pos * half;
 
-    std::vector<float> scores(pos + 1);
+    float* scores = ws_scores_.data();
 
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
@@ -531,8 +618,10 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
         // Write K and V into KV cache at (l, pos)
         float* kc_layer = k_cache_.data() + l * cfg_.ctx * d;
         float* vc_layer = v_cache_.data() + l * cfg_.ctx * d;
-        std::memcpy(kc_layer + pos * d, k, d * sizeof(float));
-        std::memcpy(vc_layer + pos * d, v, d * sizeof(float));
+        if (write_kv) {
+            std::memcpy(kc_layer + pos * d, k, d * sizeof(float));
+            std::memcpy(vc_layer + pos * d, v, d * sizeof(float));
+        }
 
         // Causal attention over [0..pos]
         for (std::size_t h = 0; h < heads; ++h) {
@@ -622,6 +711,8 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
     if (seq_len == 0 || seq_len > cfg_.ctx) {
         throw std::runtime_error("Invalid sequence length in forward_sequence");
     }
+    budget_.check();
+    activate(plan_.prefill);
     const std::size_t d = cfg_.dim;
     const std::size_t heads = cfg_.heads;
     const std::size_t hd = d / heads;
@@ -672,7 +763,8 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
             const std::size_t t = th / heads;
             const std::size_t h = th % heads;
             const float* qh = ws_qkv_.data() + t * 3 * d + h * hd;
-            std::vector<float> scores(t + 1);
+            const auto worker = cfg_.num_threads > 1 && th_total >= 16 ? omp_get_thread_num() : 0;
+            float* scores = ws_scores_.data() + worker * cfg_.ctx;
             float max_score = -1e30f;
             for (std::size_t s = 0; s <= t; ++s) {
                 const float* kh = kc_layer + s * d + h * hd;
@@ -759,15 +851,32 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
 double BinaryTransformerEngine::evaluate_bpb(const std::uint8_t* blocks_512,
                                              std::size_t n_blocks,
                                              double* total_nll_out, std::string* logits_sha) {
+    return evaluate_blocks(blocks_512, nullptr, n_blocks, total_nll_out, logits_sha);
+}
+
+double BinaryTransformerEngine::evaluate_bpb(std::istream& input, std::size_t n_blocks,
+                                            double* total_nll_out, std::string* logits_sha) {
+    return evaluate_blocks(nullptr, &input, n_blocks, total_nll_out, logits_sha);
+}
+
+double BinaryTransformerEngine::evaluate_blocks(const std::uint8_t* blocks_512, std::istream* input,
+                                                std::size_t n_blocks, double* total_nll_out,
+                                                std::string* logits_sha) {
     const std::size_t T = cfg_.ctx; // 512
+    if (!n_blocks || (!input && !blocks_512) || n_blocks > SIZE_MAX / T)
+        throw std::runtime_error("Invalid evaluation range");
+    std::array<std::uint8_t, 512> buffer;
+    if (input && T != buffer.size()) throw std::runtime_error("Streaming requires 512-byte blocks");
     const std::size_t V = cfg_.vocab; // 256
-    std::vector<float> logits(T * V);
+    auto& logits = ws_logits_;
     Sha256Ctx digest;
     if (logits_sha) digest.init();
     double total_nll = 0.0;
 
     for (std::size_t b = 0; b < n_blocks; ++b) {
-        const std::uint8_t* blk = blocks_512 + b * T;
+        if (input && !input->read(reinterpret_cast<char*>(buffer.data()), T))
+            throw std::runtime_error("Truncated evaluation block");
+        const std::uint8_t* blk = input ? buffer.data() : blocks_512 + b * T;
         forward_sequence(blk, T, logits.data());
         if (logits_sha) digest.update(reinterpret_cast<const std::uint8_t*>(logits.data()),
                                       (T - 1) * V * sizeof(float));

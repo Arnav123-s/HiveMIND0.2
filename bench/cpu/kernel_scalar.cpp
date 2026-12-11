@@ -2,10 +2,22 @@
 #include <algorithm>
 #include <cstring>
 
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
+
 bool cpu_has_avx512_vpopcntdq() {
-#if defined(__x86_64__) || defined(_M_X64)
-    return __builtin_cpu_supports("avx512f") &&
-           __builtin_cpu_supports("avx512vpopcntdq");
+#if defined(__x86_64__)
+    if (!avx512_compiled) return false;
+    unsigned a, b, c, d;
+    constexpr unsigned required = bit_AVX | bit_OSXSAVE;
+    if (!__get_cpuid(1, &a, &b, &c, &d) || (c & required) != required) return false;
+    // XGETBV itself is illegal without OSXSAVE. Check XMM, YMM, opmask
+    // and both ZMM state components before calling into the vector object.
+    __asm__("xgetbv" : "=a"(a), "=d"(d) : "c"(0));
+    if ((a & 0xe6) != 0xe6) return false;
+    return __get_cpuid_count(7, 0, &a, &b, &c, &d) &&
+           (b & bit_AVX512F) && (c & bit_AVX512VPOPCNTDQ);
 #else
     return false;
 #endif

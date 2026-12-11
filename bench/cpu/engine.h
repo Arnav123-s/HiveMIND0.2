@@ -1,15 +1,11 @@
 #pragma once
 #include "kernel.h"
+#include "device_plan.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <iosfwd>
 #include <vector>
-
-enum class ExecBackend {
-    Auto,
-    AVX512,
-    Scalar
-};
 
 struct LayerNormParams {
     std::vector<float> weight; // [dim]
@@ -41,8 +37,9 @@ struct EngineConfig {
     std::size_t heads = 12;
     std::size_t ctx = 512;
     int bitplanes = 16; // 1..24 bit-planes for {0,1} binary GEMM decomposition
-    int num_threads = 1;
+    int num_threads = 0; // 0 tunes prefill and decode independently
     ExecBackend backend = ExecBackend::Auto;
+    std::uint64_t ram_cap_bytes = DEFAULT_RAM_CAP;
 };
 
 class BinaryTransformerEngine {
@@ -70,16 +67,31 @@ public:
     double evaluate_bpb(const std::uint8_t* blocks_512, std::size_t n_blocks,
                         double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
 
+    double evaluate_bpb(std::istream& input, std::size_t n_blocks,
+                        double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
+
     const EngineConfig& config() const { return cfg_; }
+    const CpuLimits& cpu() const { return cpu_; }
+    const DevicePlan& plan() const { return plan_; }
+    const RamBudget& budget() const { return budget_; }
     bool using_avx512() const { return active_avx512_; }
     const std::string& packed_sha256() const { return packed_sha256_; }
 
 private:
+    double evaluate_blocks(const std::uint8_t* blocks, std::istream* input, std::size_t n_blocks,
+                           double* total_nll_out, std::string* logits_sha);
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,
                          std::size_t m, float* y);
     void layernorm_forward(const LayerNormParams& ln, const float* x,
                            std::size_t m, float* y) const;
 
+    void activate(Choice choice);
+    void probe(Choice choice, bool prefill);
+    void decode(std::uint8_t token, std::size_t pos, float* logits_out, bool write_kv);
+    void reserve_memory(std::uint64_t json_bytes);
+    CpuLimits cpu_;
+    DevicePlan plan_;
+    RamBudget budget_;
     EngineConfig cfg_;
     bool active_avx512_ = false;
     std::string packed_sha256_;
@@ -108,6 +120,8 @@ private:
     std::vector<float> ws_attn_;
     std::vector<float> ws_proj_;
     std::vector<float> ws_mlp_;
+    std::vector<float> ws_scores_; // private row per OpenMP worker
+    std::vector<float> ws_logits_; // evaluate one block at a time
 };
 
 std::string sha256_bytes(const std::uint8_t* data, std::size_t len);

@@ -1,4 +1,4 @@
-"""Verify the pinned P3b export and measure both CPU paths on the same 130,816 targets."""
+"""Verify the pinned P3b export and measure automatic and forced CPU paths on the same 130,816 targets."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -18,7 +18,7 @@ HASHES = {
     "p3b_fp32_tensors.npz": "e47617067f5ab5dfa9c7277bf500a057b737d8977621e57c0d96dc1960e3a4c3",
     "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c",
 }
-REFERENCE = 2.17034
+REFERENCE = 2.170342976457641  # P3b held_bpb_final (unrounded)
 BLOCKS, SHARD = 256, 8
 
 
@@ -47,12 +47,16 @@ def summarize(rows):
     if offsets != list(range(0, BLOCKS, SHARD)) or any(
         r["held_out_bpb_blocks"] != SHARD or r["packed_sha256"] != HASHES["p3b_packed_weights.bin"]
         or r["bitplanes"] != 16 or len(r["held_out_logits_sha256"]) != 64
-        or r["active_primary_backend"] != rows[0]["active_primary_backend"] for r in rows
+        or not math.isfinite(r["held_out_total_nll"]) for r in rows
     ):
         raise ValueError("Incomplete or inconsistent P3b evaluation")
     nll = math.fsum(r["held_out_total_nll"] for r in rows)
     bpb = nll / (511 * BLOCKS * math.log(2))
-    return dict(backend=rows[0]["active_primary_backend"], bpb=bpb, targets=511 * BLOCKS,
+    backends = sorted(set(r["active_primary_backend"] for r in rows))
+    return dict(backend="+".join(backends), bpb=bpb, targets=511 * BLOCKS,
+                prefill_threads=sorted(set(r["prefill_threads"] for r in rows)),
+                max_autotune_s=max(r["autotune_seconds"] for r in rows),
+                eval_seconds=sum(r["held_out_bpb_seconds"] for r in rows),
                 delta=abs(bpb - REFERENCE), passed=abs(bpb - REFERENCE) <= 0.0005,
                 peak_rss_mib=max(r["peak_rss_mib"] for r in rows),
                 shards=[dict(offset=r["held_out_bpb_offset"], nll=r["held_out_total_nll"],
@@ -63,35 +67,54 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--jobs", type=int, default=1, help="Parallel single-thread forced workers")
+    parser.add_argument("--baseline", type=Path, help="Optional pinned scalar summary with shards")
     args = parser.parse_args()
     engine = Path(__file__).resolve().with_name("binary_engine")
-    backends = ("scalar", "avx512")
+
     with tempfile.TemporaryDirectory() as tmp:
         shared = Path(tmp) / "shared.bin"
         prepare(args.export, shared)
+
+        common = [engine, "--packed", args.export / "p3b_packed_weights.bin",
+                  "--expected-sha256", HASHES["p3b_packed_weights.bin"],
+                  "--scales", args.export / "p3b_scales.json", "--shared", shared,
+                  "--held", args.export / "p3b_eval_slice.bin"]
+        info = Path(tmp) / "info.json"
+        subprocess.run([*common, "--plan", "--threads", "1", "--json-out", info], check=True)
+        host = json.loads(info.read_text())
+        forced = ["scalar"] + (["avx512"] if host["has_avx512_vpopcntdq"] else [])
 
         def score(job):
             backend, offset = job
             dest = Path(tmp) / f"{backend}-{offset}.json"
             subprocess.run([
-                engine, "--packed", args.export / "p3b_packed_weights.bin",
-                "--expected-sha256", HASHES["p3b_packed_weights.bin"],
-                "--scales", args.export / "p3b_scales.json", "--shared", shared,
-                "--held", args.export / "p3b_eval_slice.bin", "--threads", "1",
+                *common, "--threads", "auto" if backend == "auto" else "1",
                 "--eval-bpb", "--eval-backend", backend, "--bpb-offset", str(offset),
                 "--bpb-blocks", str(SHARD), "--json-out", dest,
             ], check=True)
             return backend, json.loads(dest.read_text())
 
-        jobs = [(b, i) for i in range(0, BLOCKS, SHARD) for b in backends]
+        jobs = [(b, i) for i in range(0, BLOCKS, SHARD) for b in forced]
         with ThreadPoolExecutor(args.jobs) as pool:
             results = list(pool.map(score, jobs))
-    paths = {b: summarize([row for tag, row in results if tag == b]) for b in backends}
-    exact = paths["scalar"]["shards"] == paths["avx512"]["shards"]
-    report = dict(hashes=HASHES, reference_bpb=REFERENCE, paths=paths, bit_exact=exact)
+        # A tuned worker owns the available cores. Do not oversubscribe it.
+        results.extend(score(("auto", i)) for i in range(0, BLOCKS, SHARD))
+    paths = {b: summarize([row for tag, row in results if tag == b]) for b in [*forced, "auto"]}
+    expected = {"scalar": "scalar_fallback", "avx512": "avx512_vpopcntdq"}
+    dispatched = all(paths[b]["backend"] == expected[b] for b in forced)
+    exact = all(p["shards"] == paths["scalar"]["shards"] for p in paths.values())
+    baseline = None
+    if args.baseline:
+        baseline = json.loads(args.baseline.read_text())["shards"] == paths["scalar"]["shards"]
+    passed = dispatched and exact and baseline is not False and all(
+        p["passed"] and p["max_autotune_s"] < 2 and p["peak_rss_mib"] * 2**20 < 2e9
+        for p in paths.values())
+    report = dict(hashes=HASHES, reference_bpb=REFERENCE, paths=paths, bit_exact=exact,
+                  cpu=host["cpu_model"], baseline_exact=baseline, forced_dispatch=dispatched,
+                  jobs=args.jobs, passed=passed)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    if not exact or not all(p["passed"] for p in paths.values()):
+    if not passed:
         raise SystemExit("P3b gate failed")
 
 

@@ -1,0 +1,172 @@
+"""Verify Engine B's native device plan on a Linux CPU with the pinned P3b export."""
+import argparse
+import json
+import os
+from pathlib import Path
+from statistics import median
+import tempfile
+
+from p3b_gate import HASHES, prepare
+
+ENGINE = Path(__file__).resolve().with_name("binary_engine")
+MIB = 2**20
+GB = 10**9
+BACKENDS = {"scalar": "scalar_fallback", "avx512": "avx512_vpopcntdq"}
+
+
+def launch(common, cpus, *extra, refusal=False):
+    """A fresh process per trial. wait4 captures peak RSS even for early refusals."""
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as log:
+        dest = Path(tmp) / "run.json"
+        cmd = ["taskset", "-c", ",".join(map(str, cpus)), *common, *extra, "--json-out", dest]
+        env = dict(os.environ, OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_DYNAMIC="FALSE",
+                   OMP_MAX_ACTIVE_LEVELS="1")
+        actions = [(os.POSIX_SPAWN_DUP2, log.fileno(), fd) for fd in (1, 2)]
+        pid = os.posix_spawnp("taskset", list(map(str, cmd)), env, file_actions=actions)
+        _, status, usage = os.wait4(pid, 0)
+        code = os.waitstatus_to_exitcode(status)
+        log.seek(0)
+        output = log.read().decode()
+        if refusal:
+            if (code != 1 or "RAM cap exceeded" not in output or "Loaded packed" in output
+                    or dest.exists()):
+                raise RuntimeError(f"Expected pre-load RAM refusal, got exit {code}\n{output}")
+            return dict(refused=True, exit_code=code, peak_rss_mib=usage.ru_maxrss / 1024)
+        if code:
+            raise RuntimeError(f"Engine exit {code}\n{output}")
+        row = json.loads(dest.read_text())
+        row["peak_rss_mib"] = max(row["peak_rss_mib"], usage.ru_maxrss / 1024)
+        if (row["peak_rss_mib"] * MIB >= min(2 * GB, row["ram_cap_bytes"]) or
+                row["reserved_bytes"] > row["ram_cap_bytes"] or
+                not 0 < row["ram_cap_bytes"] <= 9_500_000_000):
+            raise RuntimeError("Memory gate failed")
+        return row
+
+
+def check_memory(common, cpus):
+    rows = []
+    hashes = set()
+    for limit in [None, 1 * GB, 2 * GB, 4 * GB, 8 * GB, 12 * GB, 128 * MIB]:
+        arg = [] if limit is None else ["--ram-cap-bytes", limit]
+        row = launch(common, cpus, "--threads", 1, "--eval-bpb", "--bpb-blocks", 1, *arg)
+        if limit is not None and row["ram_cap_bytes"] > limit:
+            raise RuntimeError("Ignored user RAM cap")
+        hashes.add(row["held_out_logits_sha256"])
+        rows.append(dict(request_bytes=limit, effective_bytes=row["ram_cap_bytes"],
+                         reserved_bytes=row["reserved_bytes"], peak_rss_mib=row["peak_rss_mib"],
+                         refused=False, exit_code=0))
+    for limit in (1, 32 * MIB, 64 * MIB, 90 * MIB):
+        for _ in range(2):
+            row = launch(common, cpus, "--threads", 1, "--plan", "--ram-cap-bytes", limit,
+                         refusal=True)
+            rows.append(dict(request_bytes=limit, **row))
+    return dict(passed=len(hashes) == 1 and len(next(iter(hashes))) == 64, cases=rows,
+                admitted_logits_sha256=sorted(hashes), over_budget_admissions=0,
+                peak_rss_mib=max(r["peak_rss_mib"] for r in rows))
+
+
+def compare(runs, workload, automatic, fixed):
+    rate = f"{workload}_tok_s"
+    # External timings only. The tuner's internal samples never enter this score.
+    rates = {key: median(row[rate] for row in runs[key]) for key in fixed}
+    fastest = max(rates, key=rates.get)
+    auto_rate = median(row[rate] for row in runs[automatic])
+    choices = [r[workload + "_choice"] for r in runs[automatic]]
+    ratio = auto_rate / rates[fastest]
+    choice_ratios = [rates[c] / rates[fastest] for c in choices]
+    return dict(best=fastest, best_tok_s=rates[fastest], auto_tok_s=auto_rate,
+                ratio=ratio, choices=choices, choice_ratios=choice_ratios,
+                fixed_tok_s=rates, passed=ratio >= 0.95 and median(choice_ratios) >= 0.95)
+
+
+def sweep(common, cpu_ids, cores, repeats, tokens, vector):
+    cpus = cpu_ids[:cores]
+    if len(cpus) != cores:
+        raise ValueError(f"Need {cores} distinct CPUs for this sweep")
+    forced = ["scalar", "avx512"] if vector else ["scalar"]
+    fixed = {f"{b}/{n}": (b, n) for b in forced for n in range(1, cores + 1)}
+    settings = {**fixed, "auto": ("auto", "auto")}
+    if vector and cores == 2:
+        # Replay the original two-core scalar-only scenario separately.
+        settings["scalar/auto"] = ("scalar", "auto")
+    runs = {key: [] for key in settings}
+    hashes = set()
+    for i in range(repeats):
+        # Reverse the order on alternating passes to balance drift.
+        for key in list(settings)[::(-1 if i % 2 else 1)]:
+            backend, threads = settings[key]
+            r = launch(common, cpus, "--eval-backend", backend, "--threads", threads,
+                       "--bench-selected", "--bench-tokens", tokens)
+            if r["physical_cores"] != cores or r["worker_limit"] != cores:
+                raise RuntimeError("Requested affinity exceeds the actual physical/worker limit")
+            if backend in BACKENDS and any(r[w + "_backend"] != BACKENDS[backend]
+                                           for w in ("decode", "prefill")):
+                raise RuntimeError("Forced ISA mismatch")
+            counts = r["threads_used"], r["prefill_threads"]
+            if threads != "auto" and (counts != (threads, threads) or r["autotune_probes"]):
+                raise RuntimeError("Fixed-count override failed")
+            if not all(1 <= n <= cores for n in counts):
+                raise RuntimeError("Invalid thread count")
+            hashes.add((r["decode_logits_sha256"], r["prefill_logits_sha256"]))
+            names = {value: name for name, value in BACKENDS.items()}
+            runs[key].append(dict(
+                decode_choice=f'{names[r["decode_backend"]]}/{counts[0]}',
+                prefill_choice=f'{names[r["prefill_backend"]]}/{counts[1]}',
+                decode_tok_s=r["selected_decode_tok_s"], prefill_tok_s=r["selected_prefill_tok_s"],
+                tune_s=r["autotune_seconds"], probes=r["autotune_probes"],
+                peak_rss_mib=r["peak_rss_mib"]))
+            print(cores, i + 1, key, runs[key][-1], flush=True)
+    decode, prefill = next(iter(hashes))
+    if len(hashes) != 1 or len(decode) != 64 or len(prefill) != 64:
+        raise RuntimeError("Benchmark logit hash mismatch")
+    scores = {w: compare(runs, w, "auto", fixed) for w in ("decode", "prefill")}
+    if "scalar/auto" in runs:
+        scalar = [key for key in fixed if key.startswith("scalar/")]
+        scores["scalar_decode"] = compare(runs, "decode", "scalar/auto", scalar)
+    peak = max(row["peak_rss_mib"] for series in runs.values() for row in series)
+    cold = max(row["tune_s"] for series in runs.values() for row in series)
+    return dict(cores=cores, affinity=cpus, peak_rss_mib=peak, max_cold_s=cold,
+                passed=cold < 2 and all(s["passed"] for s in scores.values()),
+                decode_sha256=decode, prefill_sha256=prefill, scores=scores, runs=runs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--suite", choices=["threads", "ram"], required=True)
+    parser.add_argument("--cpus", type=int, nargs="+", default=sorted(os.sched_getaffinity(0)))
+    parser.add_argument("--cores", type=int, nargs="+", default=[1, 2, 4])
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--tokens", type=int, default=256)
+    args = parser.parse_args()
+    if (len(set(args.cpus)) != len(args.cpus) or not set(args.cpus) <= os.sched_getaffinity(0)
+            or min(args.cores) < 1 or args.repeats < 1):
+        parser.error("invalid CPU selection or repeat count")
+    with tempfile.TemporaryDirectory() as tmp:
+        shared = Path(tmp) / "shared.bin"
+        prepare(args.export, shared)
+        common = [ENGINE, "--packed", args.export / "p3b_packed_weights.bin",
+                  "--expected-sha256", HASHES["p3b_packed_weights.bin"],
+                  "--scales", args.export / "p3b_scales.json", "--shared", shared,
+                  "--held", args.export / "p3b_eval_slice.bin"]
+        host = launch(common, args.cpus, "--threads", 1, "--plan")
+        report = dict(cpu=host["cpu_model"], suite=args.suite, hashes=HASHES,
+                      avx512=host["has_avx512_vpopcntdq"], cpu_ids=args.cpus)
+        if args.suite == "ram":
+            report.update(check_memory(common, args.cpus))
+        else:
+            results = [sweep(common, args.cpus, n, args.repeats, args.tokens, report["avx512"])
+                       for n in args.cores]
+            exact = len({(r["decode_sha256"], r["prefill_sha256"]) for r in results}) == 1
+            report.update(sweeps=results, passed=exact and all(r["passed"] for r in results),
+                          decode_tokens=args.tokens, prefill_tokens=512, repeats=args.repeats,
+                          peak_rss_mib=max(r["peak_rss_mib"] for r in results),
+                          max_cold_s=max(r["max_cold_s"] for r in results), bit_exact=exact)
+    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    if not report["passed"]:
+        raise SystemExit("Device gate failed")
+
+
+if __name__ == "__main__":
+    main()

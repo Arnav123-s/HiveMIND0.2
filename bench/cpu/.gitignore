@@ -1,3 +1,4 @@
 /cpu_bench
 /binary_engine
 /*.o
+/test_device_plan

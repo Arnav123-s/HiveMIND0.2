@@ -21,6 +21,7 @@ void gemm(const Words& a, const Words& b, std::uint32_t* c,
           std::size_t m, std::size_t n, std::size_t k);
 
 // Runtime ISA check for AVX-512F + AVX-512 VPOPCNTDQ.
+extern const bool avx512_compiled;
 bool cpu_has_avx512_vpopcntdq();
 
 // Multi-threaded AVX-512 VPOPCNTDQ {0,1} binary GEMM built on PR #36's tile4x5.

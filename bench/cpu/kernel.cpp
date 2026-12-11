@@ -1,6 +1,25 @@
 #include "kernel.h"
 #include <algorithm>
 #include <cstring>
+#ifdef HM_SCALAR_ONLY
+const bool avx512_compiled = false;
+
+// Provide the same link interface on non-x86 builds. The resolver rejects
+// forced vector execution before any call into these entry points.
+void gemm(const Words& a, const Words& b, std::uint32_t* c,
+          std::size_t m, std::size_t n, std::size_t k) {
+    gemm_scalar(a.data(), b.data(), c, m, n, k, 1);
+}
+void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b, std::uint32_t* c,
+                 std::size_t m, std::size_t n, std::size_t k, int threads) {
+    gemm_scalar(a, b, c, m, n, k, threads);
+}
+void pack_activations_avx512(const float* x, std::size_t m, std::size_t k, int planes,
+                             std::uint64_t* a, TokenQuantMeta* meta, int threads) {
+    pack_activations_scalar(x, m, k, planes, a, meta, threads);
+}
+#else
+const bool avx512_compiled = true;
 #include <immintrin.h>
 
 // K-block-major within each panel: five successive 64-byte B vectors (PR #36).
@@ -212,3 +231,4 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
         }
     }
 }
+#endif
