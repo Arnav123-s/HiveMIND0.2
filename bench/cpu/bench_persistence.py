@@ -1,4 +1,4 @@
-"""S-W9 Linux/cloud CPU verification. Each timed update runs in a new interpreter."""
+"""S-W9 and S-W9b Linux/cloud CPU verification. Each timed update runs in a new interpreter."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 import bench_device as bench
+import persistence_streams as long_run
 from benchmark_p3 import git_rev, hardware, write_json
 from checkpoint_inputs import sha256_file
 from update_store import BASE, UpdateStore
@@ -235,7 +236,25 @@ def legacy_comparison(call):
     return out
 
 
-def verify(directory, output, scratch, threads, *, prepared=None):
+def horizon(drifts, gains):
+    """Gate every S-W9b publication, retaining the historical S-W9 endpoint gate."""
+    n = len(drifts)
+    if n not in (25, 100) or len(gains) != n or not all(map(math.isfinite, drifts + gains)):
+        raise ValueError("incomplete or nonfinite trajectory")
+    peak = max(drifts)
+    positive = sum(g > 0 for g in gains)
+    summary = dict(max_drift_bpb=peak, peak_session=drifts.index(peak) + 1,
+                   final_drift_bpb=drifts[-1], session_25_gain_bpb=gains[24],
+                   drift_breaches=[i for i, d in enumerate(drifts, 1) if d > .015],
+                   positive_sessions=positive, improving_fraction=positive/n)
+    if n == 100:
+        summary["session_100_gain_bpb"] = gains[-1]
+    gates = dict(cumulative_drift=(peak if n == 100 else drifts[-1]) <= .015,
+                 plasticity=gains[-1] >= .001)
+    return summary, gates
+
+
+def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
     peaks = []
     def call(job, *args):
         cmd = [sys.executable, str(Path(__file__).resolve()), str(directory), str(scratch),
@@ -249,6 +268,10 @@ def verify(directory, output, scratch, threads, *, prepared=None):
     start = now()
     files, manifest, _, _ = bench.inputs(directory)
     sources = streams(files["heldout"])
+    if sessions == 100:
+        sources = long_run.select(ROOT, files["heldout"], sources, bench.FORMATS)
+    if len(sources) != sessions:
+        raise ValueError("unexpected number of sessions")
     write_json(output / "streams.json", sources)
     if prepared is None:
         prefix = call("prepare")
@@ -293,7 +316,13 @@ def verify(directory, output, scratch, threads, *, prepared=None):
 
     final = call("checkout")
     reloads.append(compare(prev, final))
-    for index in (12, 1, 0):
+    targets = {12, 1, 0}
+    if sessions == 100:
+        # Exercise a long jump and the most displaced version, as well as S-W9's targets.
+        peak_session = max(rows, key=lambda r: r["cumulative_drift_bpb"])["session"]
+        targets.update((50, peak_session))
+        targets.discard(sessions)  # already checked on final reopen
+    for index in sorted(targets, reverse=True):
         expected = base if not index else rows[index-1]["after"]
         restored = call("checkout", expected["key"])
         reopened = call("checkout")
@@ -315,25 +344,26 @@ def verify(directory, output, scratch, threads, *, prepared=None):
     peak = max(bench.peak_bytes(), *peaks)
     reload_gap = max(r["absolute_bpb_gap"] for r in reloads)
     rollback_gap = max(r["absolute_bpb_gap"] for r in rebound)
+    trajectory, learning = horizon(drifts, gains)
     gates = dict(reload=reload_gap <= .0005 and all(r["exact"] for r in reloads),
                  rollback=rollback_gap <= .0005 and all(r["exact"] for r in rebound)
                           and all(r["packed_exact"] for r in rollbacks),
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
-                 cumulative_drift=drifts[-1] <= .015, plasticity=gains[-1] >= .001,
+                 **learning,
                  wall=max(times) < 5, rss=peak < 2_000_000_000, disk=size <= 1_000_000_000)
     machine = hardware()
     machine.pop("flags")
     report = dict(verdict="KEEP" if all(gates.values()) else "KILL", gates=gates,
-                  revision=git_rev(), parent=PARENT, threads=threads, hardware=machine,
+                  revision=git_rev(), parent=long_run.REVISION if sessions == 100 else PARENT,
+                  manifest_sha256=sha256_file(output / "streams.json"), threads=threads, hardware=machine,
                   runtime=dict(torch=torch.__version__, numpy=np.__version__, python=sys.version.split()[0],
                                wait_policy=os.environ.get("OMP_WAIT_POLICY")),
                   sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
                   p3b_bpb=base["held_bpb"], p3b_export_bpb=reference, final_bpb=final["held_bpb"],
-                  final_drift_bpb=drifts[-1], max_drift_bpb=max(drifts),
+                  **trajectory, slowest_session=times.index(max(times)) + 1,
                   last_ten_strictly_increasing=all(x < y for x,y in zip(drifts[-10:-1], drifts[-9:])),
-                  session_25_gain_bpb=gains[-1], mean_gain_bpb=statistics.mean(gains),
-                  positive_sessions=sum(g > 0 for g in gains),
+                  mean_gain_bpb=statistics.mean(gains),
                   max_wall_s=max(times), median_wall_s=statistics.median(times),
                   peak_rss_bytes=peak, cycle_peak_rss_bytes=max(r["cycle_peak_rss_bytes"] for r in rows),
                   store_peak_bytes=size, store=rows[-1]["disk"], total_s=now()-start+(prefix["seconds"] if prepared else 0.),
@@ -347,6 +377,7 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--sessions", type=int, choices=(25, 100), default=25)
     parser.add_argument("--job", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.job:
@@ -358,7 +389,7 @@ def main():
         return 0
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
-        result = verify(args.export, args.output, Path(tmp), args.threads)
+        result = verify(args.export, args.output, Path(tmp), args.threads, sessions=args.sessions)
     print(json.dumps(result, indent=2))
     return 0 if result["verdict"] == "KEEP" else 1
 
