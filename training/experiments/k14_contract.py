@@ -17,6 +17,7 @@ OFFSETS = (10000, 20000, 70000, 80000)
 STEPS = (400, 112, 112, 112)
 TOTAL = sum(STEPS)
 PANEL = 4096
+TIME_LIMITS = {"cpu": 5400, "wall": 4200}
 JOB_BYTES = 9_000_000_000
 BYTES = k.CAPACITY * k.WIDTH
 SEEDS = k.SEEDS
@@ -284,12 +285,20 @@ def supervised_job(*, job_class=None):
     """Enter once in a dedicated coordinator before launching supervised workers."""
     from .k13.resources import Budget, ProcessTreeJob
 
+    class TimingBudget(Budget):
+        # K13 shares one deadline. Keep its CPU backstop and cap wall independently.
+        def remaining(self, live_child_seconds=0.0):
+            return min(
+                super().remaining(live_child_seconds),
+                TIME_LIMITS["wall"] - self.wall_seconds(),
+            )
+
     # K13's meter reads its byte limit dynamically from the config module.
     previous = k.JOB_BYTES
     k.JOB_BYTES = JOB_BYTES
     try:
         with (job_class or ProcessTreeJob)(
-            Budget(hard_seconds=3600, reserve_seconds=60)
+            TimingBudget(hard_seconds=TIME_LIMITS["cpu"] + 60, reserve_seconds=60)
         ) as job:
             yield job
     finally:

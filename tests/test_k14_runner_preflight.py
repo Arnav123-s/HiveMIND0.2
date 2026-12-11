@@ -60,10 +60,10 @@ for arm, mb in (("A", 112), ("N", 4), ("R", 8), ("L", 8), ("F", 68)):
             "resources.py": "236e1d5420c22f1f2e3464cc4863848e8f33e6d7ce098a778716a7cffe11963c",
         }.items():
             self.assertEqual(c.data.sha((c.k.HERE / "k13" / name).read_bytes()), pin)
-        self.assertTrue(timing.may_launch(3540, 3540, 8999999999, passed=True, swap=0))
+        self.assertTrue(timing.may_launch(5400, 4200, 8999999999, passed=True, swap=0))
         for cpu, wall, ram, passed, swap in (
-            (3540.1, 1, 1, True, 0),
-            (1, 3540.1, 1, True, 0),
+            (5400.1, 1, 1, True, 0),
+            (1, 4200.1, 1, True, 0),
             (1, 1, 9 * 10**9, True, 0),
             (1, 1, 1, False, 0),
             (1, 1, 1, True, 1),
@@ -141,7 +141,7 @@ for arm, mb in (("A", 112), ("N", 4), ("R", 8), ("L", 8), ("F", 68)):
                 timing,
                 "project",
                 return_value={
-                    "cpu": {"projected_s": 3541},
+                    "cpu": {"projected_s": 5401},
                     "wall": {"projected_s": 1},
                     "may_launch": False,
                 },

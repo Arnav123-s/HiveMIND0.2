@@ -156,7 +156,9 @@ def run(job, args, report):
     if not projection["may_launch"]:
         report["status"] = (
             "ABORT_TIMING"
-            if any(projection[k]["projected_s"] > timing.LIMIT for k in ("cpu", "wall"))
+            if any(
+                projection[k]["projected_s"] > c.TIME_LIMITS[k] for k in ("cpu", "wall")
+            )
             else "ABORT_SIGNAL_OR_RESOURCES"
         )
         return

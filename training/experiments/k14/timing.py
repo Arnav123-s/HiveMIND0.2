@@ -6,7 +6,6 @@ from statistics import median
 from .. import k14_contract as c
 from ..k13.data import require
 
-LIMIT = 3540
 MARGIN = 1.10
 # The common A prefix includes its three A probes and the initial B probe.
 # Later arms have B(3), C(5), D(6) probes, including incoming and end-16.
@@ -33,8 +32,8 @@ def may_launch(cpu, wall, peak, *, passed, swap):
         passed is True
         and swap == 0
         and 0 < peak < c.JOB_BYTES
-        and 0 < cpu <= LIMIT
-        and 0 < wall <= LIMIT
+        and 0 < cpu <= c.TIME_LIMITS["cpu"]
+        and 0 < wall <= c.TIME_LIMITS["wall"]
     )
 
 
@@ -55,7 +54,7 @@ def project(samples, worker, budget, memory, signal):
     out = {
         "counts": COUNTS,
         "margin": MARGIN,
-        "limit_seconds": LIMIT,
+        "limit_seconds": c.TIME_LIMITS,
         "sample_counts": {k: len(v) for k, v in samples.items()},
     }
     for clock in ("cpu", "wall"):

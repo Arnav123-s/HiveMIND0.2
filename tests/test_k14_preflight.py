@@ -266,6 +266,13 @@ class Switches(unittest.TestCase):
     def test_supervised_budget(self):
         with c.supervised_job() as job:
             self.assertEqual(job.memory_receipt()["job_ceiling_bytes"], 9_000_000_000)
-            self.assertEqual(job.budget.hard_seconds, 3600)
+            self.assertEqual(job.budget.hard_seconds, 5460)
             self.assertEqual(job.budget.reserve_seconds, 60)
+            with (
+                patch.object(job.budget, "wall_seconds", return_value=4199),
+                patch.object(job.budget, "cpu_seconds", return_value=4794.62) as cpu,
+            ):
+                self.assertEqual(job.budget.remaining(), 1)
+                cpu.return_value = 5400
+                self.assertEqual(job.budget.remaining(), 0)
         self.assertEqual(c.k.JOB_BYTES, 10_000_000_000)
