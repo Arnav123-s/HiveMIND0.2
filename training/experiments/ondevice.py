@@ -30,7 +30,7 @@ TARGETS = STEPS * WIDTH
 class _CPUAdamW:
     """Use the same PyTorch AdamW kernel without loading the graph compiler.
 
-    All 12 parameters receive gradients on every step. The control still uses
+    All optimized parameters receive gradients on every step. The control uses
     torch.optim.AdamW, so a group default or moment mismatch fails replay.
     """
 
@@ -64,13 +64,15 @@ class _CPUAdamW:
 class LastBlock(train.BiVote):
     """Fresh, bounded S-W8 session. Never resume counters or a training schedule."""
 
+    rate_scale = 0.25
+
     def __init__(self, model, seed, *, control=False):
         model.requires_grad_(False)
         block = model.blocks[-1].requires_grad_(True)
         self.control = control
         super().__init__(block, total_steps=STEPS, eta0=3., eta_min=1.5, tau=64, seed=seed)
         for group in self.opt.param_groups:
-            group["lr"] *= 0.25
+            group["lr"] *= self.rate_scale
 
     def _optimizer(self, groups):
         return super()._optimizer(groups) if self.control else _CPUAdamW(groups)
@@ -105,13 +107,74 @@ class LastBlock(train.BiVote):
             raise FloatingPointError("nonfinite S-W8 parameter or Adam state")
 
 
+class AnchoredLastBlock(LastBlock):
+    """S-W8b. Learn centered row scales downstream of attention."""
+
+    warmup = 2
+    # Preserve the sum of squared scheduled rates of eight full trainer
+    # steps on the residual outputs. Use half that rate upstream of GELU.
+    rate_scale = math.sqrt(STEPS / (STEPS - warmup))
+
+    def _optimizer(self, groups):
+        # Keep the QKV weight gradient for the four-layer voting proof.
+        # Its row parameters and both norms stay exactly at the checkpoint.
+        self.model.ln1.requires_grad_(False)
+        self.model.ln2.requires_grad_(False)
+        self.alpha[0].requires_grad_(False)
+        for beta in self.beta:
+            beta.requires_grad_(False)
+        active = groups[2:]  # attention output, MLP input, MLP output
+        for group, alpha in zip(active, self.alpha[1:], strict=True):
+            group["params"] = [alpha]
+        active[1]["lr"] *= 0.5
+        return super()._optimizer(active)
+
+    def begin(self):
+        # At construction the bits are placeholders. Anchor to the restored
+        # checkpoint before the first backward in either arm.
+        if self.step_n == 0:
+            self.rates = [group["lr"] for group in self.opt.param_groups]
+            self.anchors = [(bits.float().mean(1), a.detach().clone(), b.detach().clone())
+                            for bits, a, b in zip(self.bits[1:], self.alpha[1:], self.beta[1:], strict=True)]
+        super().begin()
+
+    def _row_gradients(self, i, g):
+        if i == 0:
+            return
+        density, _, _ = self.anchors[i-1]
+        # dW/dα = B - density. Center before Adam normalizes the gradients.
+        self.alpha[i].grad = (g * self.bits[i]).sum(1) - density * g.sum(1)
+
+    @torch.no_grad()
+    def _adam_install(self):
+        # Update both Adam moments and their bias-correction clocks on every
+        # window. Do not move or re-round the base on the first two.
+        warming = self.step_n <= self.warmup
+        for group, rate in zip(self.opt.param_groups, self.rates, strict=True):
+            group["lr"] = 0. if warming else rate
+        self.opt.step()
+        if warming:
+            return
+        lo, hi = train.LOCKED["alpha_clamp"]
+        for a, b, init, (p, a_base, b_base) in zip(
+                self.alpha[1:], self.beta[1:], self.alpha_0[1:], self.anchors, strict=True):
+            # With β = mean - pα the original -2α ≤ β ≤ α gives two
+            # additional lower bounds on α. Clamp β only for FP32 roundoff.
+            mean = b_base + p * a_base
+            # The verified base is feasible even at a rounded clamp edge.
+            floor = torch.maximum(mean / (1 + p), -mean / (2 - p)).minimum(a_base)
+            a.clamp_(min=torch.maximum(floor, lo * init), max=hi * init)
+            b.copy_(b_base - p * (a - a_base)).clamp_(min=-2*a, max=a)
+        self.install()
+
+
 @torch.no_grad()
-def load(directory, seed=7, *, control=False):
+def load(directory, seed=7, *, control=False, rescue=False):
     layers, shared, manifest = load_p3b(directory)
     # All 99 parameter tensors are restored below. Avoid sampling 85M unused
     # random weights, allocating frozen gradients or retaining unpacked bits.
     model = train.Tiny(init_projections=False)
-    update = LastBlock(model, seed, control=control)
+    update = (AnchoredLastBlock if rescue else LastBlock)(model, seed, control=control)
     model.load_state_dict(shared, strict=False)
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
         bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
@@ -169,7 +232,7 @@ def save(path, update, manifest):
                  **{key: t.detach().numpy() for key, t in state.items()})
 
 
-def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False):
+def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False, rescue=False):
     """Wall includes verification, input, model and optimizer load, steps and save."""
     start = time.perf_counter()
     torch.set_num_threads(threads)
@@ -183,13 +246,13 @@ def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False
         raise ValueError("short training stream")
     if data in (Path(directory) / "p3b_eval_slice.bin").read_bytes():
         raise ValueError("cannot train on the P3b holdout")
-    model, update, manifest = load(directory, seed, control=control)
+    model, update, manifest = load(directory, seed, control=control, rescue=rescue)
     ready = time.perf_counter()
     losses = adapt(model, update, data)
     trained = time.perf_counter()
     save(output, update, manifest)
     end = time.perf_counter()
-    return dict(seed=seed, offset=offset, threads=threads, control=control, steps=STEPS,
+    return dict(seed=seed, offset=offset, threads=threads, control=control, rescue=rescue, steps=STEPS,
                 flips=update.flips, losses=losses, load_s=ready-start, updates_s=trained-ready,
                 save_s=end-trained, wall_s=end-start,
                 peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
@@ -204,7 +267,9 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--control", action="store_true", help="run full last-block voting")
+    parser.add_argument("--rescue", action="store_true", help="use the S-W8b anchored update")
     args = parser.parse_args()
     print(json.dumps(run(args.export, args.stream, args.output, seed=args.seed,
-                         offset=args.offset, threads=args.threads, control=args.control),
+                         offset=args.offset, threads=args.threads, control=args.control,
+                         rescue=args.rescue),
                      allow_nan=False))

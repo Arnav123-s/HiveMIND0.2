@@ -19,14 +19,15 @@ train = device.train
 
 
 @pytest.fixture
-def pair():
+def pair(request):
     old = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
         def make(control):
             torch.manual_seed(7)
             model = train.Tiny(layers=3, dim=32)
-            u = device.LastBlock(model, 7, control=control)
+            cls = getattr(request, "param", device.LastBlock)
+            u = cls(model, 7, control=control)
             with torch.no_grad():
                 for b, a, offset in zip(u.bits, u.alpha, u.beta):
                     b.random_(2)
@@ -153,3 +154,87 @@ def test_cold_and_cross_domain_failures_are_independent():
     assert report["gates"]["domain_mean"] and not report["gates"]["domain_max"]
     s[-1, 1:] += .007
     assert not bench.drift_report(s, names)["gates"]["domain_mean"]
+
+
+@pytest.mark.parametrize("pair", [device.AnchoredLastBlock], indirect=True)
+def test_rescue_keeps_row_means_and_norm_biases_during_exact_replay(pair):
+    data = bytes(range(256)) * 4 + b"x"
+    traces = []
+    for model, u in pair:
+        assert all(not p.requires_grad for norm in (u.model.ln1, u.model.ln2)
+                   for p in norm.parameters())
+        frozen = [p for p in model.parameters() if not p.requires_grad]
+        original = bench.digest(frozen + u.bits)
+        before = bench.digest(device.overlay(u).values())
+        qkv = bench.digest([u.alpha[0], u.beta[0], u.layers[0].weight])
+        means = [q.weight.detach().double().mean(1) for q in u.layers]
+        trace = []
+
+        def observe(m, update):
+            assert update.flips == 0 and bench.digest(frozen + update.bits) == original
+            assert all(p.grad is None for p in frozen)
+            assert bench.digest([update.alpha[0], update.beta[0], update.layers[0].weight]) == qkv
+            for layer, mean in zip(update.layers, means, strict=True):
+                torch.testing.assert_close(layer.weight.double().mean(1), mean, atol=5e-8, rtol=0.)
+            moments = [update.opt.state[p][key] for group in update.opt.param_groups
+                       for p in group["params"] for key in ("step", "exp_avg", "exp_avg_sq")]
+            assert all(step.item() == update.step_n for step in moments[::3])
+            assert all(avg.count_nonzero() > 0 for avg in moments[1::3])
+            trace.append((bench.digest(device.overlay(update).values()), bench.digest(moments)))
+
+        losses = device.adapt(model, u, data, observe=observe)
+        assert [state for state, _ in trace[:2]] == [before, before]
+        assert len({before, *(state for state, _ in trace[2:])}) == 7
+        assert len(set(moments for _, moments in trace)) == 8
+        traces.append((losses, trace))
+    assert traces[0] == traces[1]
+
+
+@pytest.mark.parametrize("pair", [device.AnchoredLastBlock], indirect=True)
+def test_rescue_differentiates_the_constrained_rows(pair):
+    _, (_, u) = pair
+    # Vary the density within a matrix, including the zero-contrast extremes.
+    bits = u.bits[1]
+    bits[0].zero_()
+    bits[1].fill_(1)
+    gradient = torch.randn_like(u.layers[1].weight)
+    u.begin()
+    u._row_gradients(1, gradient)
+    centered = bits.float() - bits.float().mean(1, keepdim=True)
+    expected = (centered * gradient).sum(1)
+    torch.testing.assert_close(u.alpha[1].grad, expected)
+    assert u.beta[1].grad is None
+
+
+@pytest.mark.parametrize("pair", [device.AnchoredLastBlock], indirect=True)
+def test_rescue_clamps_scale_before_reconstructing_offset(pair, monkeypatch):
+    _, (_, u) = pair
+    a, b = u.alpha[1], u.beta[1]
+    with torch.no_grad():
+        b[0] = a[0]
+        b[1] = -2 * a[1]
+    u.begin()
+    u.step_n = 3
+    p, a_base, b_base = u.anchors[0]
+    monkeypatch.setattr(u.opt, "step", lambda: a.fill_(-1.))
+    u._adam_install()
+    assert (a >= train.LOCKED["alpha_clamp"][0] * u.alpha_0[1]).all()
+    assert (b >= -2 * a).all() and (b <= a).all()
+    torch.testing.assert_close(a * p + b, a_base * p + b_base, atol=1e-7, rtol=0.)
+
+
+def test_suite_summaries_cover_every_seed_and_both_processes():
+    names = [*bench.TOPICS, *bench.FORMATS]
+    rows = np.zeros((9, 16))
+    rows[2, 1] = .004
+    rows[8, 1:3] = .005, .005001
+    results = {seed: bench.drift_report(rows, names) for seed, _ in bench.WINDOWS}
+    summary = bench.domain_summary(results)
+    assert summary["across_45_comparisons"]["above_limit"] == 3
+    for row in summary["per_seed"].values():
+        assert row["first_max_breach"] == 8
+        assert set(row["cold_domain_failures"]) == {names[0]}
+    timings = {"7": {"pairs": [{"w8": {"peak_rss_bytes": 5},
+                                "control": {"peak_rss_bytes": 2_000_000_000}}]}}
+    rss = bench.peak_summary(timings, {"peak_rss_bytes": 10}, 15)
+    assert rss["peak_rss_bytes"] == 2_000_000_000 and not rss["passed"]
