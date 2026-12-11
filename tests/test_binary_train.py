@@ -200,7 +200,7 @@ def test_runner_end_to_end_stream(tmp_path):
 
 @pytest.mark.parametrize("flags", [
     ["--fast-sync"], ["--fast-fp16"], ["--fast-ns3"], ["--fast"],
-    ["--fast-sync", "--fast-fp16", "--fast-ns3"],
+    ["--fast-sync", "--fast-fp16", "--fast-ns3"], ["--bivote-fuse"],
 ])
 def test_runner_fast_flags(tmp_path, flags):
     raw = b"the cell divides and learns bits\n" * 80_000
@@ -215,6 +215,7 @@ def test_runner_fast_flags(tmp_path, flags):
     rec = json.loads(p.stdout.split("RESULT ", 1)[1])
     assert rec["status"] == "DONE", rec
     assert rec["steps"] >= 3, rec
+    assert rec.get("bivote_fuse", False) == ("--bivote-fuse" in flags)
 
 
 def test_margin_gate_off_matches_base_30_steps():

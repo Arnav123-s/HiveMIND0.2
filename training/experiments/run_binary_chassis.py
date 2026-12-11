@@ -48,6 +48,7 @@ ap.add_argument("--fast", action="store_true", help="enable all three BiVote spe
 ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
+ap.add_argument("--bivote-fuse", action="store_true", help="fuse BiVote counter, bit and flip update (S-W7)")
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default="/content/scratch2bit")
 ap.add_argument("--margin-gate", action="store_true", help="opt-in BiVote margin gate")
@@ -57,6 +58,8 @@ if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
 a.fast_sync = a.fast or a.fast_sync
 a.fast_fp16 = a.fast or a.fast_fp16
 a.fast_ns3 = a.fast or a.fast_ns3
+if a.bivote_fuse and a.arm != "bivote":
+    ap.error("--bivote-fuse requires --arm bivote")
 if a.margin_gate and a.arm != "bivote":
     ap.error("--margin-gate requires --arm bivote")
 
@@ -101,7 +104,8 @@ elif a.arm == "binary":  # [BIN]
     trainer = CH.BinaryDirect(model, lr=1e-3, votes=a.votes, offset=a.offset)
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
-                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3)
+                        route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
+                        bivote_fuse=a.bivote_fuse)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -195,6 +199,8 @@ try:
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
     if a.margin_gate:
         final["margin_gate"] = True
+    if a.bivote_fuse:
+        final["bivote_fuse"] = True
 except Exception:
     final = {"arm": a.arm, "seed": a.seed, "status": "FAILED", "steps": steps,
              "text_bytes": text_bytes, "wall_s": round(time.time() - t0, 1),

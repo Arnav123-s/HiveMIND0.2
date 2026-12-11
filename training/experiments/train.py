@@ -244,12 +244,20 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False):
+                 fast_sync=False, fast_ns3=False, bivote_fuse=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
         self.fast_sync = fast or fast_sync
         self.fast_ns3 = fast or fast_ns3
+        # Independent S-W7 switch: --fast retains its original three options.
+        self.bivote_fuse = bivote_fuse
+        if self.bivote_fuse:
+            if __package__:
+                from .bivote_fuse import fused_vote
+            else:
+                from bivote_fuse import fused_vote
+            self._fused_vote = fused_vote
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
@@ -331,28 +339,39 @@ class BiVote:
                 gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
-                if self.margin_scale is None:
-                    val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
-                else:
-                    # After NS-3 and clipping, slow the leak and scale the vote together.
+                if self.bivote_fuse:
+                    # The eager RNG draw stays one per layer, same generator,
+                    # shape and layer order. Only the following matrix update
+                    # (leak, SR, clamp, Schmitt/reset and flip count) is fused.
+                    rnd = torch.rand(gt.shape, generator=self.rng, device=gt.device)
                     scale = self.margin_scale
-                    gamma_t = 1 - scale * (1 - self.gamma)
-                    val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
-                fl = torch.floor(val)
-                sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
-                           < (val - fl)).float()
-                e = sr.clamp(-127, 127).to(torch.int8)
-                up = (st == 0) & (e >= self.tau)
-                dn = (st == 1) & (e <= -self.tau)
-                self.bits[i] = torch.where(up, torch.ones_like(st),
-                                           torch.where(dn, torch.zeros_like(st), st))
-                e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
-                self.evid[i] = e
+                    gamma_t = self.gamma if scale is None else 1 - scale * (1 - self.gamma)
+                    self.bits[i], self.evid[i], flip_count = self._fused_vote(
+                        st, self.evid[i], gt, rnd, gamma_t, eta * self.eta_mult[i], scale, self.tau, R)
+                else:
+                    if self.margin_scale is None:
+                        val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+                    else:
+                        # After NS-3 and clipping, slow the leak and scale the vote together.
+                        scale = self.margin_scale
+                        gamma_t = 1 - scale * (1 - self.gamma)
+                        val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
+                    fl = torch.floor(val)
+                    sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
+                               < (val - fl)).float()
+                    e = sr.clamp(-127, 127).to(torch.int8)
+                    up = (st == 0) & (e >= self.tau)
+                    dn = (st == 1) & (e <= -self.tau)
+                    self.bits[i] = torch.where(up, torch.ones_like(st),
+                                               torch.where(dn, torch.zeros_like(st), st))
+                    e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
+                    self.evid[i] = e
+                    flip_count = (up | dn).sum()
                 if self.fast_sync:
-                    counts.append((up | dn).sum())
+                    counts.append(flip_count)
                     active.append(i)
                     continue
-                nf = int((up | dn).sum())
+                nf = int(flip_count)
                 self.flips += nf
                 rho = nf / st.numel()
                 if rho > 0.015:
