@@ -98,16 +98,20 @@ class Block(nn.Module):
     def qlinears(self):
         return [self.qkv, self.proj, self.fc1, self.fc2]
 
-    def forward(self, x, rope=None):
+    def forward(self, x, rope=None, *, project=None):
         B, T, d = x.shape
         hd = d // self.heads
-        qkv = self.qkv(self.ln1(x)).view(B, T, 3, self.heads, hd)
+        # Only S-W10 supplies an alternate FP32 projection kernel.
+        def linear(layer, value):
+            return layer(value) if project is None else project(layer, value)
+
+        qkv = linear(self.qkv, self.ln1(x)).view(B, T, 3, self.heads, hd)
         q, k, v = (qkv[:, :, i].transpose(1, 2) for i in range(3))
         if self.rotary:
             q, k = apply_rotary(q, *rope), apply_rotary(k, *rope)
         h = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        x = x + self.proj(h.transpose(1, 2).reshape(B, T, d))
-        return x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
+        x = x + linear(self.proj, h.transpose(1, 2).reshape(B, T, d))
+        return x + linear(self.fc2, F.gelu(linear(self.fc1, self.ln2(x))))
 
 
 class Tiny(nn.Module):
@@ -174,7 +178,11 @@ def chunked_margin_gated_loss(model, x, y, chunk=8192):
     Port of micro_lab._margin_gated_loss at a90dd07, retaining the chassis'
     chunked head. Gate mass and compensation are computed across all chunks.
     """
-    h = model.hidden(x).reshape(-1, model.d)
+    return margin_loss_from_hidden(model, model.hidden(x), y, chunk)
+
+
+def margin_loss_from_hidden(model, hidden, y, chunk=8192):
+    h = hidden.reshape(-1, model.d)
     y = y.reshape(-1)
     total = h.new_zeros(())
     mass = h.new_zeros(())

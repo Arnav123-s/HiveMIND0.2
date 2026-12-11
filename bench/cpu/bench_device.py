@@ -85,7 +85,7 @@ FORMATS = {"python": ["training/lineage.py"], "cpp": ["bench/cpu/hm_cpu.cpp"],
            "csv": ["docs/loop_log.csv", "docs/runs.csv", "docs/selfreliance.csv"]}
 
 
-def domains(eval_path):
+def domains(eval_path, root=ROOT):
     tail = eval_path.read_bytes()
     samples, sources = [], {}
     for name, index in TOPICS.items():
@@ -95,7 +95,7 @@ def domains(eval_path):
         samples.append(tail[offset:offset+4096])
         sources[name] = dict(files=[eval_path.name], offset=offset)
     for name, paths in FORMATS.items():
-        samples.append(b"".join((ROOT / f).read_bytes() for f in paths)[:4096])
+        samples.append(b"".join((root / f).read_bytes() for f in paths)[:4096])
         sources[name] = dict(files=paths, offset=0)
     if len(set(samples)) != len(samples) or len(samples) < 10:
         raise ValueError("need at least ten distinct domains")
@@ -149,9 +149,10 @@ def digest(tensors):
     return h.hexdigest()
 
 
-def replay(directory, seed, offset, control, scratch, *, rescue=False):
+def replay(directory, seed, offset, control, scratch, *, rescue=False, simd=None):
     """Untimed proof. Compare each step, including installed matrices and Adam counters."""
-    model, u, manifest = device.load(directory, seed, control=control, rescue=rescue)
+    options = {} if simd is None else {"simd": simd}
+    model, u, manifest = device.load(directory, seed, control=control, rescue=rescue, **options)
     frozen = [p for p in model.parameters() if not p.requires_grad]
     # QKV still produces a gradient for the voting control in S-W8b.
     fixed_rows = [u.alpha[0], u.beta[0], u.layers[0].weight] if rescue else []
@@ -173,6 +174,8 @@ def replay(directory, seed, offset, control, scratch, *, rescue=False):
         moments = [u.opt.state[p][k] for g in u.opt.param_groups for p in g["params"]
                    for k in ("step", "exp_avg", "exp_avg_sq")]
         records.append(dict(step=u.step_n, parameters_sha256=digest(params),
+                            gradients_sha256=digest(q.weight.grad for q in u.layers),
+                            margin_scale=u.margin_scale,
                             adam_sha256=digest(moments), frozen_and_bits_sha256=original,
                             overlay_changed=current != previous, flips=u.flips))
         previous = current

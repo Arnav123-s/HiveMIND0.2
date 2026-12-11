@@ -23,7 +23,7 @@ from p3_reference import Tiny
 
 P3_SHA256 = LEGACY_P3_SHA256
 REFERENCE_COMMIT = "cb3909eaee8dd3aee69f972aab0ebeba32c65287"
-BACKENDS = {"auto": 0, "scalar": 1, "avx512": 2}
+BACKENDS = {"auto": 0, "scalar": 1, "avx512": 2, "avx2": 3, "neon": 4}
 BYTE_REVERSE = np.array([int(f"{i:08b}"[::-1], 2) for i in range(256)], dtype=np.uint8)
 
 
@@ -215,16 +215,24 @@ class NativeLibrary:
         self.lib.hm_linear.restype = C.c_int
         self.lib.hm_linear_affine.argtypes = (*self.lib.hm_linear.argtypes, C.c_void_p, C.c_void_p)
         self.lib.hm_linear_affine.restype = C.c_int
-        self.lib.hm_has_avx512.argtypes = ()
-        self.lib.hm_has_avx512.restype = C.c_int
+        self.lib.hm_resolve_backend.argtypes = (C.c_int,)
+        self.lib.hm_resolve_backend.restype = C.c_int
 
     def backend(self, name):
         if name not in BACKENDS:
-            raise ValueError("backend must be auto, avx512, or scalar")
-        avx = bool(self.lib.hm_has_avx512())
-        if name == "avx512" and not avx:
-            raise RuntimeError("AVX-512F + AVX-512 VPOPCNTDQ are unavailable")
-        return ("avx512" if avx else "scalar") if name == "auto" else name
+            raise ValueError(f"backend must be one of {', '.join(BACKENDS)}")
+        actual = self.lib.hm_resolve_backend(BACKENDS[name])
+        if actual == -2:
+            raise RuntimeError(f"{name} is unavailable or disabled")
+        for key, value in BACKENDS.items():
+            if actual == value and actual != 0:
+                return key
+        raise RuntimeError(f"invalid native backend ID {actual}")
+
+
+def resolve_backend(backend="auto"):
+    """Return the native CPU backend selected for this process."""
+    return NativeLibrary().backend(backend)
 
 
 class PackedLinear:

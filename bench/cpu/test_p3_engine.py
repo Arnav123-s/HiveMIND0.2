@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from p3_engine import (ExportError, ModelConfig, P3Model, extract_shared_state,
-                       inspect_export, NativeLibrary)
+from p3_engine import (BACKENDS, ExportError, ModelConfig, P3Model, extract_shared_state,
+                       inspect_export, NativeLibrary, resolve_backend)
 from p3_reference import Tiny
 
 
@@ -50,6 +50,24 @@ def fixture(tmp_path, order="big", config=ModelConfig(dim=64,layers=3,heads=4,ct
     return c,p,s,f,model
 
 
+def test_backend_mask(monkeypatch):
+    monkeypatch.delenv("HM_CPU_DISABLE", raising=False)
+    native = NativeLibrary()
+    with pytest.raises(ValueError, match="backend"):
+        native.backend("bogus")
+    available = [name for name in ("avx512","avx2","neon","scalar")
+                 if native.lib.hm_resolve_backend(BACKENDS[name]) == BACKENDS[name]]
+    assert resolve_backend() == available[0]
+    # Mask progressively. A forced, disabled path must never silently fall back.
+    for masked in (["avx512"], ["avx512","avx2","neon"]):
+        monkeypatch.setenv("HM_CPU_DISABLE", ",".join(masked))
+        assert resolve_backend() == next(name for name in available if name not in masked)
+        for backend in masked:
+            assert native.lib.hm_resolve_backend(BACKENDS[backend]) == -2
+            with pytest.raises(RuntimeError, match="unavailable"):
+                native.backend(backend)
+
+
 @pytest.mark.parametrize("order", ["big","little"])
 def test_complete_forward(tmp_path, order):
     c,p,s,f,model = fixture(tmp_path,order)
@@ -62,7 +80,12 @@ def test_complete_forward(tmp_path, order):
     assert info["fp32_values"] == report["missing_shared_values"]
     tokens = np.random.default_rng(10).integers(0,256,(1,256),dtype=np.int64)
     results = {}
-    for backend in ("scalar","auto"):
+    native = NativeLibrary()
+    for backend in ("scalar","auto","avx512","avx2","neon"):
+        if native.lib.hm_resolve_backend(BACKENDS[backend]) == -2:
+            with pytest.raises(RuntimeError, match="unavailable"):
+                native.backend(backend)
+            continue
         with P3Model(p,s,f,config=c,threads=2,backend=backend) as engine:
             actual = engine(tokens)
             expected = engine.reference(tokens)
@@ -74,7 +97,7 @@ def test_complete_forward(tmp_path, order):
             assert match == 100
             assert err <= 1e-3
             results[backend] = actual
-    np.testing.assert_array_equal(results["scalar"],results["auto"])
+            assert actual.tobytes() == results["scalar"].tobytes()
 
 
 def test_cache_and_validation(tmp_path):

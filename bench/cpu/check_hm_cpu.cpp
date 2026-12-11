@@ -1,8 +1,10 @@
 #include "hm_cpu.h"
+#include "hm_update.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -30,52 +32,104 @@ void check(size_t m,size_t n,size_t k,bool integer_inputs) {
     void* h=hm_create(bits.data(),n,k);
     require(h,"create handle");
     require(!hm_linear(h,x.data(),scalar.data(),m,1,1),"scalar dispatch");
-    require(!hm_linear(h,x.data(),y.data(),m,3,0),"auto dispatch");
-    require(y==scalar,"auto/scalar bit-exact agreement, raw dot");
-    if(hm_has_avx512()) {
-        require(!hm_linear(h,x.data(),y.data(),m,2,2),"forced AVX512");
-        require(y==scalar,"forced AVX512/scalar bit-exact agreement, raw dot");
-    }
+    auto compare = [&](bool affine) {
+        for (int id : {HM_AUTO, HM_AVX512, HM_AVX2, HM_NEON}) {
+            std::fill(y.begin(),y.end(),std::numeric_limits<float>::quiet_NaN());
+            int rc = affine
+                ? hm_linear_affine(h,x.data(),y.data(),m,3,id,w1.data(),w0.data())
+                : hm_linear(h,x.data(),y.data(),m,2,id);
+            if (hm_resolve_backend(id)==-2) {
+                require(rc==-2,"unavailable backend must refuse");
+                require(std::isnan(y[0]),"unavailable backend wrote output");
+            } else {
+                require(rc==0,"supported backend failed");
+                require(!std::memcmp(y.data(),scalar.data(),m*n*sizeof(float)),
+                        "raw or affine output differs in bits");
+            }
+        }
+    };
+    compare(false);
     for (size_t i=0;i<m;++i)
         for(size_t j=0;j<n;++j) {
             double expected=0;
             for(size_t p=0;p<k;++p)
                 if((bits[j*stride+p/8]>>(p%8))&1) expected+=double(x[i*k+p]);
             if(integer_inputs) {
-                require(y[i*n+j]==float(expected),"integer dot exact");
+                require(scalar[i*n+j]==float(expected),"integer dot exact");
             } else {
-                require(std::abs(double(y[i*n+j])-expected) <=
+                require(std::abs(double(scalar[i*n+j])-expected) <=
                             0.000002*(1+std::abs(expected)) + double(k)*4e-9,
                         "float dot error against dense FP64");
             }
         }
     require(!hm_linear_affine(h,x.data(),scalar.data(),m,1,1,w1.data(),w0.data()),"scalar affine");
-    require(!hm_linear_affine(h,x.data(),y.data(),m,3,0,w1.data(),w0.data()),"auto affine");
-    require(y==scalar,"auto/scalar bit-exact agreement, affine");
+    compare(true);
     double max_error=0;
     for (size_t i=0;i<m;++i)
         for(size_t j=0;j<n;++j) {
             double expected=0;
             for(size_t p=0;p<k;++p)
                 expected+=double(x[i*k+p])*((bits[j*stride+p/8]>>(p%8))&1?w1[j]:w0[j]);
-            max_error=std::max(max_error,std::abs(double(y[i*n+j])-expected));
-            require(std::abs(double(y[i*n+j])-expected) <=
+            max_error=std::max(max_error,std::abs(double(scalar[i*n+j])-expected));
+            require(std::abs(double(scalar[i*n+j])-expected) <=
                         0.000002*(1+std::abs(expected)) + double(k)*1e-9,
                     "affine error against dense FP64");
         }
     x[0]=std::numeric_limits<float>::quiet_NaN();
     require(hm_linear(h,x.data(),y.data(),m,1,0)==-3,"nonfinite rejection");
     require(hm_linear(h,x.data(),y.data(),m,0,0)==-1,"thread count rejection");
+    require(hm_linear(h,x.data(),y.data(),m,1,5)==-1,"invalid backend rejection");
     hm_destroy(h);
     std::cout << "PASS " << m << 'x' << n << 'x' << k
               << " integer=" << integer_inputs << " affine max abs error "
               << max_error << '\n';
 }
+static void check_update(int k) {
+    constexpr int n = 7;
+    std::mt19937 rng(19);
+    std::vector<uint8_t> bits(n*k);
+    std::vector<float> alpha(n),beta(n),g(n*k),weights(n*k),masked(n*k),out(n*k);
+    std::uniform_real_distribution<float> f(-1,1);
+    for (int i=0; i<n; ++i) {
+        alpha[i] = f(rng);
+        beta[i] = f(rng);
+        if (i==0) beta[i] = std::numeric_limits<float>::denorm_min();
+        for (int j=i*k; j<(i+1)*k; ++j) {
+            bits[j] = rng() & 1;
+            g[j] = j%7 ? f(rng) : -0.f;
+            if (j%5==1) g[j] = -std::numeric_limits<float>::denorm_min();
+            weights[j] = alpha[i]*bits[j] + beta[i];
+            masked[j] = g[j]*bits[j];
+        }
+    }
+    for (int id : {HM_SCALAR, HM_AUTO, HM_AVX512, HM_AVX2, HM_NEON}) {
+        int rc = hm_resolve_backend(id)==-2 ? -2 : 0;
+        require(hm_install_rows(bits.data(),alpha.data(),beta.data(),out.data(),n,k,2,id)==rc,
+                "install dispatch");
+        if (!rc) require(!std::memcmp(out.data(),weights.data(),n*k*sizeof(float)),"install bits");
+        require(hm_mask_gradient(bits.data(),g.data(),out.data(),n,k,3,id)==rc,"gradient dispatch");
+        if (!rc) require(!std::memcmp(out.data(),masked.data(),n*k*sizeof(float)),"gradient bits");
+    }
+}
+
 int main() {
-    std::cout << "AVX512F+VPOPCNTDQ available: " << hm_has_avx512() << '\n';
+    require(hm_resolve_backend(-1)==-1 && hm_resolve_backend(5)==-1,"bad ID");
+    require(hm_resolve_backend(HM_SCALAR)==HM_SCALAR,"missing scalar");
+    require(hm_has_avx512()==(hm_resolve_backend(HM_AVX512)==HM_AVX512),"legacy query");
+    int expected = HM_SCALAR;
+    for (int id : {HM_NEON, HM_AVX2, HM_AVX512}) {
+        int actual = hm_resolve_backend(id);
+        require(actual==id || actual==-2,"forced backend silently changed");
+        if (actual==id) expected = id;
+    }
+    require(hm_resolve_backend(HM_AUTO)==expected,"auto priority");
+    std::cout << "auto=" << expected << " avx512=" << hm_resolve_backend(HM_AVX512)
+              << " avx2=" << hm_resolve_backend(HM_AVX2)
+              << " neon=" << hm_resolve_backend(HM_NEON) << '\n';
+    for (int k : {1,7,8,15,16,17,31,768,3072}) check_update(k);
     for(auto shape:{std::array<size_t,3>{1,1,1}, {2,3,7},{3,6,63},{4,5,64},
                     {5,7,511},{7,9,512},{9,11,513},{1,2304,768},
-                    {4,768,3072},{17,37,1025}}) {
+                    {2,768,768},{3,3072,768},{4,768,3072},{17,37,1025}}) {
         check(shape[0],shape[1],shape[2],true);
         check(shape[0],shape[1],shape[2],false);
     }

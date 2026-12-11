@@ -1,0 +1,138 @@
+"""FP32 S-W10 operations. Never substitute W2's quantized logits in training."""
+import ctypes as C
+import mmap
+
+import torch
+
+from p3_engine import BACKENDS, NativeLibrary, P3
+
+
+class UpdateKernels:
+    def __init__(self, backend):
+        native = NativeLibrary()
+        self.backend = native.backend(backend)
+        self.lib = native.lib
+        self.lib.hm_install_rows.argtypes = (C.c_void_p,) * 4 + (C.c_int,) * 4
+        self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
+        self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
+        self.scratch = None
+        self.pack = None
+        self.verified = set()
+        self.disabled = set()
+        self.fast_prefix = (self.backend == "avx512" and torch.backends.mkl.is_available()
+                            and torch.get_float32_matmul_precision() == "highest"
+                            and not torch.is_autocast_enabled("cpu"))
+
+    @staticmethod
+    def allocate_projections(layers):
+        # A single private allocation keeps all 48 FP32 matrices contiguous.
+        # Hint huge pages where available, before the parallel first touch.
+        if not hasattr(mmap, "MADV_HUGEPAGE"):
+            return
+        count = sum(q.weight.numel() for q in layers)
+        try:
+            slab = mmap.mmap(-1, count * 4, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+            slab.madvise(mmap.MADV_HUGEPAGE)
+        except OSError:
+            return
+        storage = torch.frombuffer(slab, dtype=torch.float32)
+        pos = 0
+        for q in layers:
+            end = pos + q.weight.numel()
+            q.weight.set_(storage[pos:end].view_as(q.weight))
+            pos = end
+
+    @staticmethod
+    def _ptr(t, shape, dtype=torch.float32):
+        if (t.device.type != "cpu" or t.dtype != dtype or t.shape != shape or
+                not t.is_contiguous() or t.is_neg()):
+            raise ValueError("expected contiguous CPU update buffer with matching shape and dtype")
+        return t.data_ptr()
+
+    @staticmethod
+    def _check(rc):
+        if rc:
+            raise RuntimeError(f"native update kernel failed ({rc})")
+
+    def install(self, bits, alpha, beta, weight):
+        n, k = bits.shape
+        self._check(self.lib.hm_install_rows(
+            self._ptr(bits, (n, k), torch.uint8), self._ptr(alpha, (n,)),
+            self._ptr(beta, (n,)), self._ptr(weight, (n, k)), n, k,
+            torch.get_num_threads(), BACKENDS[self.backend]))
+
+    def masked_sum(self, bits, g):
+        n, k = bits.shape
+        if self.scratch is None or self.scratch.numel() < n*k:
+            self.scratch = torch.empty(n*k)
+        tmp = self.scratch[:n*k].view(n, k)
+        self._check(self.lib.hm_mask_gradient(
+            self._ptr(bits, (n, k), torch.uint8), self._ptr(g, (n, k)),
+            self._ptr(tmp, (n, k)), n, k, torch.get_num_threads(), BACKENDS[self.backend]))
+        return tmp.sum(1)  # use the identical PyTorch reduction tree
+
+    def mm(self, a, b):
+        """One matrix product. Pack B by the 48 independent output columns."""
+        if self.backend != "avx512" or a.shape[1] != b.shape[0]:
+            raise ValueError("expected compatible matrices and the AVX-512 backend")
+        m, k = a.shape
+        _, n = b.shape
+        a = a.contiguous()
+        if self.pack is None:
+            self.pack = a.new_empty(768 * 3072)
+        w = self.pack[:k*n].view(n//48, k, 48)
+        w.copy_(b.detach().view(k, n//48, 48).transpose(0, 1))
+        y = a.new_empty(m, n)
+        self._check(self.lib.hm_update_mm(
+            self._ptr(a, (m, k)), self._ptr(w, (n//48, k, 48)),
+            self._ptr(y, (m, n)), m, n, k, torch.get_num_threads()))
+        return y
+
+    def backward_mm(self, a, b):
+        # As for forward, fall back on a different BLAS accumulation order.
+        key = (a.shape, b.shape, a.stride(), b.stride(), torch.get_num_threads())
+        if key in self.disabled:
+            return a @ b
+        result = self.mm(a, b)
+        if key not in self.verified:
+            expected = a @ b
+            if not torch.equal(result.view(torch.int32), expected.view(torch.int32)):
+                self.disabled.add(key)
+                return expected
+            # A zero gradient cannot distinguish accumulation orders.
+            if torch.count_nonzero(expected):
+                self.verified.add(key)
+        return result
+
+    def project(self, layer, x):
+        """Check each SGEMM shape against the active BLAS on real inputs."""
+        n, k = layer.weight.shape
+        batch = 1 if layer.weight.requires_grad else 8
+        if (not self.fast_prefix or (n, k) not in P3.shapes[:4]
+                or x.shape != (batch, 128, k)):
+            return layer(x)
+        if layer.weight.requires_grad:
+            return _Projection.apply(x, layer.weight, self)
+        y = self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
+        key = (n, k, torch.get_num_threads())
+        if key not in self.verified:
+            if not torch.equal(layer(x[:1]).view(torch.int32), y[:1].view(torch.int32)):
+                self.fast_prefix = False
+                return layer(x)
+            self.verified.add(key)
+        return y
+
+
+class _Projection(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, weight, kernels):
+        ctx.kernels = kernels
+        ctx.save_for_backward(x, weight)
+        return kernels.mm(x[0], weight.T).unsqueeze(0)
+
+    @staticmethod
+    def backward(ctx, grad):
+        x, weight = ctx.saved_tensors
+        mm = ctx.kernels.backward_mm
+        dx = mm(grad[0], weight).unsqueeze(0) if ctx.needs_input_grad[0] else None
+        return dx, mm(grad[0].T, x[0]), None
