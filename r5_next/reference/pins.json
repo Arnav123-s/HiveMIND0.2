@@ -1,0 +1,14 @@
+{
+  "readout_commit": "75b254a1e91d1fdd285bbc75ac3ade81cca788e3",
+  "repaired_notebook_commit": "8feed926662ffa1f89b3ef5eb18e13b4796a8c7a",
+  "source_hashes": {
+    "training/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "training/experiments/readout_trial/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "training/experiments/readout_trial/calibration.py": "5adc507bf0ab702b90e07f57f36ccc8a6865c7af08e9995a0659d5ba98ae79cc",
+    "training/experiments/readout_trial/machine.py": "d1a22b86cff15b1fa85642cab1f493c0b20c0bc8bfb4ef6f3ec64a7f02b295c8",
+    "training/experiments/readout_trial/readout.py": "1a82edebacd26c3eefb7b70bde543c9cbe141a28667c36563b2f6027b7ce88c2",
+    "training/experiments/readout_trial/report.py": "3bc4179627bf9d586dbf71ea496be7c170c6774a856037aa04942411f3fc4d18",
+    "training/experiments/readout_trial/stream.py": "f096b22519e8dbf4ee5ed4a2f91a50f6ee08c0d0488fd85daac0b6f02b2f6e09",
+    "training/experiments/readout_trial/trial.py": "c363ece385f9d4e1af5ad6dcf7fdef5bff2544f737c991b868d043c11ed51391"
+  }
+}

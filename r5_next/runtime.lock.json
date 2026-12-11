@@ -1,0 +1,10 @@
+{
+  "implementation": "CPython",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "platform": "Linux",
+  "architecture": "x86_64",
+  "libseccomp": "2.6.0",
+  "cpu_threads": 1,
+  "gpu_hours": 0
+}
