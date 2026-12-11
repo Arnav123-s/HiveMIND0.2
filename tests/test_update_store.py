@@ -17,8 +17,7 @@ DATA = bytes(range(256)) * 4 + b"x"
 OTHER = DATA[::-1]
 
 
-@pytest.fixture
-def factory(tmp_path, monkeypatch):
+def _tiny_store(tmp_path, monkeypatch):
     def load(directory, *, rescue):
         assert rescue
         m = device.train.Tiny(layers=2, dim=32)
@@ -31,10 +30,15 @@ def factory(tmp_path, monkeypatch):
 
     (tmp_path / "p3b_eval_slice.bin").write_bytes(bytes(2048))
     monkeypatch.setattr(device, "load", load)
+    return lambda name="store", **kwargs: us.UpdateStore(tmp_path, tmp_path / name, **kwargs)
+
+
+@pytest.fixture
+def factory(tmp_path, monkeypatch):
     old = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
-        yield lambda name="store", **kwargs: us.UpdateStore(tmp_path, tmp_path / name, **kwargs)
+        yield _tiny_store(tmp_path, monkeypatch)
     finally:
         torch.set_num_threads(old)
 
@@ -191,10 +195,11 @@ def _interrupt(store, stage):
     store.save()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux directory locks and fork")
-def test_100_interrupted_publications_never_tear(factory):
-    # Five crash points each for the object and HEAD. No multithreaded math
-    # runs in children. Verify every tensor and cursor after every interruption.
+def _crash_matrix(tmp_path):
+    # Five crash points each for the object and HEAD. Verify every tensor
+    # and cursor after every interruption.
+    torch.set_num_threads(1)
+    factory = _tiny_store(tmp_path, pytest.MonkeyPatch())
     ctx = multiprocessing.get_context("fork")
     s = factory()
     s.advance(DATA)
@@ -203,6 +208,7 @@ def test_100_interrupted_publications_never_tear(factory):
     s.advance(OTHER)
     after = s.state()
     reader = factory()
+    assert len(os.listdir("/proc/self/task")) == 1
     for trial in range(100):
         stage = trial % 10 + 1
         child = ctx.Process(target=_interrupt, args=(s, stage))
@@ -214,3 +220,15 @@ def test_100_interrupted_publications_never_tear(factory):
         check(reader, before if stage < 8 else after)
         reader.rollback(old)
     assert not list(s.folder.glob(".pending-*"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux directory locks and fork")
+def test_100_interrupted_publications_never_tear(tmp_path, monkeypatch):
+    # Other suites can leave native threads running in the pytest process.
+    # Only fork from a pristine single-threaded interpreter.
+    for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        monkeypatch.setenv(name, "1")
+    driver = multiprocessing.get_context("spawn").Process(target=_crash_matrix, args=(tmp_path,))
+    driver.start()
+    driver.join()
+    assert driver.exitcode == 0
