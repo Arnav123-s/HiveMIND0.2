@@ -17,7 +17,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from checkpoint_inputs import LEGACY_P3_SHA256, checked_sha256, read_manifest, resolve_packed_sha256
+from checkpoint_inputs import (LEGACY_P3_SHA256, P3B_HASHES, checked_sha256, p3b_inputs,
+                               read_manifest, resolve_packed_sha256)
 from p3_reference import Tiny
 
 P3_SHA256 = LEGACY_P3_SHA256
@@ -175,6 +176,34 @@ def _load_shared(path, meta, config):
     return {name: _float_tensor(state[name], shape, name) for name, shape in config.shared_shapes.items()}
 
 
+def _last_block(path, layers, shared, expected_digest):
+    """Validate a W8 overlay before building any native or dense caches."""
+    norms = {k for k in shared if k.startswith("blocks.11.ln")}
+    rows = {f"{key}_{i}" for i in range(44, 48) for key in ("alpha", "beta")}
+    with np.load(path, allow_pickle=False) as data:
+        if (set(data.files) != norms | rows | {"packed_sha256", "base_sha256"}
+                or data["packed_sha256"].item() != expected_digest
+                or data["base_sha256"].item() != P3B_HASHES):
+            raise ExportError("wrong or incomplete S-W8 overlay")
+        for name in norms:
+            shared[name] = _float_tensor(data[name], shared[name].shape, name)
+        for i in range(44, 48):
+            raw, a, b = layers[i]
+            a = _float_tensor(data[f"alpha_{i}"], a.shape, f"alpha_{i}")
+            b = _float_tensor(data[f"beta_{i}"], b.shape, f"beta_{i}")
+            if (a <= 0).any() or (b < -2*a).any() or (b > a).any():
+                raise ExportError("invalid S-W8 row scales")
+            layers[i] = raw, a, b
+
+
+def load_p3b(directory):
+    """Verified FP32 training inputs, without allocating native inference state."""
+    files, manifest = p3b_inputs(directory)
+    meta, layers = _read_binary(files["packed"], files["scales"], P3,
+                                expected_packed_sha256=manifest["packed_sha256"])
+    return layers, _load_shared(files["shared"], meta, P3), manifest
+
+
 class NativeLibrary:
     def __init__(self, path=None):
         self.lib = C.CDLL(str(Path(path or Path(__file__).with_name("libhm_cpu.so")).resolve()))
@@ -254,11 +283,19 @@ class P3Model:
     """
     def __init__(self, packed_path, scales_path, shared_state_path=None, *,
                  threads=1, backend="auto", bitorder=None, library_path=None,
-                 config=P3, verify_p3=True, expected_packed_sha256=None):
+                 config=P3, verify_p3=True, expected_packed_sha256=None,
+                 last_block_path=None):
         self.config = config
         self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3,
                                               expected_packed_sha256=expected_packed_sha256)
         self.shared = _load_shared(shared_state_path, self.meta, config)
+        if last_block_path is not None:
+            files, manifest = p3b_inputs(Path(packed_path).parent)
+            if (config != P3 or not verify_p3 or Path(packed_path) != files["packed"]
+                    or Path(scales_path) != files["scales"] or shared_state_path is None
+                    or Path(shared_state_path) != files["shared"]):
+                raise ExportError("S-W8 needs the original P3b export")
+            _last_block(last_block_path, self.layers, self.shared, manifest["packed_sha256"])
         # Both original P3 and P3b exports use np.packbits
         # with its default MSB-first bitorder, after C-order flatten.
         recorded_order = "big" if config == P3 and verify_p3 else self.meta.get("bitorder")
@@ -311,18 +348,26 @@ class P3Model:
         return self.projections[i](x, self.threads, self.actual_backend)
 
     def _forward(self, tok, cache=None, *, make_cache=False):
+        h = F.embedding(tok, self.shared["tok.weight"])
+        h, cache = self._blocks(h, 0, self.config.layers, cache, make_cache)
+        return self._head(h), cache
+
+    def _head(self, h):
+        return F.linear(self._ln(h, "lnf"), self.shared["tok.weight"])
+
+    def _blocks(self, h, start, stop, cache=None, make_cache=False):
+        """Full forward or an uncached block range for frozen-prefix evaluation."""
         c = self.config
-        b,t = tok.shape
+        b,t,_ = h.shape
         hd = c.dim//c.heads
         offset = 0 if cache is None else cache[0][0].shape[-2]
         if offset+t > c.ctx:
             raise ValueError("KV cache exceeds context")
         if cache is not None and t != 1:
             raise ValueError("incremental forward requires one token")
-        h = F.embedding(tok, self.shared["tok.weight"])
         cos,sin = _rotary_tables(t, hd, offset)
         out_cache = []
-        for i in range(c.layers):
+        for i in range(start, stop):
             x = self._ln(h, f"blocks.{i}.ln1")
             qkv = self._proj(4*i, x).view(b,t,3,c.heads,hd)
             q,k,v = (qkv[:,:,j].transpose(1,2) for j in range(3))
@@ -337,8 +382,7 @@ class P3Model:
             h = h+self._proj(4*i+1, a.transpose(1,2).reshape(b,t,c.dim))
             x = self._ln(h, f"blocks.{i}.ln2")
             h = h+self._proj(4*i+3,F.gelu(self._proj(4*i+2,x)))
-        logits = F.linear(self._ln(h,"lnf"),self.shared["tok.weight"])
-        return logits, out_cache if make_cache else None
+        return h, out_cache if make_cache else None
 
     @torch.inference_mode()
     def __call__(self, tokens):

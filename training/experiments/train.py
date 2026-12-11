@@ -60,10 +60,11 @@ LOCKED = {"gamma": 0.98, "tau": 64, "eta0": 12.0, "eta_min": 1.5, "ns_steps": 3,
 class QLinear(nn.Module):
     """A bias-free projection whose weight the trainer overwrites with W = alpha*B + beta."""
 
-    def __init__(self, d_in, d_out):
+    def __init__(self, d_in, d_out, *, initialize=True):
         super().__init__()
         self.weight = nn.Parameter(torch.empty(d_out, d_in))
-        nn.init.normal_(self.weight, std=d_in ** -0.5)
+        if initialize:
+            nn.init.normal_(self.weight, std=d_in ** -0.5)
 
     def forward(self, x):
         return F.linear(x, self.weight, None)
@@ -83,16 +84,19 @@ def apply_rotary(x, cos, sin):
 
 
 class Block(nn.Module):
-    def __init__(self, d, heads, rotary):
+    def __init__(self, d, heads, rotary, *, init_projections=True):
         super().__init__()
         if d % heads or (rotary and (d // heads) % 2):
             raise ValueError(f"dim {d} does not split into {heads} heads for rotary")
         self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
-        self.qkv = QLinear(d, 3 * d)
-        self.proj = QLinear(d, d)
-        self.fc1 = QLinear(d, 4 * d)
-        self.fc2 = QLinear(4 * d, d)
+        self.qkv = QLinear(d, 3 * d, initialize=init_projections)
+        self.proj = QLinear(d, d, initialize=init_projections)
+        self.fc1 = QLinear(d, 4 * d, initialize=init_projections)
+        self.fc2 = QLinear(4 * d, d, initialize=init_projections)
         self.heads, self.d, self.rotary = heads, d, rotary
+
+    def qlinears(self):
+        return [self.qkv, self.proj, self.fc1, self.fc2]
 
     def forward(self, x, rope=None):
         B, T, d = x.shape
@@ -116,14 +120,17 @@ class Tiny(nn.Module):
     N(0, 1) embedding, whose tied logits grow with sqrt(dim): first loss ~38 nats
     at dim 64 but ~233 at dim 768. Pass emb_std=1.0 for micro_lab's init."""
 
-    def __init__(self, layers=12, dim=768, heads=None, rotary=True, emb_std=None):
+    def __init__(self, layers=12, dim=768, heads=None, rotary=True, emb_std=None, *,
+                 init_projections=True):
         super().__init__()
         heads = heads or max(4, dim // 64)
         self.ctx, self.rotary, self.d, self.heads = CTX, rotary, dim, heads
         self.tok = nn.Embedding(VOCAB, dim)
         nn.init.normal_(self.tok.weight, std=dim ** -0.5 if emb_std is None else emb_std)
         self.pos = None if rotary else nn.Embedding(CTX, dim)
-        self.blocks = nn.ModuleList(Block(dim, heads, rotary) for _ in range(layers))
+        # Skip random projection draws only when restoring every weight.
+        self.blocks = nn.ModuleList(Block(dim, heads, rotary, init_projections=init_projections)
+                                    for _ in range(layers))
         self.lnf = nn.LayerNorm(dim)
 
     def hidden(self, x):
@@ -268,9 +275,10 @@ class BiVote:
                 self.alpha.append(nn.Parameter(a0.clone()))
                 self.beta.append(nn.Parameter(
                     torch.full((rows,), -1.0 / math.sqrt(n), device=w0.device)))
-                self.bits.append((w0 > 0).to(torch.uint8))
-                self.evid.append(torch.randint(-32, 33, w0.shape, dtype=torch.int16,
-                                               generator=gen).to(torch.int8).to(w0.device))
+                bits, evidence = self._initial_state(w0, gen)
+                self.bits.append(bits)
+                if evidence is not None:
+                    self.evid.append(evidence)
                 self.eta_mult.append(1.0)
         shared = [p for p in model.parameters() if id(p) not in own]
         # One group per layer: every row of a layer starts at the same fan-in scale.
@@ -278,10 +286,19 @@ class BiVote:
         for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
             groups.append({"params": [a, b], "lr": LOCKED["ab_lr_scale"] * a0[0].item(),
                            "weight_decay": 0.0, "betas": LOCKED["ab_betas"], "eps": 1e-8})
-        self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
+        self.opt = self._optimizer(groups)
         dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
         self.rng = torch.Generator(device=dev).manual_seed(seed + 1)
         self.install()
+
+    def _optimizer(self, groups):
+        return torch.optim.AdamW(groups, betas=(0.9, 0.95))
+
+    def _initial_state(self, weight, gen):
+        bits = (weight > 0).to(torch.uint8)
+        evidence = torch.randint(-32, 33, weight.shape, dtype=torch.int16,
+                                 generator=gen).to(torch.int8).to(weight.device)
+        return bits, evidence
 
     def install(self):
         with torch.no_grad():
@@ -304,7 +321,6 @@ class BiVote:
         self.step_n += 1
         frac = min(1.0, self.step_n / self.total) if self.total else min(1.0, max(0.0, done))
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
-        lo, hi = LOCKED["alpha_clamp"]
         R = LOCKED["reset"]
         # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
@@ -325,9 +341,7 @@ class BiVote:
                 if g is None:
                     continue
                 st = self.bits[i]
-                inst = st.to(g.dtype)  # bits used in this step's forward
-                self.alpha[i].grad = (g * inst).sum(dim=1)
-                self.beta[i].grad = g.sum(dim=1)
+                self._row_gradients(i, g)
                 gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
@@ -369,6 +383,15 @@ class BiVote:
                         self.eta_mult[i] *= 0.85
                     elif rho < 1e-5 and done > 0.2:
                         self.eta_mult[i] *= 1.05
+        self._adam_install()
+
+    def _row_gradients(self, i, g):
+        # Always use the raw gradient and the bits from this step's forward.
+        self.alpha[i].grad = (g * self.bits[i].to(g.dtype)).sum(dim=1)
+        self.beta[i].grad = g.sum(dim=1)
+
+    def _adam_install(self):
+        lo, hi = LOCKED["alpha_clamp"]
         self.opt.step()
         with torch.no_grad():
             for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
