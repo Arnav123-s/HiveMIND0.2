@@ -45,7 +45,8 @@ Read `engine.plan().decode` and `engine.plan().prefill` for the selected setting
 * Startup times legal backends on a cached decode step and a chunk of all four
   prefill projection shapes, separately. Probes leave KV state intact. Counts
   include powers of two and the limit, plus three on four-core machines. The
-  tuner compares warmed medians and stops scheduling probes after 1.3 s.
+  tuner compares warmed medians, rechecks the top two prefill candidates
+  in separate intervals and stops scheduling probes after 1.55 s.
   An in-flight probe can still finish. Each model locks its choices. A
   process-local cache reuses the most recent plan across loads with the same
   CPU mask, effective limits, weights and workload in the same binary. Reload
@@ -107,7 +108,7 @@ quota. Run timing separately from other workloads. Every run starts a fresh
 process, reverses sweep order on alternate passes and times 256 cached tokens
 and 512-token prefill after warmup. Fixed trials cover every count from one to
 the limit for each backend. The report compares median throughput and the
-fixed throughput of the selected settings with the fastest fixed median.
+fixed throughput of every selected setting with the fastest fixed median.
 It also exercises scalar-only tuning on two cores when AVX-512 is present.
 
 Both verification drivers validate the four SHA-256 digests before serializing

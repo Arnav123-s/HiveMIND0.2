@@ -124,6 +124,9 @@ def test_thread_gate_compares_independent_measurements():
     fixed = list(runs)
     runs["auto"] = [trial("scalar/2", 42)]
     assert not compare(runs, "decode", "auto", fixed)["passed"]
+    # One bad setting among fast trials must not disappear in the median.
+    runs["auto"].extend([trial("scalar/1", 40)] * 4)
+    assert not compare(runs, "decode", "auto", fixed)["passed"]
     runs["auto"] = [trial("scalar/1", 37)]
     assert not compare(runs, "decode", "auto", fixed)["passed"]
     runs["auto"] = [trial("scalar/1", 39)]

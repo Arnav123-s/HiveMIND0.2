@@ -76,7 +76,7 @@ def compare(runs, workload, automatic, fixed):
     choice_ratios = [rates[c] / rates[fastest] for c in choices]
     return dict(best=fastest, best_tok_s=rates[fastest], auto_tok_s=auto_rate,
                 ratio=ratio, choices=choices, choice_ratios=choice_ratios,
-                fixed_tok_s=rates, passed=ratio >= 0.95 and median(choice_ratios) >= 0.95)
+                fixed_tok_s=rates, passed=ratio >= 0.95 and min(choice_ratios) >= 0.95)
 
 
 def sweep(common, cpu_ids, cores, repeats, tokens, vector):

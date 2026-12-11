@@ -220,38 +220,48 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     result.prefill = result.decode = {1, vector};
     // Warm each OpenMP team outside the measurement. Repeatedly shrinking
     // and regrowing it inside timed intervals penalizes the wider teams.
-    const auto deadline = start + std::chrono::milliseconds(1300);
-    if (trials.size() > 2) {
-        // Keep each team busy long enough for cores to wake and scheduler
-        // placement to settle. Share a bounded wall time across all trials.
-        const auto slice = std::chrono::milliseconds(std::min<std::size_t>(85, 1150 / trials.size()));
-        for (auto& t : trials) {
-            const auto begin = Clock::now();
-            if (begin >= deadline) break;
-            const auto end = std::min(deadline, begin + slice);
-            do {
-                probe(t.choice, t.prefill);
-                ++result.probes;
-            } while (Clock::now() < std::min(deadline, begin + slice / 4));
-            do {
-                const auto t0 = Clock::now();
-                if (t0 >= deadline) break;
-                probe(t.choice, t.prefill);
-                t.times.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
-                ++result.probes;
-            } while (Clock::now() < end && t.times.size() < 101);
+    using Milliseconds = std::chrono::milliseconds;
+    const auto deadline = start + Milliseconds(1550);
+    auto measure = [&](Trial& t, Milliseconds duration) {
+        const auto begin = Clock::now();
+        if (begin >= deadline) return;
+        const auto end = std::min(deadline, begin + duration);
+        do {
+            probe(t.choice, t.prefill);
+            ++result.probes;
+        } while (Clock::now() < std::min(deadline, begin + duration / 4));
+        for (int i = 0; i < 101; ++i) {
+            const auto t0 = Clock::now();
+            if (t0 >= deadline) break;
+            probe(t.choice, t.prefill);
+            t.times.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
+            ++result.probes;
+            if (Clock::now() >= end) break;
         }
+        std::sort(t.times.begin(), t.times.end());
+    };
+    if (trials.size() > 2) {
+        const auto slice = Milliseconds(std::min<std::size_t>(85, 1150 / trials.size()));
+        for (auto& t : trials) measure(t, slice);
+
+        auto faster = [](const Trial* a, const Trial* b) {
+            return a->times[a->times.size() / 2] < b->times[b->times.size() / 2];
+        };
         for (bool prefill : {false, true}) {
-            double best = std::numeric_limits<double>::infinity();
+            std::vector<Trial*> ranked;
             for (auto& t : trials) {
-                if (t.prefill != prefill || t.times.empty()) continue;
-                std::sort(t.times.begin(), t.times.end());
-                const double median = t.times[t.times.size() / 2];
-                if (median < best) {
-                    best = median;
-                    (prefill ? result.prefill : result.decode) = t.choice;
-                }
+                if (t.prefill == prefill && !t.times.empty()) ranked.push_back(&t);
             }
+            if (ranked.empty()) continue;
+            std::stable_sort(ranked.begin(), ranked.end(), faster);
+            // A single short projection burst can catch a wider team while
+            // the scheduler is still migrating workers. Confirm the fastest
+            // two over separated intervals before locking the prefill count.
+            if (prefill && cpu.workers > 1 && ranked.size() > 1) {
+                for (int i : {0, 1, 0, 1}) measure(*ranked[i], Milliseconds(75));
+                std::stable_sort(ranked.begin(), ranked.end(), faster);
+            }
+            (prefill ? result.prefill : result.decode) = ranked.front()->choice;
         }
     }
     result.seconds = std::chrono::duration<double>(Clock::now() - start).count();
