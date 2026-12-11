@@ -187,16 +187,22 @@ class AnchoredLastBlock(LastBlock):
         self.install()
 
 
-@torch.no_grad()
 def load(directory, seed=7, *, control=False, rescue=False, simd=None):
+    """Return a fully restored model for inspection, replay or adaptation."""
+    return _load(directory, seed, control=control, rescue=rescue, simd=simd, lazy_prefix=False)
+
+
+@torch.no_grad()
+def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
     if simd is not None and (not rescue or control):
         raise ValueError("SIMD requires the anchored S-W8b update without voting")
     if simd is not None:
         from update_kernels import UpdateKernels
         kernels = UpdateKernels(simd)
-    layers, shared, manifest = load_p3b(directory)
-    # All 99 parameter tensors are restored below. Avoid sampling 85M unused
-    # random weights, allocating frozen gradients or retaining unpacked bits.
+    layers, shared, manifest = load_p3b(
+        directory, simd=simd is not None and kernels.backend == "avx512")
+    # Avoid sampling 85M unused random weights, allocating frozen gradients
+    # or retaining unpacked bits.
     model = train.Tiny(init_projections=False)
     if simd is not None:
         kernels.allocate_projections(model.qlinears())
@@ -206,7 +212,9 @@ def load(directory, seed=7, *, control=False, rescue=False, simd=None):
     model.load_state_dict(shared, strict=False)
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
         if i < 44 and simd is not None:
-            kernels.install_frozen(layer, raw, alpha, beta)
+            # Block zero supplies the dense oracle for every projection shape.
+            # Only the private one-shot run may keep blocks 1..10 packed.
+            kernels.install_frozen(layer, raw, alpha, beta, defer=lazy_prefix and i >= 4)
             continue
         bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
         if i < 44:
@@ -303,7 +311,8 @@ def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False
         raise ValueError("short training stream")
     if data in (Path(directory) / "p3b_eval_slice.bin").read_bytes():
         raise ValueError("cannot train on the P3b holdout")
-    model, update, manifest = load(directory, seed, control=control, rescue=rescue, simd=simd)
+    model, update, manifest = _load(directory, seed, control=control, rescue=rescue,
+                                    simd=simd, lazy_prefix=True)
     ready = time.perf_counter()
     losses = adapt(model, update, data)
     trained = time.perf_counter()

@@ -55,26 +55,33 @@ def test_dirty_rows_and_bad_inputs(backend):
 
 def trajectory(backend, *, mismatch=False):
     torch.manual_seed(21)
-    # One real-shape frozen block and one active block. No external checkpoint.
-    model = device.train.Tiny(layers=2)
+    # A probe block, a second frozen block and the active block.
+    model = device.train.Tiny(layers=3)
     kernels = UpdateKernels(backend) if backend else None
     u = device.AnchoredLastBlock(model, 7, kernels=kernels)
-    for layer in model.blocks[0].qlinears():
+    if mismatch:
+        kernels.fast_prefix = True
+        kernels.frozen_mm = lambda layer, x: x.new_zeros(8, 128, layer.weight.size(0))
+    for i, layer in enumerate(model.qlinears()[:-4]):
         n, k = layer.weight.shape
         bits = torch.randint(2, (n, k), dtype=torch.uint8)
         a = torch.rand(n) / (k**0.5)
         b = -a / 2
         if kernels:
             raw = np.packbits(bits.numpy(), axis=1)
-            kernels.install_frozen(layer, raw, a, b)
+            # A failed probe must restore every deferred matrix before
+            # the first loss. The step digest below includes those weights.
+            defer = mismatch and i >= 4
+            if defer:
+                layer.weight.fill_(float("nan"))
+            kernels.install_frozen(layer, raw, a, b, defer=defer)
+            if defer:
+                assert layer.weight.isnan().all()
         else:
             layer.weight.copy_(a[:, None] * bits + b[:, None])
     for bits in u.bits:
         bits.random_(2)
     u.install()
-    if mismatch:
-        kernels.fast_prefix = True
-        kernels.frozen_mm = lambda layer, x: x.new_zeros(8, 128, layer.weight.size(0))
     steps = []
 
     def observe(m, update):

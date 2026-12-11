@@ -64,16 +64,27 @@ class UpdateKernels:
             self._ptr(beta, (n,)), self._ptr(weight, (n, k)), n, k,
             torch.get_num_threads(), BACKENDS[self.backend]))
 
-    def install_frozen(self, layer, raw, alpha, beta):
+    def install_frozen(self, layer, raw, alpha, beta, *, defer=False):
         n, k = layer.weight.shape
         if raw.dtype != np.uint8 or raw.shape != (n, k//8) or not raw.flags.c_contiguous:
             raise ValueError("invalid packed projection")
-        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
-        self.install(bits, alpha, beta, layer.weight)
         if self.fast_prefix:
-            # Keep the verified MSB-first bytes for this session only. The
-            # dense weights remain the oracle and are used on any fallback.
+            # Only the packed kernel bypasses QLinear.forward. If the probe
+            # fails, restore each dense matrix before its first ordinary use.
             self.frozen[layer.weight] = (layer.weight._version, raw, alpha, beta)
+            if defer:
+                layer.register_forward_pre_hook(self._restore_frozen)
+                return
+        self._unpack(layer.weight, raw, alpha, beta)
+
+    def _unpack(self, weight, raw, alpha, beta):
+        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
+        self.install(bits, alpha, beta, weight)
+
+    def _restore_frozen(self, layer, inputs):
+        packed = self.frozen.pop(layer.weight, None)
+        if packed is not None:
+            self._unpack(layer.weight, *packed[1:])
 
     def frozen_mm(self, layer, x):
         n, k = layer.weight.shape

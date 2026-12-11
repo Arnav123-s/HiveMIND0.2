@@ -84,9 +84,10 @@ def _float_tensor(value, shape, name):
 
 
 def _read_binary(packed_path, scales_path, config, *, verify_p3=True,
-                 expected_packed_sha256=None):
+                 expected_packed_sha256=None, decode_scales=None):
     bits = Path(packed_path).read_bytes()
-    meta = json.loads(Path(scales_path).read_text())
+    meta = (json.loads(Path(scales_path).read_text()) if decode_scales is None
+            else decode_scales(Path(scales_path).read_bytes()))
     if not isinstance(meta, dict):
         raise ExportError("scale file must be a JSON object")
     expected_bits = sum(n*k for n,k in config.shapes)
@@ -196,11 +197,20 @@ def _last_block(path, layers, shared, expected_digest):
             layers[i] = raw, a, b
 
 
-def load_p3b(directory):
+def load_p3b(directory, *, simd=False):
     """Verified FP32 training inputs, without allocating native inference state."""
     files, manifest = p3b_inputs(directory)
+    # Optional accelerated decoding only for the pinned, hash-verified P3b
+    # scales. Keep the standard decoder for arbitrary exports and S-W8b.
+    decode = None
+    if simd:
+        try:
+            from orjson import loads as decode
+        except ImportError:
+            pass
     meta, layers = _read_binary(files["packed"], files["scales"], P3,
-                                expected_packed_sha256=manifest["packed_sha256"])
+                                expected_packed_sha256=manifest["packed_sha256"],
+                                decode_scales=decode)
     return layers, _load_shared(files["shared"], meta, P3), manifest
 
 

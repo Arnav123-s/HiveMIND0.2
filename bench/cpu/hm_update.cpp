@@ -53,7 +53,10 @@ constexpr int width = 48;
 // Transpose 48 MSB-first rows into a private 192 x 48 FP32 panel. Each
 // gather loads an entire word per row. X86 is little-endian, so bit t lives
 // at shift (t ^ 7) within its word. The checkpoint has a positive alpha.
-HM_AVX_TARGET void expand(const uint8_t* raw, const float* a, const float* b,
+// Keep the bit masks out of the FMA loop's register allocation. Inlining
+// this helper makes GCC 14 spill a weight vector on every inner iteration.
+HM_AVX_TARGET __attribute__((noinline))
+void expand(const uint8_t* raw, const float* a, const float* b,
                           int k, float* panel) {
     auto offsets = _mm512_mullo_epi32(
         _mm512_set_epi32(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0), _mm512_set1_epi32(k/8));

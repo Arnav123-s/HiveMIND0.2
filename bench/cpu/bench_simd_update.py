@@ -97,6 +97,15 @@ def replay_worker(args):
 
 
 def replay(args, bench, config):
+    # Directly verify the two pinned scale decoders too. A small difference
+    # could otherwise disappear in a rounded installed weight.
+    from p3_engine import load_p3b
+    scales = []
+    for simd in (False, True):
+        layers, _, _ = load_p3b(args.export, simd=simd)
+        scales.append(bench.digest(t for _, a, b in layers for t in (a, b)))
+    if scales[0] != scales[1]:
+        raise ValueError("SIMD scale decoding changed the FP32 values")
     reference, peaks = None, {}
     for arm in dict.fromkeys(("w8b", "bivote", "scalar", config["backend"])):
         cmd = [sys.executable, __file__, str(args.export), str(args.baseline_root), str(args.output),
@@ -107,7 +116,8 @@ def replay(args, bench, config):
         if reference != result["seeds"]:
             raise ValueError(f"{arm} differs from a0e8d33 in step digests, losses or overlay")
         print(f"{arm} 24 steps exact", flush=True)
-    report = dict(config=config, matched_arms=list(peaks), peak_rss_bytes=peaks, seeds=reference)
+    report = dict(config=config, matched_arms=list(peaks), peak_rss_bytes=peaks,
+                  scales_sha256=scales[0], seeds=reference)
     bench.write_json(args.output / "replay.json", report)
 
 
@@ -221,8 +231,13 @@ def main():
                 for root in (bench.ROOT, args.baseline_root))):
         raise ValueError("expected clean a0e8d33 baseline and pinned README")
     torch.set_num_threads(args.threads)
+    try:
+        import orjson
+    except ImportError:
+        orjson = None
     config = dict(baseline=BASE, candidate=bench.git_rev(), threads=args.threads, hardware=bench.hardware(),
                   backend=resolve_backend(), python=sys.version.split()[0],
+                  orjson=orjson.__version__ if orjson is not None else None,
                   environment={k: os.environ.get(k) for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
                                "OPENBLAS_NUM_THREADS", "OMP_PLACES", "OMP_PROC_BIND", "HM_CPU_DISABLE")},
                   torch=torch.__version__, readme_sha256=bench.README_SHA,
