@@ -1,2 +1,5 @@
 /cpu_bench
 /*.o
+
+/libhm_cpu.so
+/check_hm_cpu

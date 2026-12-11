@@ -13,4 +13,13 @@ check: cpu_bench
 bench: cpu_bench
 	./cpu_bench --bench
 clean:
-	rm -f cpu_bench bench.o kernel.o
+	rm -f cpu_bench bench.o kernel.o libhm_cpu.so check_hm_cpu
+
+libhm_cpu.so: hm_cpu.cpp hm_cpu.h kernel.h
+	$(CXX) $(CXXFLAGS) -Wno-maybe-uninitialized -fPIC -shared -fopenmp hm_cpu.cpp -o $@
+
+.PHONY: check-engine
+check-engine: check_hm_cpu
+	./check_hm_cpu
+check_hm_cpu: check_hm_cpu.cpp hm_cpu.h libhm_cpu.so
+	$(CXX) $(CXXFLAGS) check_hm_cpu.cpp -L. -lhm_cpu -Wl,-rpath,'$$ORIGIN' -o $@
