@@ -1,0 +1,35 @@
+test_11_all_pinned_archive_and_shards_match_manifest (test_core_k11b_preflight.ActualCorpus.test_11_all_pinned_archive_and_shards_match_manifest) ... CORPUS PIN: archive SHA-256 + Git blob, metadata, all 18 document shard hashes, A/B/D stream hashes and certificate: PASS
+ok
+test_12_occurrence_and_matched_bank_receipts (test_core_k11b_preflight.ActualCorpus.test_12_occurrence_and_matched_bank_receipts) ... MATCHED BANKS: raw D pool; R/C/P Algorithm R and exact shared slot tape; occurrence provenance: PASS
+ok
+test_01_textbook_trace_and_generic_boost (test_core_k11b_preflight.LockedV5.test_01_textbook_trace_and_generic_boost) ... ok
+test_02_locked_section_4_3_trace_3_KILL (test_core_k11b_preflight.LockedV5.test_02_locked_section_4_3_trace_3_KILL) ... LOCKED §4.3 Trace 3 (0.5-point tie, P eligible): KILL: not A-specific
+ok
+test_03_attack_ceiling_saturation_INCONCLUSIVE (test_core_k11b_preflight.LockedV5.test_03_attack_ceiling_saturation_INCONCLUSIVE) ... ATTACK ceiling (M=18942,N=947,C=18941,R=18942): INCONCLUSIVE; q_mean=3031, q_trough=190
+ok
+test_04_harmful_C_and_small_L (test_core_k11b_preflight.LockedV5.test_04_harmful_C_and_small_L) ... ok
+test_05_sawtooth_and_B_cliff (test_core_k11b_preflight.LockedV5.test_05_sawtooth_and_B_cliff) ... ok
+test_06_swap_and_provenance (test_core_k11b_preflight.LockedV5.test_06_swap_and_provenance) ... ok
+test_07_rotation_missing_double_and_slot_mismatch (test_core_k11b_preflight.LockedV5.test_07_rotation_missing_double_and_slot_mismatch) ... ok
+test_08_C_B_gate_P_per_tick_and_floors (test_core_k11b_preflight.LockedV5.test_08_C_B_gate_P_per_tick_and_floors) ... ok
+test_09_p_clipping_and_unassessed (test_core_k11b_preflight.LockedV5.test_09_p_clipping_and_unassessed) ... ok
+test_10_cpu_timing_unanimous_split_and_direct_bank (test_core_k11b_preflight.LockedV5.test_10_cpu_timing_unanimous_split_and_direct_bank) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 2.204s
+
+OK
+§2.3 Ref8 totals: {'fit_on_A': 18942, 'fit_on_B': 17567, 'at_risk': 4351} denominator 0.2528 boot 5% 0.2234
+B2 0.3726 0.0 0.0 PASS
+A' 0.6254 1.0 1.0 FAIL
+gutenberg/austen-sense.txt 0.4022 0.117 0.163 PASS
+gutenberg/bible-kjv.txt 0.2576 -0.455 -0.344 PASS
+gutenberg/chesterton-brown.txt 0.3114 -0.242 -0.17 PASS
+gutenberg/chesterton-thursday.txt 0.345 -0.109 -0.037 PASS
+gutenberg/edgeworth-parents.txt 0.4075 0.138 0.209 PASS
+gutenberg/melville-moby_dick.txt 0.3326 -0.158 -0.079 PASS
+gutenberg/milton-paradise.txt 0.2659 -0.422 -0.332 PASS
+gutenberg/whitman-leaves.txt 0.2742 -0.389 -0.296 PASS
+MIX50 0.607 0.927 0.992 FAIL
+§2.3 reference match / D separation / power: True PASS True
+MANDATORY K11b PREFLIGHT: PASS; no training performed

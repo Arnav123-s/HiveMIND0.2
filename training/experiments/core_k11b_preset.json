@@ -1,0 +1,103 @@
+{
+  "spec_sha256": "b52eea05c752d2a31f957922238f5d41a75a55b4d0b97106b284dc5417882a53",
+  "original_v5_sha256": "ff62bb585c02705773533941ff1effc3a7959e7ba8b0c27a150fe3469bdbe552",
+  "corpus_manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "arm_orders": [
+    "NRCP",
+    "RCPN",
+    "CPNR"
+  ],
+  "steps_A": 400,
+  "steps_B": 400,
+  "batch": 64,
+  "context": 8,
+  "all_positions_supervised": true,
+  "bank_capacity": 4096,
+  "cadence": 16,
+  "ordinary_rng": "random.Random(seed); A then B uniform with replacement",
+  "reservoir_and_draw_rng_offset": 900000,
+  "C_data_rng_offset": 910000,
+  "P_data_rng_offset": 920000,
+  "gamma": 0.98,
+  "tau": 64,
+  "schedule_total": 800,
+  "schedule_rule": "extra evaluates same ordinary-indexed eta/done, no schedule advance; optimizer step and adaptive governor/evidence remain live",
+  "shape_registry": [
+    {
+      "dim": 768,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 21477888
+    },
+    {
+      "dim": 512,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 9600000
+    },
+    {
+      "dim": 384,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 5430528
+    },
+    {
+      "dim": 256,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 2440704
+    },
+    {
+      "dim": 192,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 1388160
+    },
+    {
+      "dim": 128,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 630528
+    },
+    {
+      "dim": 96,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 362304
+    },
+    {
+      "dim": 64,
+      "layers": 3,
+      "heads": 4,
+      "parameters": 167808
+    }
+  ],
+  "eval_batch": 512,
+  "T4_cpu_threads": 2,
+  "CPU_threads": 4,
+  "torch_interop_threads": 1,
+  "T4_projection_limit_s": 3240,
+  "T4_actual_battery_limit_s": 3600,
+  "CPU_seed": 101,
+  "CPU_orders": [
+    "NRC",
+    "CRN",
+    "RCN",
+    "NCR",
+    "CNR",
+    "RNC"
+  ],
+  "CPU_target": "github-hosted Linux 4 vCPU/16 GB, pinned runner image and measured model/version",
+  "CPU_missing_other_seeds": "UNASSESSED; no imputation",
+  "flip_change_count": "tr.total_flip_count delta (committed bit flips)",
+  "G2": "q=max(1,min(J,L)); L=K-Z_N, H=max(Z_C,Z_N), J=ceil(K/100), mean J=min(J,ceil(L/2)); P clip per tick",
+  "PASS": "G1+G2 four summaries, both B lines, measured <=110% CPU timing and updates, <10GB CPU peak, D/C/P/floors per seed",
+  "KILL": "valid no protection / transient only / not A-specific / cost; hard resource fail per incurred arm",
+  "INCONCLUSIVE": "failed D/C/P qualification; capped P at ceiling cannot detect q",
+  "UNASSESSED": "missing observations, unidentifiability, split/invalid CPU timing"
+}

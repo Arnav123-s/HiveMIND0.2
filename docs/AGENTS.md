@@ -369,3 +369,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 02:52 UTC K: claim Core K11 replay-scale on the isolated K1 base. Verify v2 real-byte/source eligibility before any scored training; stop and record the blocker without changing the trainer.
 
 - 2026-12-11 03:22 UTC K: claim K11 corpus registration (data only; spec amendment pending). Pin the public release and source/document/window eligibility receipts; no training.
+
+- 2026-12-11 08:50 UTC K: claim K11b v5 implementation on core/k11-replay-scale. Before-code decision lines recorded, only G2 L cap and table header correction; no T4 launch.
