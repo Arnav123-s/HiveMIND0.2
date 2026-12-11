@@ -131,7 +131,10 @@ host retains the actual pinned CMEM machine, complete 10,000-update native
 event storage, bank, misses, probe state and captured replay append actions.
 The RAM receipt gives pre-adapter resident and peak baseline, summed
 host/checker RSS high-water upper bound (conservative shared-page double
-count), and incremental upper bound. It qualifies the CPU/device and
+count), and incremental upper bound. The loaded checker is measured by the
+exec'ed process's Linux VmHWM through its final response; wait4 child
+ru_maxrss may inherit the host pre-exec RSS and is also retained as a
+conservative total launch bound, not misattributed to the loaded checker. It qualifies the CPU/device and
 synthetic host measured in the receipt, not an unmeasured external deployment.
 
 ```sh

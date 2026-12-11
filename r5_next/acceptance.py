@@ -98,6 +98,15 @@ def host_parity(dev, manifest_sha, output):
     baseline_peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     host_prep_cpu = cpu_seconds()-started_cpu
 
+    def loaded_hwm(pid):
+        # Linux VmHWM belongs to the current, exec'ed address space. In
+        # contrast wait4/RUSAGE_CHILDREN.ru_maxrss can retain the large
+        # pre-exec parent's inherited RSS (copy-on-write, not loaded model).
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+        raise Invalid("loaded process VmHWM unavailable")
+
     # Load the adapter/worker AFTER taking baseline and keep actual host/replay alive.
     from checker.client import CheckerClient, offer_unrelated
 
@@ -121,9 +130,11 @@ def host_parity(dev, manifest_sha, output):
     # development source realization, but without changing the bank or scoring it.
     pre_shape = (len(machine.actions), len(stream.bank), len(target.switches), target.threshold)
     sample_peak = baseline
+    checker_loaded_peak = 0
     with CheckerClient(manifest_sha) as c:
         capture = CapturePayload(c)
         sample_peak = max(sample_peak, rss_now() + rss_now(c.proc.pid))
+        checker_loaded_peak = loaded_hwm(c.proc.pid)
         for i, row in enumerate(truth):
             a = row["receipt"]["arguments"]
             rng = random.Random(a["rng_seed"])
@@ -139,16 +150,19 @@ def host_parity(dev, manifest_sha, output):
                     choice == decisions[row["id"]], "production/evaluation byte mismatch")
             if i % 16 == 0 or i == 3999:
                 sample_peak = max(sample_peak, rss_now() + rss_now(c.proc.pid))
+                checker_loaded_peak = max(checker_loaded_peak, loaded_hwm(c.proc.pid))
         require(c.calls == 4000, "not all parity cases checked")
     require(pre_shape == (len(machine.actions), len(stream.bank), len(target.switches), target.threshold),
             "inlet mutated host bank or replay")
-    # Conservative peak bound: sum of host's and checker's *separate* high-water
-    # RSSs, which overcounts shared pages and non-coincident peaks. Include
-    # actual replay/action stores and host preparation even if no longer peaked.
+    # Loaded checker VmHWM includes its interpreter bootstrap and actual
+    # model/scoring peak after exec. Retain the inherited pre-exec rusage
+    # value too; it conservatively overcounts the whole host for the launch
+    # bound, but is NOT the loaded checker's incremental footprint.
     host_peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    checker_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
-    integrated_bound = host_peak + checker_peak
-    incremental_bound = max(0, integrated_bound - baseline)
+    inherited_child_rusage_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
+    integrated_loaded_bound = host_peak + checker_loaded_peak
+    integrated_bound = host_peak + max(checker_loaded_peak, inherited_child_rusage_peak)
+    incremental_bound = max(0, integrated_loaded_bound - baseline)
     require(incremental_bound <= 64*1024**2, "incremental checker/adapter peak over 64 MiB")
     require(integrated_bound < 10_000_000_000, "integrated on-device RSS cap failed")
     receipt = {"status": "PASS", "matched_packet_and_decision_bytes": 4000,
@@ -162,12 +176,16 @@ def host_parity(dev, manifest_sha, output):
                "host_preparation_cpu_seconds": host_prep_cpu,
                "baseline_resident_bytes_before_adapter": baseline,
                "baseline_peak_rss_bytes": baseline_peak,
-               "host_peak_rss_bytes": host_peak, "isolated_checker_peak_rss_bytes": checker_peak,
+               "host_peak_rss_bytes": host_peak,
+               "isolated_checker_loaded_vm_hwm_bytes": checker_loaded_peak,
+               "child_rusage_including_inherited_pre_exec_peak_bytes": inherited_child_rusage_peak,
+               "integrated_loaded_peak_upper_bound_bytes": integrated_loaded_bound,
                "integrated_peak_rss_bytes_sampled": sample_peak,
                "integrated_peak_upper_bound_bytes": integrated_bound,
                "incremental_peak_upper_bound_bytes": incremental_bound,
                "incremental_limit_bytes": 64*1024**2,
-               "integrated_limit_exclusive_bytes": 10_000_000_000}
+               "integrated_limit_exclusive_bytes": 10_000_000_000,
+               "rss_accounting": "loaded VmHWM + host high-water; total launch bound also includes inherited child rusage"}
     write_json_new(output, receipt, 0o644)
     print("Host RAM and 4,000 byte-for-byte inlet parity cases: PASS", flush=True)
 
