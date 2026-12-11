@@ -1,7 +1,7 @@
 """Mandatory K13 pre-flight against production interfaces. Zero skips.
 
-Run on the actual CPU with K13_MANIFEST and K13_ARCHIVE set. The live child
-cgroup test intentionally errors (not skip/xfail) on nondelegated runtimes.
+Run on the actual CPU with K13_MANIFEST and K13_ARCHIVE set. The live
+process-tree test requires readable Linux procfs and kernel wait4 accounting.
 """
 import os
 
@@ -171,9 +171,6 @@ class Runner(unittest.TestCase):
         self.assertEqual(k13.fixture_verdict(good,isolated_lock_oom=True,lock_valid=False),("PASS","KILL"))
         self.assertEqual(k13.fixture_verdict(good,lock_time_ratio=1.200001),("PASS","KILL"))
         self.assertEqual(c.JOB_BYTES,10_000_000_000)
-        cap = resources.effective_job_bytes()
-        self.assertLessEqual(cap,c.JOB_BYTES)
-        self.assertLess(c.JOB_BYTES-cap,os.sysconf("SC_PAGE_SIZE"))
         p = verdict.reduce_verdict([[None]*5]*8,acquired_per_seed=[None]*8,losses_per_seed=[None]*8,
                     b_gain_per_seed=[None]*8,resources=[{"seed":101,"L_peak":1_000_000_000}],
                     recovery_valid=False,lock_valid=False)
@@ -305,22 +302,29 @@ class Runner(unittest.TestCase):
 
 class ResourceHarness(unittest.TestCase):
     def test_peak_is_measured_not_configured_limit(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            (p/"memory.max").write_text(str(c.JOB_BYTES))
-            (p/"memory.peak").write_text("12345678")
-            self.assertEqual(resources.group_peak(p),12345678)
-            (p/"memory.peak").write_text("45678901")
-            self.assertEqual(resources.group_peak(p),45678901)
+        from training.experiments.k13 import proc_tree
 
-    def test_live_child_cgroup_memory(self):
-        # Mandatory integration assertion: actual descendant page allocation,
-        # isolated cgroup peak growth, limit/no-swap readback. No skips.
+        measured = proc_tree.ProcessTreePeak()
+        baseline = measured.observe(proc_tree.sample_tree(os.getpid()))
+        self.assertGreater(baseline, 0)
+        self.assertGreaterEqual(measured.peak_bytes, baseline)
+        self.assertLess(measured.peak_bytes, c.JOB_BYTES)
+        with patch.object(proc_tree, "resident_bytes", side_effect=PermissionError("unreadable smaps")):
+            with self.assertRaisesRegex(resources.ResourceHarnessError, "Cannot measure live PID"):
+                proc_tree.sample_tree(os.getpid())
+
+    def test_live_process_tree_memory(self):
         with tempfile.TemporaryDirectory() as tmp:
             receipt = resources.prove_child_memory(directory=tmp)
-            print("LIVE CGROUP PEAK",json.dumps(receipt["observed"],sort_keys=True),flush=True)
-            self.assertLess(receipt["observed"]["after"],receipt["observed"]["limit"])
-            self.assertEqual(receipt["job"]["swap_max"],0)
+        child, job = receipt["child"], receipt["job"]
+        self.assertTrue(child["measurement_verified"])
+        self.assertGreaterEqual(child["max_live_processes"], 3)
+        self.assertGreaterEqual(child["sampled_peak_bytes"], 96*1024**2)
+        self.assertGreater(child["sampled_peak_bytes"], max(v["after"] for v in receipt["observed"]))
+        self.assertGreater(job["sampled_peak_bytes"], child["sampled_peak_bytes"])
+        self.assertEqual(job["swap_peak_bytes"], 0)
+        self.assertLess(job["peak_bytes"], job["job_ceiling_bytes"])
+        print("LIVE PROCESS TREE PEAK", json.dumps(receipt, sort_keys=True), flush=True)
 
     def test_boundary_preparation_is_charged(self):
         class Clock:
@@ -361,23 +365,26 @@ class ResourceHarness(unittest.TestCase):
         self.assertEqual(p["components"]["full_AB_probes"]["count"],152)
         self.assertEqual(p["components"]["checkpoint_writes"]["count"],136)
         self.assertEqual(p["gate"],"PASS_TIMING_GATE")
-        report = dict(benchmark_updates_count=10,kernel_cgroup_accounting=True,
+        report = dict(benchmark_updates_count=10,process_tree_accounting=True,
                       full_training_launched=False,projection=p)
         self.assertTrue(runner.may_launch(True,report,remaining_seconds=1))
         self.assertFalse(runner.may_launch(False,report,remaining_seconds=1))
-        self.assertFalse(runner.may_launch(True,{**report,"kernel_cgroup_accounting":False},remaining_seconds=1))
+        self.assertFalse(runner.may_launch(True,{**report,"process_tree_accounting":False},remaining_seconds=1))
         self.assertFalse(runner.may_launch(True,{**report,"benchmark_updates_count":9},remaining_seconds=1))
         excessive = worker.projection({**components,"A_updates":dict(cpu_seconds=10.,wall_seconds=10.)},
                                       dict(cpu_seconds=1.,wall_seconds=1.))
         self.assertEqual(excessive["gate"],"ABORT_PROJECTED_CPU_ABOVE_3_HOURS")
         self.assertFalse(runner.may_launch(True,{**report,"projection":excessive},remaining_seconds=1))
         self.assertFalse(runner.may_launch(True,report,remaining_seconds=0))
-        self.assertTrue(runner.preflight_passed({"returncode":0},"Ran 2 tests in 1s\n\nOK\n"))
-        self.assertFalse(runner.preflight_passed({"returncode":0},"Ran 2 tests in 1s\n\nOK (skipped=1)\n"))
+        passed = {"returncode":0,"measurement_verified":True,"stop_reason":None}
+        self.assertTrue(runner.preflight_passed(passed,"Ran 16 tests in 1s\n\nOK\n"))
+        self.assertFalse(runner.preflight_passed(passed,"Ran 15 tests in 1s\n\nOK\n"))
+        self.assertFalse(runner.preflight_passed(passed,"Ran 16 tests in 1s\n\nOK (skipped=1)\n"))
+        self.assertFalse(runner.preflight_passed({**passed,"measurement_verified":False},
+                                                 "Ran 16 tests in 1s\n\nOK\n"))
 
     def test_watch_schema(self):
-        # Actual process memory values for fixtures only; production uses the
-        # live fresh child. Every row has the Watch fields, even before results.
+        # Watch samples the current tree with the production procfs meter.
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/"watch.jsonl"
             w = resources.Watch(p,scope="fixture")

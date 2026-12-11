@@ -1,5 +1,6 @@
-"""Linux process-tree resource accounting; never substitute an RSS estimate for a gate."""
+"""Run K13 under a Linux process-tree monitor and log resource use."""
 from contextlib import contextmanager
+import ctypes
 import json
 import math
 import os
@@ -9,9 +10,10 @@ import signal
 import subprocess
 import sys
 import time
-import uuid
 
 from . import config as c
+from .proc_tree import (METER, SAMPLE_SECONDS, ProcessTreePeak, ResourceHarnessError,
+                        descendants, process, sample_tree, waited_cpu_seconds)
 
 THREAD_ENV = {
     "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
@@ -19,12 +21,7 @@ THREAD_ENV = {
     "OMP_DYNAMIC": "FALSE", "MKL_DYNAMIC": "FALSE", "CUDA_VISIBLE_DEVICES": "",
     "PYTHONHASHSEED": "0",
 }
-CGROUP_ROOT = Path("/sys/fs/cgroup")
 PENDING = {"recovery": "INCONCLUSIVE", "lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE"}
-
-
-class ResourceHarnessError(RuntimeError):
-    pass
 
 
 def cpu_environment():
@@ -37,253 +34,322 @@ def pin_cpu():
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
 
 
-def current_cgroup():
-    for line in Path("/proc/self/cgroup").read_text().splitlines():
-        if line.startswith("0::"):
-            return CGROUP_ROOT / line.split("::", 1)[1].lstrip("/")
-    raise ResourceHarnessError("K13 requires Linux cgroup v2")
-
-
-def read_number(path):
-    return int(Path(path).read_text().strip())
-
-
-def read_kv(path):
-    return {k: int(v) for k, v in (line.split() for line in Path(path).read_text().splitlines())}
-
-
-def group_cpu(path):
-    return read_kv(Path(path) / "cpu.stat")["usage_usec"] / 1_000_000
-
-
-def group_peak(path):
-    """Read the measured high-water mark, NOT memory.max or a sampling proxy."""
-    return read_number(Path(path) / "memory.peak")
-
-
-def group_current(path):
-    return read_number(Path(path) / "memory.current")
-
-
-def rss_current():
-    for line in Path("/proc/self/status").read_text().splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) * 1024
-    raise ResourceHarnessError("VmRSS unavailable")
-
-
-def rss_peak():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-
-
-def effective_job_bytes():
-    # memory.max is a page counter. Round DOWN so its readback can never
-    # exceed the registered decimal 10 GB ceiling.
-    page = os.sysconf("SC_PAGE_SIZE")
-    return c.JOB_BYTES // page * page
-
-
-def set_control(path, name, value):
-    target = Path(path) / name
-    target.write_text(str(value))
-    if target.read_text().strip() != str(value):
-        raise ResourceHarnessError(f"cgroup control readback failed: {target}")
+def procfs_no_swap():
+    try:
+        lines = Path("/proc/swaps").read_text().splitlines()
+    except OSError as error:
+        raise ResourceHarnessError(f"Cannot verify Linux swap state: {error}") from error
+    if not lines or not lines[0].startswith("Filename"):
+        raise ResourceHarnessError("Cannot verify Linux swap state from /proc/swaps")
+    if any(line.strip() for line in lines[1:]):
+        raise ResourceHarnessError("K13 requires zero swap. /proc/swaps lists an active device")
 
 
 class Budget:
-    """Aggregate CPU (including descendants) plus supervisor CPU and real wall time."""
-    def __init__(self, start_wall=None, job=None, hard_seconds=c.HARD_SECONDS, reserve_seconds=0., prior_cpu_seconds=0.):
+    """Account for live descendants, completed children and supervisor CPU."""
+    def __init__(self, start_wall=None, hard_seconds=c.HARD_SECONDS, reserve_seconds=0.,
+                 prior_cpu_seconds=0.):
         self.start_wall = time.monotonic() if start_wall is None else start_wall
-        self.job = job
         self.hard_seconds = hard_seconds
         self.reserve_seconds = reserve_seconds
         self.prior_cpu_seconds = prior_cpu_seconds
 
-    def cpu_seconds(self):
-        if self.job is not None:
-            return self.prior_cpu_seconds + time.process_time() + group_cpu(self.job)
-        return self.prior_cpu_seconds + time.process_time() + sum((resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime,
-                                          resource.getrusage(resource.RUSAGE_CHILDREN).ru_stime))
+    def cpu_seconds(self, live_child_seconds=0.):
+        return (self.prior_cpu_seconds + time.process_time() + waited_cpu_seconds()
+                + live_child_seconds)
 
     def wall_seconds(self):
         return time.monotonic() - self.start_wall
 
-    def remaining(self):
-        return min(self.hard_seconds - self.cpu_seconds(), self.hard_seconds - self.wall_seconds()) - self.reserve_seconds
+    def remaining(self, live_child_seconds=0.):
+        return (min(self.hard_seconds - self.cpu_seconds(live_child_seconds),
+                    self.hard_seconds - self.wall_seconds()) - self.reserve_seconds)
 
     def receipt(self):
-        return {"cpu_seconds": self.cpu_seconds(), "CPU_hours": self.cpu_seconds()/3600,
-                "wall_seconds": self.wall_seconds(), "hard_seconds": self.hard_seconds,
-                "reporting_reserve_seconds": self.reserve_seconds}
+        cpu = self.cpu_seconds()
+        return {"cpu_seconds": cpu, "CPU_hours": cpu/3600, "wall_seconds": self.wall_seconds(),
+                "hard_seconds": self.hard_seconds, "reporting_reserve_seconds": self.reserve_seconds}
 
 
-class CgroupJob:
-    """Own one new cgroup subtree in an already delegated v2 parent.
+def _subreaper(enable=None):
+    # PR_GET/SET_CHILD_SUBREAPER are unprivileged and scoped to this process.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if enable is None:
+        current = ctypes.c_int()
+        result = libc.prctl(37, ctypes.byref(current), 0, 0, 0)
+        value = current.value
+    else:
+        result = libc.prctl(36, int(enable), 0, 0, 0)
+        value = enable
+    if result != 0:
+        raise ResourceHarnessError("Cannot configure Linux descendant reaping: "
+                                   + os.strerror(ctypes.get_errno()))
+    return value
 
-    Only controls in this new subtree are modified. The supervisor stays outside
-    so it can observe OOM events and write a receipt after a worker dies.
-    Every worker (including tests/benchmark/research) is placed in its own leaf
-    *before exec*, with all descendants inheriting that placement.
+
+# A fresh interpreter parks until the supervisor takes the starting sample.
+# Set inherited CPU and virtual memory limits before importing worker code.
+_WORKER_BOOTSTRAP = """
+import ctypes
+import os
+import resource
+import signal
+import sys
+
+gate, supervisor, seconds, memory = map(int, sys.argv[1:5])
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != supervisor:
+    sys.exit("K13 worker could not attach to its supervisor")
+with os.fdopen(gate, "rb") as start:
+    if start.read(1) != b"1":
+        sys.exit("K13 worker cancelled before launch")
+if hasattr(os, "sched_getaffinity"):
+    os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+for kind, cap in ((resource.RLIMIT_CPU, seconds), (resource.RLIMIT_AS, memory)):
+    soft, hard = resource.getrlimit(kind)
+    allowed = min([cap, *(x for x in (soft, hard) if x != resource.RLIM_INFINITY)])
+    resource.setrlimit(kind, (allowed, allowed))
+os.execvpe(sys.argv[5], sys.argv[5:], os.environ)
+"""
+
+
+class ProcessTreeJob:
+    """Monitor the dedicated supervisor and each worker's complete descendant tree.
+
+    A fresh session scopes cancellation. Subreaping keeps reparented workers
+    in the job. Procfs discovery plus wait4 covers live RSS and lifetime peaks.
     """
-    def __init__(self, parent=None):
-        self.parent = Path(parent or os.environ.get("K13_CGROUP_PARENT") or current_cgroup()).resolve()
-        self.path = self.parent / ("k13-" + uuid.uuid4().hex[:12])
-        self.budget = None
+    def __init__(self, budget=None):
+        self.budget = budget or Budget()
+        self.pid = os.getpid()
+        self.peak = ProcessTreePeak()
+        self.baseline = None
+        self.previous_subreaper = None
+        self.memory_stops = 0
+        self.measurement_verified = False
 
     def __enter__(self):
-        try:
-            self.parent.relative_to(CGROUP_ROOT.resolve())
-            if not (self.parent / "cgroup.controllers").is_file():
-                raise ResourceHarnessError("not a real cgroup v2 parent")
-            self.path.mkdir()
-            set_control(self.path, "memory.max", effective_job_bytes())
-            set_control(self.path, "memory.swap.max", 0)
-            set_control(self.path, "cpu.max", "100000 100000")
-            (self.path / "cgroup.subtree_control").write_text("+memory +cpu")
-            if not {"memory", "cpu"} <= set((self.path / "cgroup.subtree_control").read_text().split()):
-                raise ResourceHarnessError("memory/cpu controllers not delegated")
-            group_peak(self.path)
-            group_cpu(self.path)
-            return self
-        except (OSError, ValueError, ResourceHarnessError) as exc:
-            if self.path.is_dir():
-                try:
-                    self.path.rmdir()
-                except OSError:
-                    pass
-            raise ResourceHarnessError(
-                f"Cannot create verified K13 job under {self.parent}: {exc}. "
-                "A writable cgroup v2 parent with memory/cpu controllers enabled is required.") from exc
+        if not sys.platform.startswith("linux") or not hasattr(os, "wait4"):
+            raise ResourceHarnessError("K13 process-tree measurement requires Linux procfs and wait4")
+        procfs_no_swap()
+        before = sample_tree(self.pid)
+        if len(before) != 1:
+            raise ResourceHarnessError("K13 supervisor needs exclusive ownership of its descendants")
+        self.baseline = self.peak.observe(before)
+        if self.peak.peak_bytes >= c.JOB_BYTES:
+            raise ResourceHarnessError("K13 job memory ceiling reached before worker launch")
+        self.previous_subreaper = _subreaper()
+        _subreaper(True)
+        self.measurement_verified = True
+        return self
 
     def __exit__(self, *_):
-        self.path.rmdir()
+        _subreaper(self.previous_subreaper)
 
     def memory_receipt(self):
-        return {"requested_job_ceiling_bytes": c.JOB_BYTES,
-                "memory_max": read_number(self.path / "memory.max"),
-                "swap_max": read_number(self.path / "memory.swap.max"),
-                "peak_bytes": group_peak(self.path), "events": read_kv(self.path/"memory.events")}
+        return {**self.peak.receipt(), "measurement_verified": self.measurement_verified,
+                "baseline_bytes": self.baseline, "job_ceiling_bytes": c.JOB_BYTES,
+                "sample_interval_seconds": SAMPLE_SECONDS, "memory_stops": self.memory_stops}
 
-    def child(self, label, command, logfile, *, env=None, budget=None):
-        """Run sequentially with a new measured leaf; return receipt even on budget/OOM stop."""
-        budget = budget or self.budget or Budget(job=self.path)
-        if budget.remaining() <= .25:
-            raise ResourceHarnessError("hard budget exhausted before worker launch")
-        leaf = self.path / (label + "-" + uuid.uuid4().hex[:8])
-        leaf.mkdir()
-        proc = None
-        timed_out = False
-        started = time.monotonic()
+    def _sample(self, arm):
+        readings = sample_tree(self.pid)
+        self.peak.observe(readings)
+        children = readings[1:]
+        arm.observe(children)
+        return children
+
+    def _reap(self, proc, arm, exits):
+        while True:
+            try:
+                pid, status, usage = os.wait4(-1, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if pid == 0:
+                return
+            arm.reaped(usage)
+            self.peak.reaped(usage)
+            code = os.waitstatus_to_exitcode(status)
+            exits[str(pid)] = code
+            if pid == proc.pid:
+                proc.returncode = code
+
+    def _stop(self, proc, arm, exits):
+        # Signal the new worker session, then any descendants that detached
+        # from it. Recheck identity before signaling individual PIDs.
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            children = descendants(self.pid)[1:]
+            for child in children:
+                now = process(child.pid)
+                if now is not None and not now.exited and now.start_ticks == child.start_ticks:
+                    try:
+                        os.kill(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            self._reap(proc, arm, exits)
+            if proc.returncode is not None and not descendants(self.pid)[1:]:
+                return
+            time.sleep(SAMPLE_SECONDS)
+        raise ResourceHarnessError("Unable to stop and reap the supervised worker tree")
+
+    def child(self, label, command, logfile, *, env=None):
+        if not self.measurement_verified:
+            raise ResourceHarnessError("Start the Linux process-tree monitor before launching workers")
+        remaining = self.budget.remaining()
+        if remaining <= .25:
+            raise ResourceHarnessError("Hard budget exhausted before worker launch")
+        procfs_no_swap()
+        # Inherited RLIMIT_AS is a per-process backstop. The supervisor also
+        # watches the sum of resident bytes of the whole job continuously.
+        idle_rss = self.peak.observe(sample_tree(self.pid))
+        ram_limit = c.JOB_BYTES - idle_rss
+        if ram_limit <= 0:
+            raise ResourceHarnessError("K13 job memory ceiling reached before worker launch")
+        inherited = resource.getrlimit(resource.RLIMIT_AS)
+        ram_limit = min([ram_limit, *(x for x in inherited if x != resource.RLIM_INFINITY)])
+        cpu_limit = max(1, math.floor(self.budget.hard_seconds - self.budget.cpu_seconds()
+                                     - self.budget.reserve_seconds))
+        child_env = {**os.environ, **THREAD_ENV, **(env or {}),
+                     "K13_PROCESS_TREE_METER": METER, "K13_SUPERVISOR_PID": str(self.pid),
+                     "K13_SUPERVISOR_CPU_SECONDS": str(self.budget.cpu_seconds())}
         log = Path(logfile)
         log.parent.mkdir(parents=True, exist_ok=True)
+        arm = ProcessTreePeak()
+        exits = {}
+        stop_reason = None
+        proc = None
+        started, cpu_before = time.monotonic(), waited_cpu_seconds()
+        last_sample = started
+        longest_interval = 0.
+        gate_read, gate_write = os.pipe()
         try:
-            set_control(leaf, "memory.max", effective_job_bytes())
-            set_control(leaf, "memory.swap.max", 0)
-            set_control(leaf, "memory.oom.group", 1)
-            before = group_current(leaf)
-            initial_peak = group_peak(leaf)
-            child_env = {**os.environ, **THREAD_ENV, **(env or {}),
-                         "K13_ACTIVE_CGROUP": str(leaf), "K13_JOB_CGROUP": str(self.path),
-                         "K13_CGROUP_PARENT": str(self.path),
-                         "K13_SUPERVISOR_CPU_SECONDS": str(budget.prior_cpu_seconds+time.process_time())}
-            # Kernel per-process CPU fallback; the supervisor additionally
-            # measures aggregate tree CPU and wall time every 100 ms below.
-            remaining_cpu = max(1, math.floor(budget.hard_seconds - budget.cpu_seconds() - budget.reserve_seconds))
-
-            def enter_leaf():
-                (leaf / "cgroup.procs").write_text(str(os.getpid()))
-                pin_cpu()
-                inherited = resource.getrlimit(resource.RLIMIT_CPU)[1]
-                limit = remaining_cpu if inherited == resource.RLIM_INFINITY else min(remaining_cpu, inherited)
-                resource.setrlimit(resource.RLIMIT_CPU, (limit, limit))
-
             with log.open("w", buffering=1) as out:
-                proc = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT,
-                                        env=child_env, start_new_session=True, preexec_fn=enter_leaf)
-                try:
-                    while proc.poll() is None:
-                        # A single CPU is allowed. Stop before the limit with
-                        # a margin larger than the polling interval.
-                        if budget.remaining() <= .25:
-                            timed_out = True
-                            self._kill(leaf, proc)
-                            break
-                        time.sleep(.1)
-                    returncode = proc.wait()
-                except BaseException:
-                    self._kill(leaf, proc)
-                    proc.wait()
-                    raise
-            peak = group_peak(leaf)
-            events = read_kv(leaf / "memory.events")
-            local = read_kv(leaf / "memory.events.local")
-            # Parent/job OOM alone is not evidence that this particular arm
-            # hit its own limit. Require the local limit/oom event and a kill.
-            isolated_oom = bool(local.get("max", 0) and local.get("oom", 0)
-                                and local.get("oom_kill", 0))
-            return {"label": label, "returncode": returncode, "budget_stop": timed_out,
-                    "baseline_bytes_at_spawn": before, "initial_peak_bytes": initial_peak,
-                    "peak_bytes": peak, "memory_max": read_number(leaf/"memory.max"),
-                    "swap_max": read_number(leaf/"memory.swap.max"),
-                    "memory_events": events, "memory_events_local": local,
-                    "isolated_oom": isolated_oom, "cpu_seconds": group_cpu(leaf),
-                    "wall_seconds": time.monotonic()-started, "log": str(log),
-                    "measurement": "fresh child cgroup v2 memory.peak"}
+                proc = subprocess.Popen(
+                    [sys.executable, "-c", _WORKER_BOOTSTRAP, str(gate_read), str(self.pid),
+                     str(cpu_limit), str(ram_limit), *command],
+                    env=child_env, stdout=out, stderr=subprocess.STDOUT,
+                    start_new_session=True, pass_fds=(gate_read,))
+                os.close(gate_read)
+                gate_read = None
+                initial = self._sample(arm)
+                if len(initial) != 1 or initial[0].process.pid != proc.pid:
+                    raise ResourceHarnessError("Cannot measure the fresh supervised worker before launch")
+                baseline = sum(row.rss_bytes for row in initial)
+                if self.peak.peak_bytes >= c.JOB_BYTES:
+                    raise ResourceHarnessError("K13 job memory ceiling reached before worker launch")
+                os.write(gate_write, b"1")
+                os.close(gate_write)
+                gate_write = None
+                ticks_per_second = os.sysconf("SC_CLK_TCK")
+                while True:
+                    self._reap(proc, arm, exits)
+                    active = self._sample(arm)
+                    now = time.monotonic()
+                    longest_interval = max(longest_interval, now-last_sample)
+                    last_sample = now
+                    if self.peak.swap_peak_bytes:
+                        stop_reason = "swap"
+                    elif self.peak.peak_bytes >= c.JOB_BYTES:
+                        stop_reason = "memory"
+                        self.memory_stops += 1
+                    elif self.budget.remaining(sum(row.process.cpu_ticks for row in active)
+                                               / ticks_per_second) <= .25:
+                        stop_reason = "time"
+                    if stop_reason is not None:
+                        self._stop(proc, arm, exits)
+                        break
+                    if proc.returncode is not None and not active:
+                        break
+                    time.sleep(SAMPLE_SECONDS)
+                procfs_no_swap()
+        except BaseException:
+            self.measurement_verified = False
+            if proc is not None:
+                self._stop(proc, arm, exits)
+            raise
         finally:
-            if proc is not None and proc.poll() is None:
-                self._kill(leaf, proc)
-                proc.wait()
-            # No descendant may remain after a worker exits.
-            if (leaf / "cgroup.events").exists() and read_kv(leaf / "cgroup.events").get("populated"):
-                (leaf / "cgroup.kill").write_text("1")
-                deadline = time.monotonic() + 2
-                while read_kv(leaf / "cgroup.events").get("populated") and time.monotonic() < deadline:
-                    time.sleep(.02)
-            leaf.rmdir()
-
-    @staticmethod
-    def _kill(leaf, proc):
-        try:
-            (leaf / "cgroup.kill").write_text("1")
-        except OSError:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            for fd in (gate_read, gate_write):
+                if fd is not None:
+                    os.close(fd)
+        return {"label": label, "root_pid": proc.pid, "returncode": proc.returncode,
+                "budget_stop": stop_reason == "time", "memory_stop": stop_reason == "memory",
+                "swap_stop": stop_reason == "swap", "stop_reason": stop_reason,
+                "baseline_bytes_at_spawn": baseline, "job_ceiling_bytes": c.JOB_BYTES,
+                "address_space_limit_bytes": ram_limit,
+                "isolated_oom": arm.peak_bytes >= c.JOB_BYTES,
+                "cpu_seconds": waited_cpu_seconds()-cpu_before, "wall_seconds": time.monotonic()-started,
+                "log": str(log), "measurement_verified": True,
+                "sample_interval_seconds": SAMPLE_SECONDS, "longest_sample_interval_seconds": longest_interval,
+                "reaped_exit_codes": exits, **arm.receipt()}
 
 
-def prove_child_memory(parent=None, *, directory):
-    """Live pre-flight: a descendant touches 32 MiB, then exits.
+def require_supervised_worker():
+    if (os.environ.get("K13_PROCESS_TREE_METER") != METER or
+            os.environ.get("K13_SUPERVISOR_PID") != str(os.getppid()) or os.getsid(0) != os.getpid()):
+        raise ResourceHarnessError("K13 worker requires the live process-tree supervisor")
 
-    Prove placement, measured growth and persistent high water while the cap is
-    unchanged, with a fresh leaf per invocation. No simulated cgroup qualifies.
-    """
-    code = r"""
-import json, os, subprocess, sys
+
+def prove_child_memory(*, directory):
+    """Hold three touched allocations concurrently and verify the live sum."""
+    directory = Path(directory)
+    fixture = directory/"memory_fixture.py"
+    fixture.write_text(r"""
+import json
+import mmap
+import os
 from pathlib import Path
-p = Path(os.environ["K13_ACTIVE_CGROUP"])
-def n(key): return int((p / key).read_text())
-assert os.getpid() in [int(x) for x in (p / "cgroup.procs").read_text().split()]
-before = n("memory.peak")
-# Descendant inherits the leaf; touch pages instead of just reserving VA.
-sub = 'import os; from pathlib import Path; p=Path(os.environ["K13_ACTIVE_CGROUP"]); assert os.getpid() in [int(x) for x in (p/"cgroup.procs").read_text().split()]; a=bytearray(32*1024*1024); a[::4096]=bytes([1])*(len(a)//4096)'
-subprocess.run([sys.executable, "-c", sub], check=True)
-print(json.dumps({"before":before, "after":n("memory.peak"), "current":n("memory.current"), "limit":n("memory.max"), "swap_max":n("memory.swap.max")}), flush=True)
-"""
-    logfile = Path(directory) / "cgroup-probe.log"
-    with CgroupJob(parent) as job:
-        r = job.child("probe-memory", [sys.executable, "-c", code], logfile)
-        job_rec = job.memory_receipt()
-    if r["returncode"] != 0:
-        raise ResourceHarnessError("live cgroup probe failed: " + logfile.read_text())
-    obs = json.loads(logfile.read_text())
-    if not (obs["after"] >= obs["before"] + 16*1024*1024 and
-            obs["after"] >= obs["current"] and obs["after"] < obs["limit"] == effective_job_bytes() and
-            r["peak_bytes"] >= obs["after"] and obs["swap_max"] == 0 and
-            job_rec["memory_max"] == effective_job_bytes() and job_rec["swap_max"] == 0):
-        raise ResourceHarnessError("peak did not measure touched descendant pages: " + repr(obs))
-    return {"child": r, "observed": obs, "job": job_rec}
+import resource
+import subprocess
+import sys
+import time
 
+def rss_bytes():
+    lines = Path("/proc/self/smaps").read_text().splitlines()
+    return sum(int(line.split()[1]) * 1024 for line in lines if line.startswith("Rss:"))
+
+depth = int(sys.argv[1])
+if depth == 2:
+    os.setsid()
+n = (16, 32, 48)[depth] * 1024**2
+page = os.sysconf("SC_PAGE_SIZE")
+before = rss_bytes()
+buf = mmap.mmap(-1, n, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+for i in range(0, n, page):
+    buf[i] = 1
+print(json.dumps({"pid": os.getpid(), "before": before, "after": rss_bytes(),
+                  "touched_bytes": n, "rlimit_as": resource.getrlimit(resource.RLIMIT_AS)[0]}),
+      flush=True)
+if depth < 2:
+    subprocess.run([sys.executable, __file__, str(depth+1)], check=True)
+else:
+    time.sleep(.35)
+""")
+    logfile = directory/"process-tree-probe.log"
+    with ProcessTreeJob() as job:
+        child = job.child("probe-memory", [sys.executable, str(fixture), "0"], logfile)
+        job_receipt = job.memory_receipt()
+    if child["returncode"] != 0:
+        raise ResourceHarnessError("Live process-tree probe failed: " + logfile.read_text())
+    obs = [json.loads(line) for line in logfile.read_text().splitlines()]
+    measured = child["peak_members_rss_bytes"]
+    if len(obs) != 3 or not all(
+            obs_row["after"] >= obs_row["before"] + obs_row["touched_bytes"] - 1024**2 and
+            measured.get(str(obs_row["pid"]), 0) >= obs_row["after"] - 1024**2 and
+            0 < obs_row["rlimit_as"] <= c.JOB_BYTES for obs_row in obs):
+        raise ResourceHarnessError(f"Live process-tree sample missed a touched allocation: {obs}; {measured}")
+    if (not child["measurement_verified"] or child["sampled_peak_bytes"] != sum(measured.values())
+            or child["peak_bytes"] < child["sampled_peak_bytes"]
+            or job_receipt["peak_bytes"] < child["peak_bytes"]
+            or job_receipt["swap_peak_bytes"] != 0):
+        raise ResourceHarnessError("Live process-tree peak or budget accounting did not verify")
+    mounts = Path("/proc/self/mountinfo").read_text().splitlines()
+    cgroup_mount = next((line.split()[5] for line in mounts if line.split()[4] == "/sys/fs/cgroup"), None)
+    return {"child": child, "observed": obs, "job": job_receipt, "cgroup_mount_options": cgroup_mount}
 
 class ChargedTimer:
     """Only explicit product-path segments contribute to the charged B time."""
@@ -316,31 +382,18 @@ class Watch:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.scope, self.seed, self.arm = scope, seed, arm
-        leaf = os.environ.get("K13_ACTIVE_CGROUP")
-        self.leaf = Path(leaf) if leaf else None
-        if self.leaf is not None:
-            # Reject stale/forged measurement paths; record the actual leaf.
-            if os.getpid() not in [int(i) for i in (self.leaf/"cgroup.procs").read_text().split()]:
-                raise ResourceHarnessError("worker not in declared child cgroup")
-        self.baseline = group_current(self.leaf) if self.leaf else rss_current()
-        self._self_peak = self.baseline
+        self.meter = ProcessTreePeak()
+        self.baseline = self.meter.observe(sample_tree(os.getpid()))
 
     def peak(self):
-        if self.leaf is not None:
-            return group_peak(self.leaf)
-        # VmRSS and ru_maxrss are distinct Linux counters and may differ by
-        # a few pages. Report the max of measured instantaneous and kernel
-        # self high-water observations, on this diagnostic path only.
-        self._self_peak = max(self._self_peak, rss_current(), rss_peak())
-        return self._self_peak
+        readings = sample_tree(os.getpid())
+        self.meter.observe(readings)
+        self.meter.reaped(resource.getrusage(resource.RUSAGE_CHILDREN))
+        return self.meter.peak_bytes
 
     def cpu_hours(self):
-        job = os.environ.get("K13_JOB_CGROUP")
-        if job:
-            secs = group_cpu(job) + float(os.environ.get("K13_SUPERVISOR_CPU_SECONDS", "0"))
-        else:
-            secs = Budget().cpu_seconds() + float(os.environ.get("K13_PRIOR_CPU_SECONDS", "0"))
-        return secs/3600
+        offset = float(os.environ.get("K13_SUPERVISOR_CPU_SECONDS", "0"))
+        return Budget(prior_cpu_seconds=offset).cpu_seconds()/3600
 
     def log(self, kind, *, step=0, loss=None, bpb=None, seconds=None, flips_total=None,
             tied_fraction=None, verdicts=None, echo=False, **extra):
@@ -351,8 +404,7 @@ class Watch:
                "Colab_units_basis": "operator records actual before/after balance" if
                os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("K13_ON_COLAB") else "not on Colab",
                "baseline_ram_bytes": self.baseline, "peak_ram_bytes": self.peak(),
-               "memory_accounting": "child cgroup memory.peak" if self.leaf else
-               "self RSS only; NOT eligible for scientific RAM gate",
+               "memory_accounting": METER,
                "tied_fraction": tied_fraction, "verdicts": PENDING if verdicts is None else verdicts,
                **extra}
         line = json.dumps(row, sort_keys=True, allow_nan=False)

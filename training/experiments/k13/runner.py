@@ -5,15 +5,13 @@ import math
 import os
 from pathlib import Path
 import re
-import resource
-import signal
 import subprocess
 import sys
 import time
 
 from . import config as c, data, verdict
-from .resources import (Budget, CgroupJob, ResourceHarnessError, PENDING, THREAD_ENV,
-                        group_peak, group_current, write_json, timing_gate, cpu_environment, effective_job_bytes)
+from .resources import (Budget, METER, ProcessTreeJob, ResourceHarnessError, cpu_environment,
+                        require_supervised_worker, timing_gate, write_json)
 
 
 def read(path):
@@ -22,8 +20,8 @@ def read(path):
 
 def preflight_passed(result, text):
     """Unittest's exit zero with skipped tests is not sufficient."""
-    return (result["returncode"] == 0 and not result.get("budget_stop") and
-            bool(re.search(r"(?m)^Ran \d+ tests? in ", text)) and
+    return (_worker_ok(result) and
+            bool(re.search(r"(?m)^Ran 16 tests in ", text)) and
             bool(re.search(r"(?m)^OK\s*$", text)) and
             "skipped=" not in text and "expected failures=" not in text)
 
@@ -31,16 +29,20 @@ def preflight_passed(result, text):
 def may_launch(preflight_ok, benchmark, *, remaining_seconds):
     p = benchmark.get("projection", {})
     return bool(preflight_ok and benchmark.get("benchmark_updates_count") == 10
-                and benchmark.get("kernel_cgroup_accounting") is True
+                and benchmark.get("process_tree_accounting") is True
                 and not benchmark.get("full_training_launched")
                 and p.get("gate") == "PASS_TIMING_GATE"
                 and timing_gate(p["projected_cpu_seconds"], p["projected_wall_seconds"]) == "PASS_TIMING_GATE"
                 and remaining_seconds > 0)
 
 
+def _worker_ok(result):
+    return bool(result and result["returncode"] == 0 and result.get("measurement_verified") is True
+                and result.get("stop_reason") is None)
+
+
 def _runs_ok(jobs, seed, arm):
-    row = jobs.get((seed, arm))
-    return row is not None and row["returncode"] == 0 and not row["budget_stop"]
+    return _worker_ok(jobs.get((seed, arm)))
 
 
 def _batch_tape(seed, role, count):
@@ -258,8 +260,7 @@ def summarize(root, jobs):
                 invalid.append("lock controls: " + str(err))
         lock_valid &= lock_ok
         jn, jl = jobs.get((seed,"N")), jobs.get((seed,"L"))
-        # Require an actual L measurement, never process RSS or a configured
-        # limit. Partial L can still independently breach the measured cap.
+        # A partial L can still have a verified process-tree resource breach.
         lr = {"seed": seed}
         if jl is not None:
             lr["isolated_lock_oom"] = jl["isolated_oom"]
@@ -296,14 +297,11 @@ def summarize(root, jobs):
 
 
 def _launcher_guard(root):
-    leaf, job = os.environ.get("K13_ACTIVE_CGROUP"), os.environ.get("K13_JOB_CGROUP")
-    data.require(leaf and job and os.getpid() in [int(i) for i in (Path(leaf)/"cgroup.procs").read_text().split()]
-                 and int((Path(job)/"memory.max").read_text()) == effective_job_bytes()
-                 and int((Path(job)/"memory.swap.max").read_text()) == 0,
-                 "full-training workers require their fresh verified job cgroup")
+    require_supervised_worker()
     launch = read(Path(root)/"launch.json")
     data.require(launch["authorized_full_run"] and launch["preflight_passed"] and
-                 launch["timing_gate"] == "PASS_TIMING_GATE", "pre-flight/timing launch guard")
+                 launch["timing_gate"] == "PASS_TIMING_GATE" and launch["process_tree_meter"] == METER,
+                 "pre-flight/timing launch guard")
     commit = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     data.require(commit == launch["software"]["software_commit"] and not
                  subprocess.check_output(["git","status","--porcelain","--untracked-files=no"]).strip(),
@@ -319,7 +317,9 @@ def _parent_watch(root, summary, budget, memory=None):
     row = {"kind":"final_verdict", "scope":"run", "step": None, "loss":None, "bpb":None,
            "s/step":None, "flips_total":None, "CPU_hours":budget["CPU_hours"],
            "Colab_units":None if os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("K13_ON_COLAB") else 0.,
-           "baseline_ram_bytes":None, "peak_ram_bytes":None if memory is None else memory["peak_bytes"],
+           "baseline_ram_bytes":None if memory is None else memory["baseline_bytes"],
+           "peak_ram_bytes":None if memory is None or not memory["measurement_verified"] else memory["peak_bytes"],
+           "memory_accounting":METER,
            "tied_fraction":None, "verdicts":verdicts, "status":summary["status"],
            "scientific_lines":summary["limits"], "lock_resource_breaches":summary["lock_resource_breaches"]}
     with (root/"watch.jsonl").open("a") as f:
@@ -327,54 +327,62 @@ def _parent_watch(root, summary, budget, memory=None):
     print("WATCH", json.dumps(row, sort_keys=True, allow_nan=False), flush=True)
 
 
-def run_full(root, *, parent=None, start_wall=None, prior_cpu_seconds=0.):
+def run_supervised(root, *, mode, start_wall, prior_cpu_seconds):
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=False)
-    budget = Budget(start_wall=start_wall,prior_cpu_seconds=prior_cpu_seconds)
+    budget = Budget(start_wall=start_wall, reserve_seconds=30., prior_cpu_seconds=prior_cpu_seconds)
     jobs, workers = {}, []
     launched = False
     status = "NOT_RUN"
     notes = []
     memory = None
     write_json(root/"registration.json", c.preset())
-    # This is the only full-run entry, called only with --execute-full.
     try:
-        with CgroupJob(parent) as job:
-            budget = Budget(start_wall=start_wall, job=job.path, reserve_seconds=30., prior_cpu_seconds=prior_cpu_seconds)
-            job.budget = budget
-
+        with ProcessTreeJob(budget) as job:
             def child(label, cmd, *, seed=None, arm=None):
-                result = job.child(label, cmd, root/"worker-logs"/(label+".log"), budget=budget)
-                workers.append({**result, "seed":seed, "arm":arm})
+                result = job.child(label, cmd, root/"worker-logs"/(label+".log"))
+                receipt = {**result, "seed":seed, "arm":arm}
+                workers.append(receipt)
                 write_json(root/"workers.json", workers)
                 if seed is not None:
                     jobs[seed,arm] = result
-                print("WORKER", json.dumps({**result,"seed":seed,"arm":arm}, sort_keys=True), flush=True)
+                print("WORKER", json.dumps(receipt, sort_keys=True), flush=True)
                 return result
+
             try:
-                check = child("preflight", [sys.executable,"-m","unittest","discover","-s","tests",
-                                             "-p","test_k13_preflight.py","-v"])
-                check_text = Path(check["log"]).read_text()
-                print(check_text, end="", flush=True)
-                ok = preflight_passed(check, check_text)
+                ok = True
+                if mode != "benchmark":
+                    check = child("preflight", [sys.executable, "-m", "unittest", "discover", "-s", "tests",
+                                                "-p", "test_k13_preflight.py", "-v"])
+                    check_text = Path(check["log"]).read_text()
+                    print(check_text, end="", flush=True)
+                    ok = preflight_passed(check, check_text)
                 if not ok:
                     status = "ABORT_PREFLIGHT"
-                    notes.append("preflight nonzero / skipped / failed; no full training")
+                    notes.append("All 16 live pre-flight tests must pass with zero skips")
                 else:
                     before = budget.receipt()
-                    bench = child("benchmark", _child_command("benchmark", root/"benchmark",
+                    target = root if mode == "benchmark" else root/"benchmark"
+                    bench = child("benchmark", _child_command("benchmark", target,
                                                                before["cpu_seconds"], before["wall_seconds"]))
-                    bpath = root/"benchmark"/"benchmark.json"
-                    measured = read(bpath) if bpath.is_file() else {}
                     print(Path(bench["log"]).read_text(), end="", flush=True)
-                    if not may_launch(ok, measured, remaining_seconds=budget.remaining()) or bench["returncode"] != 0:
+                    bpath = target/"benchmark.json"
+                    measured = read(bpath) if bpath.is_file() else {}
+                    if measured:
+                        measured["process_tree_accounting"] = bench["measurement_verified"]
+                        measured["process_tree_memory"] = bench
+                        write_json(bpath, measured)
+                    if not (may_launch(ok, measured, remaining_seconds=budget.remaining()) and _worker_ok(bench)):
                         status = measured.get("status", "ABORT_BENCHMARK")
                         if status == "PASS_TIMING_GATE":
                             status = "ABORT_BENCHMARK"
-                        notes.append("timing/resource gate did not authorize full training")
+                        notes.append("Timing and process-tree measurement gates must pass before training")
+                    elif mode != "run":
+                        status = "PREFLIGHT_PASSED" if mode == "preflight" else "PASS_TIMING_GATE"
                     else:
                         write_json(root/"launch.json", {"authorized_full_run":True, "preflight_passed":True,
-                                   "timing_gate":"PASS_TIMING_GATE", "software":measured["environment"]})
+                                   "timing_gate":"PASS_TIMING_GATE", "process_tree_meter":METER,
+                                   "software":measured["environment"]})
                         launched = True
                         status = "COMPLETE"
                         for seed in c.SEEDS:
@@ -382,27 +390,33 @@ def run_full(root, *, parent=None, start_wall=None, prior_cpu_seconds=0.):
                                 status = "PARTIAL_BUDGET_STOP"
                                 break
                             result = child(f"{seed}-A", _child_command("A",root,seed), seed=seed, arm="A")
-                            if result["returncode"] != 0:
-                                status = "PARTIAL_BUDGET_STOP" if result["budget_stop"] else "PARTIAL_WORKER_FAILURE"
-                                if result["budget_stop"]:
-                                    break
+                            if result["stop_reason"]:
+                                status = "PARTIAL_BUDGET_STOP"
+                                notes.append("A worker stopped: " + result["stop_reason"])
+                                break
+                            if not _worker_ok(result):
+                                status = "PARTIAL_WORKER_FAILURE"
                                 continue
                             for arm in c.arm_order(seed):
                                 result = child(f"{seed}-{arm}", _child_command("B",root,seed,arm),
                                                seed=seed, arm=arm)
-                                if result["returncode"] != 0:
-                                    status = "PARTIAL_BUDGET_STOP" if result["budget_stop"] else "PARTIAL_WORKER_FAILURE"
-                                    if result["budget_stop"]:
-                                        break
+                                if result["stop_reason"]:
+                                    status = "PARTIAL_BUDGET_STOP"
+                                    notes.append(f"{arm} worker stopped: " + result["stop_reason"])
+                                    break
+                                if not _worker_ok(result):
+                                    status = "PARTIAL_WORKER_FAILURE"
                             if status == "PARTIAL_BUDGET_STOP":
                                 break
                             if _runs_ok(jobs,seed,"N"):
                                 result = child(f"{seed}-diagnostic", _child_command("diagnostic",root,seed),
                                                seed=seed, arm="diagnostic")
-                                if result["returncode"] != 0:
-                                    status = "PARTIAL_BUDGET_STOP" if result["budget_stop"] else "PARTIAL_WORKER_FAILURE"
-                                    if result["budget_stop"]:
-                                        break
+                                if result["stop_reason"]:
+                                    status = "PARTIAL_BUDGET_STOP"
+                                    notes.append("Diagnostic worker stopped: " + result["stop_reason"])
+                                    break
+                                if not _worker_ok(result):
+                                    status = "PARTIAL_WORKER_FAILURE"
             finally:
                 memory = job.memory_receipt()
                 final_budget = budget.receipt()
@@ -441,27 +455,14 @@ def run_full(root, *, parent=None, start_wall=None, prior_cpu_seconds=0.):
     write_json(root/"summary.json", summary)
     _parent_watch(root, summary, final_budget, memory)
     print("K13", status, {k:summary[k] for k in ("recovery","lock","overall")}, flush=True)
-    return 0 if status == "COMPLETE" else 2
-
-
-def _local_benchmark_limits(prior_cpu, prior_wall):
-    # Diagnostic-only on nondelegated hosts. These guard this single process,
-    # but never qualify the process-tree RAM/no-swap claim.
-    remaining = int(min(c.HARD_SECONDS-prior_cpu, c.HARD_SECONDS-prior_wall))
-    if remaining <= 1:
-        raise ResourceHarnessError("no time budget remains")
-    for limit, value in ((resource.RLIMIT_CPU, remaining), (resource.RLIMIT_AS, c.JOB_BYTES)):
-        old_soft, old_hard = resource.getrlimit(limit)
-        cap = value if old_hard == resource.RLIM_INFINITY else min(value, old_hard)
-        resource.setrlimit(limit, (cap,cap))
-    signal.setitimer(signal.ITIMER_REAL, remaining)
+    return 0 if status in ("COMPLETE", "PREFLIGHT_PASSED", "PASS_TIMING_GATE") else 2
 
 
 def main(argv=None):
     started = time.monotonic()
     pars = argparse.ArgumentParser(description="K13 CPU-only experiment; no implicit full training")
     sub = pars.add_subparsers(dest="command", required=True)
-    for name in ("benchmark","run"):
+    for name in ("preflight","benchmark","run"):
         p = sub.add_parser(name)
         p.add_argument("--archive", required=True, type=Path)
         p.add_argument("--manifest", type=Path, default=c.MANIFEST)
@@ -470,37 +471,27 @@ def main(argv=None):
         p.add_argument("--prior-wall-seconds", type=float, default=0.)
         if name == "run":
             p.add_argument("--execute-full", action="store_true", required=True)
-            p.add_argument("--cgroup-parent", type=Path)
     p = sub.add_parser("_worker", help=argparse.SUPPRESS)
     p.add_argument("kind", choices=("A","B","diagnostic","benchmark"))
     p.add_argument("root", type=Path)
     p.add_argument("args", nargs="*")
     args = pars.parse_args(argv)
     cpu_environment()
-    if args.command in ("benchmark","run"):
+    if args.command != "_worker":
         os.environ["K13_ARCHIVE"] = str(args.archive.resolve())
         os.environ["K13_MANIFEST"] = str(args.manifest.resolve())
         data.require(all(math.isfinite(x) and x>=0 for x in
                          (args.prior_cpu_seconds,args.prior_wall_seconds)), "invalid prior time")
         print("PRESET", json.dumps(c.preset(),sort_keys=True), flush=True)
-    if args.command == "run":
-        # Record/reject an unrelated or dirty source checkout; do not silently
-        # change the registered experiment to make it fit.
-        code = subprocess.run(["git","merge-base","--is-ancestor",c.BASE,"HEAD"], check=False).returncode
-        data.require(code == 0, "run from the pinned K11-derived K13 branch")
-        data.require(not subprocess.check_output(["git","status","--porcelain","--untracked-files=no"]).strip(),
-                     "commit tracked software before full run")
-        return run_full(args.out, parent=args.cgroup_parent,
-                        start_wall=started-args.prior_wall_seconds,prior_cpu_seconds=args.prior_cpu_seconds)
-    if args.command == "benchmark":
-        data.require(args.prior_cpu_seconds >= 0 and args.prior_wall_seconds >= 0, "negative prior time")
-        args.out.mkdir(parents=True, exist_ok=False)
-        _local_benchmark_limits(args.prior_cpu_seconds,args.prior_wall_seconds)
-        print("LOCAL CPU BENCHMARK: self-RSS only unless supervised by a verified child cgroup; "
-              "no lock RAM verdict", flush=True)
-        os.environ["K13_PRIOR_CPU_SECONDS"] = str(args.prior_cpu_seconds)
-        prior_cpu,prior_wall = args.prior_cpu_seconds,args.prior_wall_seconds
-    elif args.kind == "benchmark":
+        if args.command == "run":
+            code = subprocess.run(["git","merge-base","--is-ancestor",c.BASE,"HEAD"], check=False).returncode
+            data.require(code == 0, "run from the pinned K11-derived K13 branch")
+            data.require(not subprocess.check_output(["git","status","--porcelain","--untracked-files=no"]).strip(),
+                         "commit tracked software before full run")
+        return run_supervised(args.out, mode=args.command, start_wall=started-args.prior_wall_seconds,
+                              prior_cpu_seconds=args.prior_cpu_seconds)
+    if args.kind == "benchmark":
+        require_supervised_worker()
         prior_cpu,prior_wall = map(float,args.args)
     else:
         _launcher_guard(args.root)
@@ -516,6 +507,6 @@ def main(argv=None):
     w,p = time.monotonic(),time.process_time()
     from . import worker
     startup = {"wall_seconds":time.monotonic()-w,"cpu_seconds":time.process_time()-p}
-    result = worker.benchmark(args.out if args.command=="benchmark" else args.root,
+    result = worker.benchmark(args.root,
                               startup=startup, prior_cpu=prior_cpu,prior_wall=prior_wall,start_wall=started)
     return 0 if result["status"] == "PASS_TIMING_GATE" else 3

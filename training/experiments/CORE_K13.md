@@ -89,18 +89,21 @@ corpus manifest is unchanged.
   matching directional Hamming counts and final densities, score on the
   exact natural-loss IDs. An empty loss set is NA. Research does not affect
   training or the clock.
-- `k13/resources.py` requires a real delegated Linux cgroup v2 subtree.
-  The outer job has memory.max at most 10 decimal GB (rounded down to a
-  kernel page), memory.swap.max=0 and a one-CPU quota. Each worker, including
-  the tests, benchmark, shared A, individual arms and diagnostics, enters
-  a new child **before** Python/Torch imports. The external lightweight
-  watchdog reads actual kernel `memory.peak` and local OOM events, checks
-  aggregate job CPU plus watchdog CPU and real wall time, stops the child
-  tree before either hard time cap and reserves time for the receipt.
-  Relative/absolute L peak gates operate on verified paired arm
-  measurements, not the job cap or self RSS. The R preparation during
-  shared A is charged to R; both measured A and R peaks are reported along
-  with the maximum including R's shared-A preparation.
+- The Linux supervisor in `k13/resources.py` uses the process-tree meter
+  in `k13/proc_tree.py`. Each worker starts in a fresh session and the
+  supervisor adopts orphaned descendants. It samples resident bytes from
+  procfs page-table accounting every 20 ms and includes the supervisor in
+  the job peak. Each arm has its own worker-tree peak. The meter retains the
+  kernel high-water values for live processes and from `wait4` after exit.
+  RSS counts shared mappings per process. The sampled aggregate peak has
+  finite time resolution, and a kernel high-water value covers a single
+  process. The 10,000,000,000-byte job ceiling triggers tree termination,
+  with inherited address-space limits as a kernel backstop. The supervisor
+  verifies zero swap and stops if live process-tree measurement fails.
+  Each arm remains single-threaded and memory is measured before Torch
+  imports through worker exit. The supervisor accounts for live and
+  completed descendant CPU time and tracks the same wall-hour budget.
+  Shared A preparation is charged to R, with both measured peaks reported.
 - `k13/worker.py` times the charged B path starting **before** boundary
   preparation, including sampling, replay staging, lock unpacking and
   all optimizer work. Shared checkpoint reads, research probes and logging
@@ -119,48 +122,46 @@ corpus manifest is unchanged.
   statistical comparison; no other truncated or invalid comparison can
   pass or kill on a margin. The two claims and overall verdict are distinct.
 
-## Pre-flight and timing only
+## Pre-flight and timing
 
-Use the CPU-only PyTorch wheel (never a CUDA build). From this branch's
-root, point to the exact pinned ZIP, for example:
+From the branch root, run the CPU-only Python environment against the pinned
+Gutenberg archive. The `preflight` command runs all sixteen tests, then the
+timing benchmark through the same supervisor used by the notebook.
 
 ```sh
-export K13_MANIFEST="$PWD/training/experiments/core_k11_corpus_manifest.json"
-export K13_ARCHIVE=/path/to/gutenberg.zip
-# URL and SHA-256 are in the pinned JSON. Download exact bytes, no NLTK rewrite.
-export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-python -m unittest discover -s tests -p test_k13_preflight.py -v
-python -m training.experiments.k13 benchmark --archive "$K13_ARCHIVE" \
-  --manifest "$K13_MANIFEST" --out runs/k13-timing
+python -m training.experiments.k13 preflight \
+  --archive /path/to/gutenberg.zip --out runs/k13-preflight
 ```
 
-The unit suite has a mandatory live descendant-memory allocation test, not a
-mock or skip. On a nondelegated/read-only runtime the suite fails with a
-resource-harness error; standalone timing is still permitted diagnostically
-and marks its measured self RSS **ineligible** for the scientific RAM gate.
-A standalone benchmark never starts the 400/512 training schedule.
+The live test holds 96 MiB of touched allocations across three related
+processes and verifies their simultaneous RSS and the job peak. The
+read-only cgroup mount is recorded with the fixture. A separate test verifies
+failure on unavailable procfs memory data. The `benchmark` command runs the
+timing check by itself.
 
-## Later full run (explicit opt-in only)
+## Full run
 
-Open [core_k13_colab.ipynb](core_k13_colab.ipynb) in a CPU runtime. It is
-off by default and records the exact checked-out software commit, CPU/Torch
-identity and actual Colab UI unit balances (null if not visible). It sets up
-an isolated CPU-only Torch wheel, verifies the archive, then calls
-`python -m training.experiments.k13 run --execute-full ...` in a fresh output
-directory. If the runtime has no writable delegated cgroup v2 parent, the
-driver writes `ABORT_RESOURCE_HARNESS`; it must not weaken the experiment
-to an RSS-only run. A suitable authorized parent can be set in the notebook
-or via `--cgroup-parent`. The driver itself runs the mandatory unit suite
-with zero skips and timing gate under the job cap before it writes the
-full-run launch receipt. The benchmark's local timing pass alone is never
-authorization to train.
+Open the CPU notebook and enable `RUN_EXPERIMENT` when ready. It checks out
+the tested implementation, verifies the archive, and calls
+`python -m training.experiments.k13 run --execute-full`. The supervisor runs
+the live suite and the timing gate before writing the launch receipt.
+Unmeasurable process trees yield `ABORT_RESOURCE_HARNESS`. The supervisor
+supports a read-only cgroup mount. [Colab CPU notebook](core_k13_colab.ipynb)
 
-The full run was **not launched** in the build task.
+## Portable meter patch gate
 
-## Build receipt — CPU only; no full training
+**PASS** requires all sixteen pre-flight tests to pass live with zero errors
+or skips, including the allocation probe, and projected duration of at
+most three CPU-hours. The registered scientific and resource thresholds
+apply as written.
 
-Implementation tested at `25dc094475ec19ca5f244e6b8a8583e0a5a6c205`
-(the notebook pins this revision). Manifest, source, all three K1 files
+**KILL** applies when the process-tree meter cannot be verified, a pre-flight
+test fails or skips, or the projection exceeds three CPU-hours. Publication
+requires a PASS.
+
+## Original build receipt at the cgroup implementation
+
+Implementation tested at `25dc094475ec19ca5f244e6b8a8583e0a5a6c205`. Manifest, source, all three K1 files
 and the archive/A+B hashes verified. CPU: Intel Xeon Platinum 8573C, PyTorch
 2.15.0+cpu, deterministic, one intra-op/interop thread; 0 GPU runs, 0 Colab
 units consumed in this non-Colab build.
@@ -180,12 +181,9 @@ units consumed in this non-Colab build.
 The final output follows a second measured validation invocation after a
 Watch-only diagnostic clarification. Both measured iterations are preserved;
 combined measured process CPU was 29.208589 seconds (0.008113497 h) and no
-full experiment was started. This build resolves the three MAJOR code
-findings and adds all three missing MINOR checks. The live cgroup check
-cannot pass on this host and is deliberately not skipped. A writable
-delegated cgroup v2 CPU runtime is required to authorize the later run.
-Do **not** read the timing PASS as a scientific PASS or substitute the RSS
-values for the relative lock RAM gate.
+full experiment was started. The original supervisor failed its live cgroup test on this host and on
+Colab. Its standalone timing projection used diagnostic self RSS. The
+portable meter patch has its own validation receipts.
 
 Unabridged receipts, including actual exit codes:
 

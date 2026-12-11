@@ -1,4 +1,4 @@
-"""Registered workers. All are invoked sequentially in fresh cgroup leaves."""
+"""Registered workers, each launched in a supervised Linux process tree."""
 import json
 import math
 import os
@@ -426,7 +426,6 @@ def benchmark(root, *, startup, prior_cpu=0., prior_wall=0., start_wall=None):
                                           sum(r["wall_seconds"] for r in components.values()))}
     result = projection(components, incurred)
     report = {"status": result["gate"], "full_training_launched": False,
-              "kernel_cgroup_accounting": bool(os.environ.get("K13_ACTIVE_CGROUP")),
               "scientific_RAM_gate_evaluated": False,
               "environment": env, "benchmark_updates": updates,
               "benchmark_updates_count": benchmark_step, "probe": "one full N horizon incl. two worst-case hybrids",
