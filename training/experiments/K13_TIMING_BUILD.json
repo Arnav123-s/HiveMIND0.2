@@ -1,0 +1,542 @@
+{
+  "allocation": {
+    "dtypes": {
+      "torch.bool": {
+        "logical_bytes": 1186560,
+        "tensors": 27,
+        "unique_storage_bytes": 1186560
+      },
+      "torch.float32": {
+        "logical_bytes": 10199200,
+        "tensors": 248,
+        "unique_storage_bytes": 7839904
+      },
+      "torch.int16": {
+        "logical_bytes": 1179648,
+        "tensors": 12,
+        "unique_storage_bytes": 1179648
+      },
+      "torch.int32": {
+        "logical_bytes": 2359296,
+        "tensors": 12,
+        "unique_storage_bytes": 2359296
+      },
+      "torch.uint8": {
+        "logical_bytes": 10112,
+        "tensors": 2,
+        "unique_storage_bytes": 10112
+      }
+    },
+    "evidence_dtype": "torch.int16",
+    "installed_weight_dtype": "torch.float32",
+    "logical_bytes_with_aliases": 14934816,
+    "model_parameters": 630528,
+    "switch_count": 589824,
+    "switch_dtype": "torch.float32",
+    "unique_tensor_storage_bytes": 12575520
+  },
+  "benchmark_updates": [
+    {
+      "arm": "A",
+      "benchmark_update": 1,
+      "bpb": 76.74203793010936,
+      "committed": 123,
+      "cpu_seconds": 0.08000592399999995,
+      "decision_tensor_bytes": 0,
+      "examples": 64,
+      "flips_total": 123,
+      "loss": 53.19352722167969,
+      "proposed": 123,
+      "step": 1,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.0816070559999389
+    },
+    {
+      "arm": "A",
+      "benchmark_update": 2,
+      "bpb": 69.66377135818927,
+      "committed": 5265,
+      "cpu_seconds": 0.06506107399999994,
+      "decision_tensor_bytes": 0,
+      "examples": 64,
+      "flips_total": 5388,
+      "loss": 48.28724670410156,
+      "proposed": 5265,
+      "step": 2,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.06759484900021562
+    },
+    {
+      "arm": "N",
+      "benchmark_update": 3,
+      "bpb": 39.93587672250452,
+      "committed": 8139,
+      "cpu_seconds": 0.0678995109999998,
+      "decision_tensor_bytes": 0,
+      "examples": 64,
+      "flips_total": 13527,
+      "loss": 27.681440353393555,
+      "proposed": 8139,
+      "step": 3,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.07070888699990974
+    },
+    {
+      "arm": "N",
+      "benchmark_update": 4,
+      "bpb": 25.575842699273792,
+      "committed": 7033,
+      "cpu_seconds": 0.05682506999999992,
+      "decision_tensor_bytes": 0,
+      "examples": 64,
+      "flips_total": 20560,
+      "loss": 17.72782325744629,
+      "proposed": 7033,
+      "step": 4,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.05959802799998215
+    },
+    {
+      "arm": "L",
+      "benchmark_update": 5,
+      "bpb": 39.93587672250452,
+      "committed": 8139,
+      "cpu_seconds": 0.06956927800000035,
+      "decision_tensor_bytes": 1179648,
+      "examples": 64,
+      "flips_total": 13527,
+      "loss": 27.681440353393555,
+      "proposed": 8139,
+      "step": 3,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 589824,
+      "vetoed": 0,
+      "wall_seconds": 0.07235132599998906
+    },
+    {
+      "arm": "L",
+      "benchmark_update": 6,
+      "bpb": 25.575842699273792,
+      "committed": 7033,
+      "cpu_seconds": 0.06498994499999977,
+      "decision_tensor_bytes": 1179648,
+      "examples": 64,
+      "flips_total": 20560,
+      "loss": 17.72782325744629,
+      "proposed": 7033,
+      "step": 4,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 589824,
+      "vetoed": 0,
+      "wall_seconds": 0.06775377899975865
+    },
+    {
+      "arm": "H",
+      "benchmark_update": 7,
+      "bpb": 39.93587672250452,
+      "committed": 7165,
+      "cpu_seconds": 0.06279507999999989,
+      "decision_tensor_bytes": 1179648,
+      "examples": 64,
+      "flips_total": 12553,
+      "loss": 27.681440353393555,
+      "proposed": 8139,
+      "step": 3,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 589824,
+      "vetoed": 974,
+      "wall_seconds": 0.06310281500009296
+    },
+    {
+      "arm": "H",
+      "benchmark_update": 8,
+      "bpb": 26.551928170453852,
+      "committed": 7048,
+      "cpu_seconds": 0.06742477599999974,
+      "decision_tensor_bytes": 1179648,
+      "examples": 64,
+      "flips_total": 19601,
+      "loss": 18.404394149780273,
+      "proposed": 8791,
+      "step": 4,
+      "supervised_targets": 512,
+      "unpacked_payload_bytes": 589824,
+      "vetoed": 1743,
+      "wall_seconds": 0.06946081599971876
+    },
+    {
+      "arm": "R",
+      "benchmark_update": 9,
+      "bpb": 39.95084884415803,
+      "committed": 8204,
+      "cpu_seconds": 0.06352418599999998,
+      "decision_tensor_bytes": 0,
+      "examples": 68,
+      "flips_total": 13592,
+      "loss": 27.691818237304688,
+      "proposed": 8204,
+      "step": 3,
+      "supervised_targets": 544,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.06628469700035566
+    },
+    {
+      "arm": "R",
+      "benchmark_update": 10,
+      "bpb": 25.31327059482611,
+      "committed": 7058,
+      "cpu_seconds": 0.06846723200000016,
+      "decision_tensor_bytes": 0,
+      "examples": 68,
+      "flips_total": 20650,
+      "loss": 17.545822143554688,
+      "proposed": 7058,
+      "step": 4,
+      "supervised_targets": 544,
+      "unpacked_payload_bytes": 0,
+      "vetoed": 0,
+      "wall_seconds": 0.06883769900014158
+    }
+  ],
+  "benchmark_updates_count": 10,
+  "environment": {
+    "CPU_affinity": [
+      0
+    ],
+    "GPU_runs": 0,
+    "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "deterministic": true,
+    "device": "cpu",
+    "interop_threads": 1,
+    "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "numpy": "2.5.5",
+    "pinned_model_trainer": "736ec1bec118f8e7a6153eb19014108840ae6e84",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.13.5",
+    "software_commit": "25dc094475ec19ca5f244e6b8a8583e0a5a6c205",
+    "torch": "2.15.0+cpu",
+    "torch_build": "PyTorch built with:\n  - GCC 13.3\n  - C++ Version: 202002\n  - Intel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications\n  - Intel(R) MKL-DNN v3.13.3 (Git Hash b38f97eb6f2173513112f15a0481750b8a66e901)\n  - OpenMP 201511 (a.k.a. OpenMP 4.5)\n  - LAPACK is enabled (usually provided by MKL)\n  - NNPACK is enabled\n  - CPU capability usage: AVX512\n  - Build settings: BLAS_INFO=mkl, BUILD_TYPE=Release, COMMIT_SHA=d0f2af8b66b20da4baa50644c0cd3f887a2eae2e, CUDA_FLAGS= -DLIBCUDACXX_ENABLE_SIMPLIFIED_COMPLEX_OPERATIONS -Xfatbin -compress-all  -Wno-deprecated-gpu-targets --expt-extended-lambda -DCUB_WRAPPED_NAMESPACE=at_cuda_detail -DDISABLE_CUSPARSE_DEPRECATED -DCUDA_HAS_FP16=1 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -DC10_NODEPRECATED, CXX_COMPILER=/opt/rh/gcc-toolset-13/root/usr/bin/c++, CXX_FLAGS= -fvisibility-inlines-hidden -DUSE_PTHREADPOOL -DNDEBUG -DUSE_KINETO -DUSE_FBGEMM -DUSE_PYTORCH_QNNPACK -DSYMBOLICATE_MOBILE_DEBUG_HANDLE -O2 -fPIC -DC10_NODEPRECATED -Wall -Wextra -Werror=return-type -Werror=non-virtual-dtor -Werror=range-loop-construct -Werror=bool-operation -Wnarrowing -Wno-missing-field-initializers -Wno-unknown-pragmas -Wno-unused-parameter -Wno-strict-overflow -Wno-strict-aliasing -Wno-stringop-overflow -Wsuggest-override -Wno-psabi -Wno-error=old-style-cast -faligned-new -Wno-maybe-uninitialized -fno-math-errno -fno-trapping-math -Werror=format -Wno-dangling-reference -Wno-error=dangling-reference -Wno-stringop-overflow, LAPACK_INFO=mkl, PERF_WITH_AVX=1, PERF_WITH_AVX2=1, TORCH_VERSION=2.15.0, USE_CUDA=0, USE_CUDNN=OFF, USE_CUSPARSELT=OFF, USE_GFLAGS=OFF, USE_GLOG=OFF, USE_GLOO=ON, USE_HIPSPARSELT=OFF, USE_MKL=ON, USE_MKLDNN=ON, USE_MPI=OFF, USE_NCCL=OFF, USE_NNPACK=ON, USE_OPENMP=ON, USE_ROCM=OFF, USE_ROCM_KERNEL_ASSERT=OFF, USE_XCCL=OFF, USE_XPU=OFF, \n",
+    "torch_git": "d0f2af8b66b20da4baa50644c0cd3f887a2eae2e",
+    "torch_threads": 1
+  },
+  "full_training_launched": false,
+  "kernel_cgroup_accounting": false,
+  "measured_components": {
+    "A_engine_init": {
+      "cpu_seconds": 0.016013501999999846,
+      "wall_seconds": 0.01555682100024569
+    },
+    "A_updates": {
+      "cpu_seconds": 0.08000592399999995,
+      "wall_seconds": 0.0816070559999389
+    },
+    "H_boundary": {
+      "cpu_seconds": 0.040055688999999894,
+      "wall_seconds": 0.04021424299980936
+    },
+    "H_updates": {
+      "cpu_seconds": 0.06742477599999974,
+      "wall_seconds": 0.06946081599971876
+    },
+    "L_boundary": {
+      "cpu_seconds": 0.008001494000000164,
+      "wall_seconds": 0.008825849999993807
+    },
+    "L_updates": {
+      "cpu_seconds": 0.06956927800000035,
+      "wall_seconds": 0.07235132599998906
+    },
+    "N_boundary": {
+      "cpu_seconds": 0.0,
+      "wall_seconds": 4.34200001109275e-06
+    },
+    "N_updates": {
+      "cpu_seconds": 0.0678995109999998,
+      "wall_seconds": 0.07070888699990974
+    },
+    "R_A_bank": {
+      "cpu_seconds": 0.032000393999999766,
+      "wall_seconds": 0.031653075000122044
+    },
+    "R_boundary": {
+      "cpu_seconds": 0.0,
+      "wall_seconds": 0.0004569130001073063
+    },
+    "R_updates": {
+      "cpu_seconds": 0.06846723200000016,
+      "wall_seconds": 0.06883769900014158
+    },
+    "checkpoint_restores": {
+      "cpu_seconds": 0.06798313600000006,
+      "wall_seconds": 0.06602933900012431
+    },
+    "checkpoint_writes": {
+      "cpu_seconds": 0.024001056999999992,
+      "wall_seconds": 0.02563994799993452
+    },
+    "diagnostic_pairs_worst_case": {
+      "cpu_seconds": 2.851974877000001,
+      "wall_seconds": 2.855611844000123
+    },
+    "full_AB_probes": {
+      "cpu_seconds": 2.838610111,
+      "wall_seconds": 2.8399865139999747
+    },
+    "source_verify": {
+      "cpu_seconds": 0.13660598600000018,
+      "wall_seconds": 0.13724559899992528
+    },
+    "watch_update_io": {
+      "cpu_seconds": 0.0031806890000001253,
+      "wall_seconds": 0.00041224100004910724
+    },
+    "worker_startup": {
+      "cpu_seconds": 1.127422068,
+      "wall_seconds": 1.1295335780000642
+    }
+  },
+  "probe": "one full N horizon incl. two worst-case hybrids",
+  "projection": {
+    "components": {
+      "A_engine_init": {
+        "count": 8,
+        "cpu_seconds": 0.12810801599999877,
+        "wall_seconds": 0.12445456800196553
+      },
+      "A_updates": {
+        "count": 3200,
+        "cpu_seconds": 256.01895679999984,
+        "wall_seconds": 261.14257919980446
+      },
+      "H_boundary": {
+        "count": 8,
+        "cpu_seconds": 0.32044551199999916,
+        "wall_seconds": 0.32171394399847486
+      },
+      "H_updates": {
+        "count": 4096,
+        "cpu_seconds": 276.17188249599894,
+        "wall_seconds": 284.51150233484805
+      },
+      "L_boundary": {
+        "count": 8,
+        "cpu_seconds": 0.06401195200000132,
+        "wall_seconds": 0.07060679999995045
+      },
+      "L_updates": {
+        "count": 4096,
+        "cpu_seconds": 284.9557626880014,
+        "wall_seconds": 296.3510312959552
+      },
+      "N_boundary": {
+        "count": 8,
+        "cpu_seconds": 0.0,
+        "wall_seconds": 3.4736000088742e-05
+      },
+      "N_updates": {
+        "count": 4096,
+        "cpu_seconds": 278.1163970559992,
+        "wall_seconds": 289.6236011516303
+      },
+      "R_A_bank": {
+        "count": 8,
+        "cpu_seconds": 0.2560031519999981,
+        "wall_seconds": 0.25322460000097635
+      },
+      "R_boundary": {
+        "count": 8,
+        "cpu_seconds": 0.0,
+        "wall_seconds": 0.0036553040008584503
+      },
+      "R_updates": {
+        "count": 4096,
+        "cpu_seconds": 280.44178227200064,
+        "wall_seconds": 281.9592151045799
+      },
+      "checkpoint_restores": {
+        "count": 64,
+        "cpu_seconds": 4.3509207040000035,
+        "wall_seconds": 4.225877696007956
+      },
+      "checkpoint_writes": {
+        "count": 136,
+        "cpu_seconds": 3.264143751999999,
+        "wall_seconds": 3.4870329279910948
+      },
+      "diagnostic_pairs_worst_case": {
+        "count": 32,
+        "cpu_seconds": 91.26319606400003,
+        "wall_seconds": 91.37957900800393
+      },
+      "full_AB_probes": {
+        "count": 152,
+        "cpu_seconds": 431.46873687199997,
+        "wall_seconds": 431.67795012799616
+      },
+      "source_verify": {
+        "count": 48,
+        "cpu_seconds": 6.557087328000009,
+        "wall_seconds": 6.587788751996413
+      },
+      "watch_update_io": {
+        "count": 19584,
+        "cpu_seconds": 62.290613376002455,
+        "wall_seconds": 8.073327744961716
+      },
+      "worker_startup": {
+        "count": 48,
+        "cpu_seconds": 54.116259264,
+        "wall_seconds": 54.21761174400308
+      }
+    },
+    "gate": "PASS_TIMING_GATE",
+    "incurred": {
+      "cpu_seconds": 28.73700782,
+      "wall_seconds": 28.850172275999967
+    },
+    "projected_CPU_hours": 0.6281943738484453,
+    "projected_cpu_seconds": 2261.499745854403,
+    "projected_wall_hours": 0.6234061216721551,
+    "projected_wall_seconds": 2244.2620380197586,
+    "remaining_contingency_factor": 1.1
+  },
+  "scientific_RAM_gate_evaluated": false,
+  "source": {
+    "AB_sha256": "a08eba233a84cd52708b12c24d52c83d2876e3890259db07f4a407eec7390a40",
+    "D_used": false,
+    "archive_git_blob": "f99e4d857456daefc5ae075d10bdde5f57083a9c",
+    "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+    "emma_suffix_used": false,
+    "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "members": [
+      {
+        "bytes": 887071,
+        "member": "gutenberg/austen-emma.txt",
+        "sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215"
+      },
+      {
+        "bytes": 466292,
+        "member": "gutenberg/austen-persuasion.txt",
+        "sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f"
+      },
+      {
+        "bytes": 673022,
+        "member": "gutenberg/austen-sense.txt",
+        "sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718"
+      },
+      {
+        "bytes": 4332554,
+        "member": "gutenberg/bible-kjv.txt",
+        "sha256": "3f56c9f0bbc796312aacc5fcb49a799f5c5f729f00db3f86bff26319a93bfede"
+      },
+      {
+        "bytes": 38153,
+        "member": "gutenberg/blake-poems.txt",
+        "sha256": "840897a66e23a47dd1fd56b864f421b2be0af074dc081244f7995bf26939eee9"
+      },
+      {
+        "bytes": 249439,
+        "member": "gutenberg/bryant-stories.txt",
+        "sha256": "c87f2c50a00055010f02edb6bb643aabe2473465da7f62db43cb4cda1a1c768d"
+      },
+      {
+        "bytes": 84663,
+        "member": "gutenberg/burgess-busterbrown.txt",
+        "sha256": "7d8b1648ffeaa7268819c62852e5653f2f295528411c8c895ce3941581146331"
+      },
+      {
+        "bytes": 144395,
+        "member": "gutenberg/carroll-alice.txt",
+        "sha256": "5ce9042c0d8536b072b61d4c7c4e6d70c72d9dbb5f3d816261326d9280749266"
+      },
+      {
+        "bytes": 457450,
+        "member": "gutenberg/chesterton-ball.txt",
+        "sha256": "c6b6d4e8c09a3f49a09f37f4e47663d4d6f048b62d86c70ccafdfd8f27059a58"
+      },
+      {
+        "bytes": 406629,
+        "member": "gutenberg/chesterton-brown.txt",
+        "sha256": "67027976205b4b30e367c704807f56c8ffac3e8ea6037d993e57ab1fe28447ec"
+      },
+      {
+        "bytes": 320525,
+        "member": "gutenberg/chesterton-thursday.txt",
+        "sha256": "8b431a2a8db84089cd6f83fa66610c3b12c04114609df6e90137c0c58f2c5493"
+      },
+      {
+        "bytes": 935158,
+        "member": "gutenberg/edgeworth-parents.txt",
+        "sha256": "543b2162782f839b9917b88956acbd7507df37c543286c16c228b36dda0cf950"
+      },
+      {
+        "bytes": 1242990,
+        "member": "gutenberg/melville-moby_dick.txt",
+        "sha256": "dc2466ee3c2e6e2ea1f86233d142e4b5578fdc1d6f0ca657bee7572202a980c7"
+      },
+      {
+        "bytes": 468220,
+        "member": "gutenberg/milton-paradise.txt",
+        "sha256": "49028a77c557de1459e96c026edbe72997be2d9015925f7baefb793cd6fe706f"
+      },
+      {
+        "bytes": 112310,
+        "member": "gutenberg/shakespeare-caesar.txt",
+        "sha256": "7c46bd32fc84d9596bcad55b61ec3c1a390239acb190b286422855aafc2774b3"
+      },
+      {
+        "bytes": 162881,
+        "member": "gutenberg/shakespeare-hamlet.txt",
+        "sha256": "1eceab7027ad7e0cc25c6b6aadcb2e6bb070395cb2085f775ac732d63d5db240"
+      },
+      {
+        "bytes": 100351,
+        "member": "gutenberg/shakespeare-macbeth.txt",
+        "sha256": "d4a204352cfe5924cbae76f764225d120e9f7617d39cb8c949dedd3f306353ac"
+      },
+      {
+        "bytes": 711215,
+        "member": "gutenberg/whitman-leaves.txt",
+        "sha256": "93ebaf1dccc8f1514b4b1c2f52e64e81829113fc58cff63fb51ada0c72f99c3e"
+      }
+    ],
+    "panel_hashes": {
+      "A": "0be8b5a0a4762281524e39a8f1c8aa02fd1e382dd0fa3caba04318d909fdd105",
+      "B": "ac66a1a18f1e172e363dd165119d9eb02cca80bedc615952b4baa856a2988bcb"
+    },
+    "panel_start_hashes": {
+      "A": "24c4f4f5222f5370b2a1cace763f3ccccad60c42560067148204ddd7f94ac7f7",
+      "B": "24c4f4f5222f5370b2a1cace763f3ccccad60c42560067148204ddd7f94ac7f7"
+    },
+    "roles": {
+      "A": {
+        "member": "gutenberg/austen-emma.txt",
+        "source_sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215",
+        "stream_bytes": 466292,
+        "stream_sha256": "ccfff2f02af21b1029087ebe8c89fa2daed104e4e2045e56184687f27667abc4"
+      },
+      "B": {
+        "member": "gutenberg/austen-persuasion.txt",
+        "source_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f",
+        "stream_bytes": 466292,
+        "stream_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f"
+      },
+      "D": {
+        "member": "gutenberg/austen-sense.txt",
+        "source_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718",
+        "stream_bytes": 673022,
+        "stream_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718"
+      }
+    }
+  },
+  "status": "PASS_TIMING_GATE"
+}

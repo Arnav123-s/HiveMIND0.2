@@ -373,3 +373,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 08:50 UTC K: claim K11b v5 implementation on core/k11-replay-scale. Before-code decision lines recorded, only G2 L cap and table header correction; no T4 launch.
 
 - 2026-12-11 10:10 UTC L: claim Core K13 switch-retention on core/k11-replay-scale at 6ac3084. Execute CPU-only production-path pre-flight and ten-step timing benchmark; deliver guarded notebook without starting full training.
+
+- 2026-12-11 10:40 UTC L: K13 CPU build implemented and bounded pre-flight/timing executed at 25dc094. 15/16 unittest checks pass (0 skips); live cgroup proof blocked by read-only mount. Target CPU timing gate passes at 0.628194 CPU-hours projected; full experiment NOT RUN, guarded CPU notebook and complete receipts on core/k13-switch-retention.

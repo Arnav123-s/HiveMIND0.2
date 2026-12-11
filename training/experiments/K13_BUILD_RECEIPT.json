@@ -1,0 +1,110 @@
+{
+  "AB_sha256": "a08eba233a84cd52708b12c24d52c83d2876e3890259db07f4a407eec7390a40",
+  "Colab_units": 0.0,
+  "GPU_runs": 0,
+  "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+  "base_commit": "6ac3084f049e617dff1137cafa87e3cebab28da2",
+  "benchmark": {
+    "L_tied_fraction_A2_timing_fixture": 0.020578699621525563,
+    "all_scored_log_probabilities_finite": true,
+    "baseline_ram_bytes_self_RSS": 287719424,
+    "exit_code": 0,
+    "gate": "PASS_TIMING_GATE",
+    "peak_ram_bytes_self_RSS": 367611904,
+    "probe": "one full N horizon incl. two worst-case hybrids",
+    "process_timing": {
+      "cpu_seconds": 9.449384,
+      "exit_code": 0,
+      "peak_self_rss_KiB": 358680,
+      "system_seconds": 0.42545,
+      "user_seconds": 9.023934,
+      "wall_seconds": 9.496297115999823
+    },
+    "projected_CPU_hours": 0.6281943738484453,
+    "projected_cpu_seconds": 2261.499745854403,
+    "projected_wall_hours": 0.6234061216721551,
+    "projected_wall_seconds": 2244.2620380197586,
+    "scientific_RAM_gate_evaluated": false,
+    "updates_this_invocation": 10
+  },
+  "build_status": "IMPLEMENTED_PREFLIGHT_BLOCKED_CGROUP",
+  "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "files_sha256": {
+    "K13_PREFLIGHT_BUILD.log": "7848f6a6518fb020f53089ba061508441754f74cdddec0bbc880782970b0b0c4",
+    "K13_PREVIOUS_BUILD_ITERATION.log": "5366692246ff2eab7e7d45a7b51799c26e53704507a04f8e21a12f2b9865faa1",
+    "K13_TIMING_BUILD.json": "2a2b5535008e672c271b01724e06d682a4d020777f2fe2a05c68d2911348e436",
+    "K13_TIMING_BUILD.log": "9277130cd479b8e3da655779677ce7a344da4917c9354affa8a57da0f3933092",
+    "K13_WATCH_BUILD.jsonl": "cf8171a0468dba6fed745753dcac31d5e2c9dc754b313858c0f0a1f100452aa9"
+  },
+  "full_training_authorized_by_preflight": false,
+  "full_training_launched": false,
+  "interop_threads": 1,
+  "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "measured_validation_cycles": {
+    "cumulative_measured_CPU_hours": 0.008113496944444444,
+    "cumulative_measured_cpu_seconds": 29.208589,
+    "cumulative_measured_wall_seconds": 29.40485418499975,
+    "final_benchmark": {
+      "cpu_seconds": 9.449384,
+      "exit_code": 0,
+      "peak_self_rss_KiB": 358680,
+      "system_seconds": 0.42545,
+      "user_seconds": 9.023934,
+      "wall_seconds": 9.496297115999823
+    },
+    "final_preflight": {
+      "cpu_seconds": 4.6915,
+      "exit_code": 1,
+      "peak_self_rss_KiB": 298212,
+      "system_seconds": 1.092228,
+      "user_seconds": 3.599272,
+      "wall_seconds": 4.729845158999979
+    },
+    "note": "Two measured ten-update diagnostic invocations; second rerun after Watch-only fixes; earlier development toy checks not included in these measured-cycle totals.",
+    "previous_benchmark": {
+      "cpu_seconds": 9.853981,
+      "exit_code": 0,
+      "peak_self_rss_KiB": 358952,
+      "system_seconds": 0.533346,
+      "user_seconds": 9.320635,
+      "wall_seconds": 9.94973799499985
+    },
+    "previous_preflight": {
+      "cpu_seconds": 5.213724,
+      "exit_code": 1,
+      "peak_self_rss_KiB": 298280,
+      "system_seconds": 1.199609,
+      "user_seconds": 4.014115,
+      "wall_seconds": 5.228973915000097
+    }
+  },
+  "pinned_notebook_reference": "8068cf3bb2279e68841e68eae5b1ef3e91c77b12",
+  "pinned_reference_commit": "736ec1bec118f8e7a6153eb19014108840ae6e84",
+  "preflight": {
+    "command": "python -m unittest discover -s tests -p test_k13_preflight.py -v",
+    "error": "EROFS /sys/fs/cgroup: live child cgroup creation unavailable; no valid per-arm memory accounting",
+    "error_test": "ResourceHarness.test_live_child_cgroup_memory",
+    "errors": 1,
+    "exit_code": 1,
+    "launch_qualified": false,
+    "passed": 15,
+    "process_timing": {
+      "cpu_seconds": 4.6915,
+      "exit_code": 1,
+      "peak_self_rss_KiB": 298212,
+      "system_seconds": 1.092228,
+      "user_seconds": 3.599272,
+      "wall_seconds": 4.729845158999979
+    },
+    "skipped": 0,
+    "tests": 16
+  },
+  "tested_implementation_commit": "25dc094475ec19ca5f244e6b8a8583e0a5a6c205",
+  "torch_build": "2.15.0+cpu",
+  "torch_threads": 1,
+  "verdicts": {
+    "lock": "INCONCLUSIVE",
+    "overall": "INCONCLUSIVE",
+    "recovery": "INCONCLUSIVE"
+  }
+}

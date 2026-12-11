@@ -156,3 +156,42 @@ full-run launch receipt. The benchmark's local timing pass alone is never
 authorization to train.
 
 The full run was **not launched** in the build task.
+
+## Build receipt — CPU only; no full training
+
+Implementation tested at `25dc094475ec19ca5f244e6b8a8583e0a5a6c205`
+(the notebook pins this revision). Manifest, source, all three K1 files
+and the archive/A+B hashes verified. CPU: Intel Xeon Platinum 8573C, PyTorch
+2.15.0+cpu, deterministic, one intra-op/interop thread; 0 GPU runs, 0 Colab
+units consumed in this non-Colab build.
+
+| Check | Actual result |
+| --- | --- |
+| Mandatory unittest discovery | **15/16 passed**, 1 live resource-harness error, 0 skips, exit 1 |
+| Live child-cgroup memory check | **BLOCKED**: /sys/fs/cgroup mounted read-only (EROFS); no delegated child creation |
+| Ten registered-width timing updates / complete probe | **PASS_TIMING_GATE**, exit 0; all scored log probabilities finite |
+| Projected full CPU time (incl. incurred validation and 10% reserve) | **0.6281943738484453 h** (2261.499745854403 s) < 3 h |
+| Projected full wall time | **0.6234061216721551 h** (2244.2620380197586 s) < 4 h |
+| Benchmark baseline / peak (self RSS, diagnostic only) | 287,719,424 / 367,611,904 bytes, **not scientific arm-cgroup peaks** |
+| L tied fraction in A2 timing fixture | 0.020578699621525563 (2.05787%); not an A400 result |
+| Full A400 / B512 training | **NOT RUN**; mandatory pre-flight did not qualify |
+| Scientific verdicts | Recovery INCONCLUSIVE; lock INCONCLUSIVE; overall INCONCLUSIVE |
+
+The final output follows a second measured validation invocation after a
+Watch-only diagnostic clarification. Both measured iterations are preserved;
+combined measured process CPU was 29.208589 seconds (0.008113497 h) and no
+full experiment was started. This build resolves the three MAJOR code
+findings and adds all three missing MINOR checks. The live cgroup check
+cannot pass on this host and is deliberately not skipped. A writable
+delegated cgroup v2 CPU runtime is required to authorize the later run.
+Do **not** read the timing PASS as a scientific PASS or substitute the RSS
+values for the relative lock RAM gate.
+
+Unabridged receipts, including actual exit codes:
+
+- [K13_PREFLIGHT_BUILD.log](K13_PREFLIGHT_BUILD.log) — every test and full live error traceback.
+- [K13_TIMING_BUILD.log](K13_TIMING_BUILD.log) — full timing stdout/stderr, manifests, Watch rows and projection.
+- [K13_TIMING_BUILD.json](K13_TIMING_BUILD.json) — machine-readable exact components, source pins, CPU/Torch identity, actual tensor dtypes/storage and ten updates.
+- [K13_WATCH_BUILD.jsonl](K13_WATCH_BUILD.jsonl) — all 17 timing Watch rows, including all required fields.
+- [K13_BUILD_RECEIPT.json](K13_BUILD_RECEIPT.json) — build status, launch gate, measured CPU/wall, verdicts and log digests.
+- [K13_PREVIOUS_BUILD_ITERATION.log](K13_PREVIOUS_BUILD_ITERATION.log) — unabridged development checks and earlier measured ten-step timing invocation.

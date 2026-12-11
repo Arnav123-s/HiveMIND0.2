@@ -1,0 +1,148 @@
+
+===== EARLIER DEVELOPMENT UNIT RUN (before final receipt changes) =====
+test_archive_source_stream_and_concat_pins (test_k13_preflight.Manifest.test_archive_source_stream_and_concat_pins) ... ok
+test_manifest_pin (test_k13_preflight.Manifest.test_manifest_pin) ... ok
+test_boundary_preparation_is_charged (test_k13_preflight.ResourceHarness.test_boundary_preparation_is_charged) ... ok
+test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory) ... ERROR
+test_peak_is_measured_not_configured_limit (test_k13_preflight.ResourceHarness.test_peak_is_measured_not_configured_limit) ... ok
+test_timing_gate_and_launch_guard (test_k13_preflight.ResourceHarness.test_timing_gate_and_launch_guard) ... ok
+test_watch_schema (test_k13_preflight.ResourceHarness.test_watch_schema) ... ok
+test_frozen_cohort_and_empty_losses (test_k13_preflight.Runner.test_frozen_cohort_and_empty_losses) ... ok
+test_independent_tapes_reservoir_and_rotation (test_k13_preflight.Runner.test_independent_tapes_reservoir_and_rotation) ... ok
+test_live_paths (test_k13_preflight.Runner.test_live_paths) ... ok
+test_mask_and_ambiguity (test_k13_preflight.Runner.test_mask_and_ambiguity) ... ok
+test_model_and_all_position_update (test_k13_preflight.Runner.test_model_and_all_position_update) ... ok
+test_reducer (test_k13_preflight.Runner.test_reducer) ... ok
+test_relative_and_absolute_ram_gate (test_k13_preflight.Runner.test_relative_and_absolute_ram_gate) ... ok
+test_seeded_ties_and_packed_storage (test_k13_preflight.Runner.test_seeded_ties_and_packed_storage) ... ok
+test_source_and_panels (test_k13_preflight.Runner.test_source_and_panels) ... ok
+
+======================================================================
+ERROR: test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 128, in __enter__
+    self.path.mkdir()
+    ~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 724, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+OSError: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-3dd5378cc13a'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/tests/test_k13_preflight.py", line 306, in test_live_child_cgroup_memory
+    receipt = resources.prove_child_memory(directory=tmp)
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 263, in prove_child_memory
+    with CgroupJob(parent) as job:
+         ~~~~~~~~~^^^^^^^^
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 144, in __enter__
+    raise ResourceHarnessError(
+        f"Cannot create verified K13 job under {self.parent}: {exc}. "
+        "A writable cgroup v2 parent with memory/cpu controllers enabled is required.") from exc
+training.experiments.k13.resources.ResourceHarnessError: Cannot create verified K13 job under /sys/fs/cgroup: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-3dd5378cc13a'. A writable cgroup v2 parent with memory/cpu controllers enabled is required.
+
+----------------------------------------------------------------------
+Ran 16 tests in 2.141s
+
+FAILED (errors=1)
+
+===== FIRST MEASURED PREFLIGHT (before Watch diagnostic correction) =====
+COMMAND: python -m unittest discover -s tests -p test_k13_preflight.py -v
+PYTHON: /workspace/HiveMIND0.2/.venv/bin/python
+SOFTWARE COMMIT: 69727a61a8b4614884d36d5738b3e248cf3cb139
+MANIFEST: /workspace/HiveMIND-k13/training/experiments/core_k11_corpus_manifest.json
+ARCHIVE: /workspace/scratch/k13/gutenberg.zip
+CGROUP MOUNT: ro,nosuid,nodev,noexec,relatime,nsdelegate
+CURRENT ENVIRONMENT (not a K13 isolated arm): memory.max=17179869184 memory.swap.max=max memory.peak=423256064
+test_archive_source_stream_and_concat_pins (test_k13_preflight.Manifest.test_archive_source_stream_and_concat_pins) ... ok
+test_manifest_pin (test_k13_preflight.Manifest.test_manifest_pin) ... ok
+test_boundary_preparation_is_charged (test_k13_preflight.ResourceHarness.test_boundary_preparation_is_charged) ... ok
+test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory) ... ERROR
+test_peak_is_measured_not_configured_limit (test_k13_preflight.ResourceHarness.test_peak_is_measured_not_configured_limit) ... ok
+test_timing_gate_and_launch_guard (test_k13_preflight.ResourceHarness.test_timing_gate_and_launch_guard) ... ok
+test_watch_schema (test_k13_preflight.ResourceHarness.test_watch_schema) ... ok
+test_frozen_cohort_and_empty_losses (test_k13_preflight.Runner.test_frozen_cohort_and_empty_losses) ... ok
+test_independent_tapes_reservoir_and_rotation (test_k13_preflight.Runner.test_independent_tapes_reservoir_and_rotation) ... ok
+test_live_paths (test_k13_preflight.Runner.test_live_paths) ... ok
+test_mask_and_ambiguity (test_k13_preflight.Runner.test_mask_and_ambiguity) ... ok
+test_model_and_all_position_update (test_k13_preflight.Runner.test_model_and_all_position_update) ... ok
+test_reducer (test_k13_preflight.Runner.test_reducer) ... ok
+test_relative_and_absolute_ram_gate (test_k13_preflight.Runner.test_relative_and_absolute_ram_gate) ... ok
+test_seeded_ties_and_packed_storage (test_k13_preflight.Runner.test_seeded_ties_and_packed_storage) ... ok
+test_source_and_panels (test_k13_preflight.Runner.test_source_and_panels) ... ok
+
+======================================================================
+ERROR: test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 138, in __enter__
+    self.path.mkdir()
+    ~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 724, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+OSError: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-ff8d302031c3'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/tests/test_k13_preflight.py", line 320, in test_live_child_cgroup_memory
+    receipt = resources.prove_child_memory(directory=tmp)
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 274, in prove_child_memory
+    with CgroupJob(parent) as job:
+         ~~~~~~~~~^^^^^^^^
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 154, in __enter__
+    raise ResourceHarnessError(
+        f"Cannot create verified K13 job under {self.parent}: {exc}. "
+        "A writable cgroup v2 parent with memory/cpu controllers enabled is required.") from exc
+training.experiments.k13.resources.ResourceHarnessError: Cannot create verified K13 job under /sys/fs/cgroup: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-ff8d302031c3'. A writable cgroup v2 parent with memory/cpu controllers enabled is required.
+
+----------------------------------------------------------------------
+Ran 16 tests in 2.749s
+
+FAILED (errors=1)
+
+EXIT CODE: 1
+PROCESS TIMING (diagnostic self RSS, not isolated cgroup): {"cpu_seconds": 5.213724, "exit_code": 1, "peak_self_rss_KiB": 298280, "system_seconds": 1.199609, "user_seconds": 4.014115, "wall_seconds": 5.228973915000097}
+
+===== FIRST MEASURED TEN-UPDATE TIMING BENCHMARK =====
+PRESET {"INCONCLUSIVE": "otherwise; missing seeds, broken controls or budget stop invalidate affected comparisons", "KILL": "any upper limit strictly below its line on valid data, or verified lock resource breach", "PASS": {"L_peak_lt_bytes": 1000000000, "L_peak_minus_N_peak_lte_bytes_per_seed": 50000000, "all_lower_limits_gte": {"L_minus_R": -0.01, "L_minus_max_N_H": 0.03, "N_B_bpb_minus_L_B_bpb": -0.02, "recovery": 0.5, "recovery_minus_sham": 0.2}, "sum_charged_L_over_N_lte": 1.2}, "audit_KILL": ">=1 unresolved MAJOR", "audit_PASS": "0 unresolved MAJORS", "endpoint_B_update": 512, "hard_CPU_hours": 4, "hard_wall_hours": 4, "job_ceiling_bytes": 10000000000, "one_sided_t": 1.894579, "overall": "PASS iff both PASS; KILL iff either KILL; otherwise INCONCLUSIVE", "qualification": {"acquired_per_seed": 256, "losses_per_seed": 64, "ordinary_B_gain_per_seed_bpb": 0.05}, "seeds": [101, 202, 303, 404, 505, 606, 707, 808], "self_falsifier": "recovery PASS and upper(L-max(N,H)) < .03; B penalty > .02 defeats practical claim", "swap_bytes": 0, "timing_abort_above_CPU_hours": 3}
+LOCAL CPU BENCHMARK: self-RSS only unless supervised by a verified child cgroup; no lock RAM verdict
+K13 CPU TIMING BENCHMARK (10 updates only; no scientific result)
+IDENTITY {"CPU_affinity": [0], "GPU_runs": 0, "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C", "deterministic": true, "device": "cpu", "interop_threads": 1, "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a", "numpy": "2.5.5", "pinned_model_trainer": "736ec1bec118f8e7a6153eb19014108840ae6e84", "platform": "Linux-6.18.64-x86_64-with-glibc2.41", "python": "3.13.5", "software_commit": "69727a61a8b4614884d36d5738b3e248cf3cb139", "torch": "2.15.0+cpu", "torch_git": "d0f2af8b66b20da4baa50644c0cd3f887a2eae2e", "torch_threads": 1}
+TORCH BUILD
+PyTorch built with:
+  - GCC 13.3
+  - C++ Version: 202002
+  - Intel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications
+  - Intel(R) MKL-DNN v3.13.3 (Git Hash b38f97eb6f2173513112f15a0481750b8a66e901)
+  - OpenMP 201511 (a.k.a. OpenMP 4.5)
+  - LAPACK is enabled (usually provided by MKL)
+  - NNPACK is enabled
+  - CPU capability usage: AVX512
+  - Build settings: BLAS_INFO=mkl, BUILD_TYPE=Release, COMMIT_SHA=d0f2af8b66b20da4baa50644c0cd3f887a2eae2e, CUDA_FLAGS= -DLIBCUDACXX_ENABLE_SIMPLIFIED_COMPLEX_OPERATIONS -Xfatbin -compress-all  -Wno-deprecated-gpu-targets --expt-extended-lambda -DCUB_WRAPPED_NAMESPACE=at_cuda_detail -DDISABLE_CUSPARSE_DEPRECATED -DCUDA_HAS_FP16=1 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -DC10_NODEPRECATED, CXX_COMPILER=/opt/rh/gcc-toolset-13/root/usr/bin/c++, CXX_FLAGS= -fvisibility-inlines-hidden -DUSE_PTHREADPOOL -DNDEBUG -DUSE_KINETO -DUSE_FBGEMM -DUSE_PYTORCH_QNNPACK -DSYMBOLICATE_MOBILE_DEBUG_HANDLE -O2 -fPIC -DC10_NODEPRECATED -Wall -Wextra -Werror=return-type -Werror=non-virtual-dtor -Werror=range-loop-construct -Werror=bool-operation -Wnarrowing -Wno-missing-field-initializers -Wno-unknown-pragmas -Wno-unused-parameter -Wno-strict-overflow -Wno-strict-aliasing -Wno-stringop-overflow -Wsuggest-override -Wno-psabi -Wno-error=old-style-cast -faligned-new -Wno-maybe-uninitialized -fno-math-errno -fno-trapping-math -Werror=format -Wno-dangling-reference -Wno-error=dangling-reference -Wno-stringop-overflow, LAPACK_INFO=mkl, PERF_WITH_AVX=1, PERF_WITH_AVX2=1, TORCH_VERSION=2.15.0, USE_CUDA=0, USE_CUDNN=OFF, USE_CUSPARSELT=OFF, USE_GFLAGS=OFF, USE_GLOG=OFF, USE_GLOO=ON, USE_HIPSPARSELT=OFF, USE_MKL=ON, USE_MKLDNN=ON, USE_MPI=OFF, USE_NCCL=OFF, USE_NNPACK=ON, USE_OPENMP=ON, USE_ROCM=OFF, USE_ROCM_KERNEL_ASSERT=OFF, USE_XCCL=OFF, USE_XPU=OFF, 
+
+PINS {"AB_sha256": "a08eba233a84cd52708b12c24d52c83d2876e3890259db07f4a407eec7390a40", "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611", "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a", "panel_hashes": {"A": "0be8b5a0a4762281524e39a8f1c8aa02fd1e382dd0fa3caba04318d909fdd105", "B": "ac66a1a18f1e172e363dd165119d9eb02cca80bedc615952b4baa856a2988bcb"}, "roles": {"A": {"member": "gutenberg/austen-emma.txt", "source_sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215", "stream_bytes": 466292, "stream_sha256": "ccfff2f02af21b1029087ebe8c89fa2daed104e4e2045e56184687f27667abc4"}, "B": {"member": "gutenberg/austen-persuasion.txt", "source_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f", "stream_bytes": 466292, "stream_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f"}, "D": {"member": "gutenberg/austen-sense.txt", "source_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718", "stream_bytes": 673022, "stream_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718"}}}
+WATCH {"CPU_hours": 0.0021532772444444446, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "A", "baseline_ram_bytes": 287719424, "benchmark_update": 1, "bpb": 76.74203793010936, "committed": 123, "decision_tensor_bytes": 0, "examples": 64, "flips_total": 123, "kind": "update", "loss": 53.19352722167969, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "b9f7e949b2321ffc270d0cf5825aca87a7d90f74dd6a3f3567e4a9d7efb34a4d", "peak_ram_bytes": 312844288, "proposed": 123, "s/step": 0.12208016800013866, "scope": "timing_benchmark", "seed": 101, "stage": "A", "starts_sha256": "cff720bf8296db6d963fa2e2189642fb0ef0e43f1f62012344c149e535c86762", "step": 1, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.002176608499166667, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "A", "baseline_ram_bytes": 287719424, "benchmark_update": 2, "bpb": 69.66377135818927, "committed": 5265, "decision_tensor_bytes": 0, "examples": 64, "flips_total": 5388, "kind": "update", "loss": 48.28724670410156, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "38a691cc9ad567f35de1b8a78cc0a35735446496660d2a5eb789d3dab99958b1", "peak_ram_bytes": 317169664, "proposed": 5265, "s/step": 0.08276111400004993, "scope": "timing_benchmark", "seed": 101, "stage": "A", "starts_sha256": "0a11d6e889ab92ee0097085f7df640bcc48f772506e72d5e87f394f4f3f4d25c", "step": 2, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.002228844181111111, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "N", "baseline_ram_bytes": 334086144, "bpb": null, "charged": {"cpu_seconds": 0.0, "segments": {"boundary_prepare": {"calls": 1, "cpu_seconds": 0.0, "wall_seconds": 4.659000069295871e-06}}, "wall_seconds": 4.659000069295871e-06}, "flips_total": 5388, "kind": "boundary_prepare", "loss": null, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "packed_mask_bytes": null, "peak_ram_bytes": 333815808, "s/step": null, "scope": "timing_benchmark", "seed": 101, "step": 2, "tied_fraction": null, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}}
+WATCH {"CPU_hours": 0.0022477203991666667, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "N", "baseline_ram_bytes": 334086144, "benchmark_update": 3, "bpb": 39.93587672250452, "committed": 8139, "decision_tensor_bytes": 0, "examples": 64, "flips_total": 13527, "kind": "update", "loss": 27.681440353393555, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "75f91e09fd3e93d2f651da6b2fe26290877246fcdb41d15c50aa28e8ef0292ac", "peak_ram_bytes": 341417984, "proposed": 8139, "s/step": 0.06659968300004948, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "b5006431e573582411d654ce16ec94a185a6c000ec73a15db0fa4cbae567602d", "step": 3, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.0022666072061111107, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "N", "baseline_ram_bytes": 334086144, "benchmark_update": 4, "bpb": 25.575842699273792, "committed": 7033, "decision_tensor_bytes": 0, "examples": 64, "flips_total": 20560, "kind": "update", "loss": 17.72782325744629, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "be748b4e66fc23bae2b393ec8cb5bccbdb17e31afc13e9477a8f3da662e17832", "peak_ram_bytes": 341417984, "proposed": 7033, "s/step": 0.0691862639998817, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "85e47c928adcc7ebdfa0fd99c50907d5e82bef606bbfef3ee8a2c22f42c5677d", "step": 4, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.002275499336111111, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "L", "baseline_ram_bytes": 342261760, "bpb": null, "charged": {"cpu_seconds": 0.008016603999999816, "segments": {"boundary_prepare": {"calls": 1, "cpu_seconds": 0.008016603999999816, "wall_seconds": 0.008693398999866986}}, "wall_seconds": 0.008693398999866986}, "flips_total": 5388, "kind": "boundary_prepare", "loss": null, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "packed_mask_bytes": 73728, "peak_ram_bytes": 342204416, "s/step": null, "scope": "timing_benchmark", "seed": 101, "step": 2, "tied_fraction": 0.020578699621525563, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}}
+WATCH {"CPU_hours": 0.0022977221, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "L", "baseline_ram_bytes": 342261760, "benchmark_update": 5, "bpb": 39.93587672250452, "committed": 8139, "decision_tensor_bytes": 1179648, "examples": 64, "flips_total": 13527, "kind": "update", "loss": 27.681440353393555, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "75f91e09fd3e93d2f651da6b2fe26290877246fcdb41d15c50aa28e8ef0292ac", "peak_ram_bytes": 352296960, "proposed": 8139, "s/step": 0.07628474499983895, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "b5006431e573582411d654ce16ec94a185a6c000ec73a15db0fa4cbae567602d", "step": 3, "supervised_targets": 512, "tied_fraction": 0.020578699621525563, "unpacked_payload_bytes": 589824, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.002317722085277778, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "L", "baseline_ram_bytes": 342261760, "benchmark_update": 6, "bpb": 25.575842699273792, "committed": 7033, "decision_tensor_bytes": 1179648, "examples": 64, "flips_total": 20560, "kind": "update", "loss": 17.72782325744629, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "be748b4e66fc23bae2b393ec8cb5bccbdb17e31afc13e9477a8f3da662e17832", "peak_ram_bytes": 353337344, "proposed": 7033, "s/step": 0.07495749899999282, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "85e47c928adcc7ebdfa0fd99c50907d5e82bef606bbfef3ee8a2c22f42c5677d", "step": 4, "supervised_targets": 512, "tied_fraction": 0.020578699621525563, "unpacked_payload_bytes": 589824, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.0023389241925, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "H", "baseline_ram_bytes": 345059328, "bpb": null, "charged": {"cpu_seconds": 0.06433120299999961, "segments": {"boundary_prepare": {"calls": 1, "cpu_seconds": 0.06433120299999961, "wall_seconds": 0.06291154200016535}}, "wall_seconds": 0.06291154200016535}, "flips_total": 5388, "kind": "boundary_prepare", "loss": null, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "packed_mask_bytes": 73728, "peak_ram_bytes": 353337344, "s/step": null, "scope": "timing_benchmark", "seed": 101, "step": 2, "tied_fraction": null, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}}
+WATCH {"CPU_hours": 0.0023633603430555554, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "H", "baseline_ram_bytes": 345059328, "benchmark_update": 7, "bpb": 39.93587672250452, "committed": 7165, "decision_tensor_bytes": 1179648, "examples": 64, "flips_total": 12553, "kind": "update", "loss": 27.681440353393555, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "75f91e09fd3e93d2f651da6b2fe26290877246fcdb41d15c50aa28e8ef0292ac", "peak_ram_bytes": 353337344, "proposed": 8139, "s/step": 0.08974254300005668, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "b5006431e573582411d654ce16ec94a185a6c000ec73a15db0fa4cbae567602d", "step": 3, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 589824, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 974}
+WATCH {"CPU_hours": 0.002383283682222222, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "H", "baseline_ram_bytes": 345059328, "benchmark_update": 8, "bpb": 26.551928170453852, "committed": 7048, "decision_tensor_bytes": 1179648, "examples": 64, "flips_total": 19601, "kind": "update", "loss": 18.404394149780273, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "be748b4e66fc23bae2b393ec8cb5bccbdb17e31afc13e9477a8f3da662e17832", "peak_ram_bytes": 355614720, "proposed": 8791, "s/step": 0.0705436450000434, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "85e47c928adcc7ebdfa0fd99c50907d5e82bef606bbfef3ee8a2c22f42c5677d", "step": 4, "supervised_targets": 512, "tied_fraction": null, "unpacked_payload_bytes": 589824, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 1743}
+WATCH {"CPU_hours": 0.002386611608888889, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "R", "baseline_ram_bytes": 355856384, "bpb": null, "charged": {"cpu_seconds": 0.0, "segments": {"boundary_prepare": {"calls": 1, "cpu_seconds": 0.0, "wall_seconds": 0.0005237410000518139}}, "wall_seconds": 0.0005237410000518139}, "flips_total": 5388, "kind": "boundary_prepare", "loss": null, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "packed_mask_bytes": null, "peak_ram_bytes": 355614720, "s/step": null, "scope": "timing_benchmark", "seed": 101, "step": 2, "tied_fraction": null, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}}
+WATCH {"CPU_hours": 0.0024055006308333336, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "R", "baseline_ram_bytes": 355856384, "benchmark_update": 9, "bpb": 39.95084884415803, "committed": 8204, "decision_tensor_bytes": 0, "examples": 68, "flips_total": 13592, "kind": "update", "loss": 27.691818237304688, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "75f91e09fd3e93d2f651da6b2fe26290877246fcdb41d15c50aa28e8ef0292ac", "peak_ram_bytes": 355614720, "proposed": 8204, "s/step": 0.06501187499998196, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "b5006431e573582411d654ce16ec94a185a6c000ec73a15db0fa4cbae567602d", "step": 3, "supervised_targets": 544, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.0024232787030555552, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "R", "baseline_ram_bytes": 355856384, "benchmark_update": 10, "bpb": 25.31327059482611, "committed": 7058, "decision_tensor_bytes": 0, "examples": 68, "flips_total": 20650, "kind": "update", "loss": 17.545822143554688, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "ordinary_sha256": "be748b4e66fc23bae2b393ec8cb5bccbdb17e31afc13e9477a8f3da662e17832", "peak_ram_bytes": 355614720, "proposed": 7058, "s/step": 0.06392153899992081, "scope": "timing_benchmark", "seed": 101, "stage": "B", "starts_sha256": "85e47c928adcc7ebdfa0fd99c50907d5e82bef606bbfef3ee8a2c22f42c5677d", "step": 4, "supervised_targets": 544, "tied_fraction": null, "unpacked_payload_bytes": 0, "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}, "vetoed": 0}
+WATCH {"CPU_hours": 0.0040492477638888885, "Colab_units": 0.0, "Colab_units_basis": "not on Colab", "arm": "R", "baseline_ram_bytes": 355856384, "benchmark_updates": 10, "bpb": null, "flips_total": 20560, "kind": "timing_gate", "loss": null, "memory_accounting": "self RSS only; NOT eligible for scientific RAM gate", "peak_ram_bytes": 367566848, "projection_CPU_hours": 0.7005436168099427, "projection_wall_hours": 0.6926697317307006, "s/step": null, "scope": "timing_benchmark", "seed": 101, "step": 4, "tied_fraction": null, "timing_gate": "PASS_TIMING_GATE", "verdicts": {"lock": "INCONCLUSIVE", "overall": "INCONCLUSIVE", "recovery": "INCONCLUSIVE"}}
+TIMING_COMPONENTS {"A_engine_init": {"cpu_seconds": 0.027950568000000064, "wall_seconds": 0.026435681000066324}, "A_updates": {"cpu_seconds": 0.11998938900000011, "wall_seconds": 0.12208016800013866}, "H_boundary": {"cpu_seconds": 0.06433120299999961, "wall_seconds": 0.06291154200016535}, "H_updates": {"cpu_seconds": 0.08668943999999978, "wall_seconds": 0.08974254300005668}, "L_boundary": {"cpu_seconds": 0.008016603999999816, "wall_seconds": 0.008693398999866986}, "L_updates": {"cpu_seconds": 0.07600047599999993, "wall_seconds": 0.07628474499983895}, "N_boundary": {"cpu_seconds": 0.0, "wall_seconds": 4.659000069295871e-06}, "N_updates": {"cpu_seconds": 0.06768415299999964, "wall_seconds": 0.0691862639998817}, "R_A_bank": {"cpu_seconds": 0.035995559999999927, "wall_seconds": 0.03595435500005806}, "R_boundary": {"cpu_seconds": 0.0, "wall_seconds": 0.0005237410000518139}, "R_updates": {"cpu_seconds": 0.06436566799999976, "wall_seconds": 0.06501187499998196}, "checkpoint_restores": {"cpu_seconds": 0.06387804099999972, "wall_seconds": 0.064549543999874}, "checkpoint_writes": {"cpu_seconds": 0.04367294999999993, "wall_seconds": 0.041083691000039835}, "diagnostic_pairs_worst_case": {"cpu_seconds": 2.8440575920000004, "wall_seconds": 2.84420341200007}, "full_AB_probes": {"cpu_seconds": 2.9894228739999997, "wall_seconds": 3.0371418750000885}, "source_verify": {"cpu_seconds": 0.11683160800000003, "wall_seconds": 0.11824259200011511}, "watch_update_io": {"cpu_seconds": 0.003549475999999885, "wall_seconds": 0.00037848900001336006}, "worker_startup": {"cpu_seconds": 1.1788322039999999, "wall_seconds": 1.1818375540001398}}
+TIMING_PROJECTION {"components": {"A_engine_init": {"count": 8, "cpu_seconds": 0.22360454400000052, "wall_seconds": 0.2114854480005306}, "A_updates": {"count": 3200, "cpu_seconds": 383.96604480000036, "wall_seconds": 390.6565376004437}, "H_boundary": {"count": 8, "cpu_seconds": 0.5146496239999969, "wall_seconds": 0.5032923360013228}, "H_updates": {"count": 4096, "cpu_seconds": 355.0799462399991, "wall_seconds": 367.5854561282322}, "L_boundary": {"count": 8, "cpu_seconds": 0.06413283199999853, "wall_seconds": 0.06954719199893589}, "L_updates": {"count": 4096, "cpu_seconds": 311.2979496959997, "wall_seconds": 312.46231551934034}, "N_boundary": {"count": 8, "cpu_seconds": 0.0, "wall_seconds": 3.727200055436697e-05}, "N_updates": {"count": 4096, "cpu_seconds": 277.2342906879985, "wall_seconds": 283.38693734351546}, "R_A_bank": {"count": 8, "cpu_seconds": 0.2879644799999994, "wall_seconds": 0.28763484000046446}, "R_boundary": {"count": 8, "cpu_seconds": 0.0, "wall_seconds": 0.004189928000414511}, "R_updates": {"count": 4096, "cpu_seconds": 263.64177612799904, "wall_seconds": 266.2886399999261}, "checkpoint_restores": {"count": 64, "cpu_seconds": 4.088194623999982, "wall_seconds": 4.131170815991936}, "checkpoint_writes": {"count": 136, "cpu_seconds": 5.939521199999991, "wall_seconds": 5.5873819760054175}, "diagnostic_pairs_worst_case": {"count": 32, "cpu_seconds": 91.00984294400001, "wall_seconds": 91.01450918400224}, "full_AB_probes": {"count": 152, "cpu_seconds": 454.39227684799994, "wall_seconds": 461.64556500001345}, "source_verify": {"count": 48, "cpu_seconds": 5.6079171840000015, "wall_seconds": 5.675644416005525}, "watch_update_io": {"count": 19584, "cpu_seconds": 69.51293798399774, "wall_seconds": 7.412328576261643}, "worker_startup": {"count": 48, "cpu_seconds": 56.583945791999994, "wall_seconds": 56.72820259200671}}, "gate": "PASS_TIMING_GATE", "incurred": {"cpu_seconds": 14.567525347, "wall_seconds": 14.595070446000136}, "projected_CPU_hours": 0.7005436168099427, "projected_cpu_seconds": 2521.957020515794, "projected_wall_hours": 0.6926697317307006, "projected_wall_seconds": 2493.611034230522, "remaining_contingency_factor": 1.1}
+BENCHMARK_VERDICT PASS_TIMING_GATE | scientific verdicts INCONCLUSIVE/INCONCLUSIVE; no full run
+
+EXIT CODE: 0
+PROCESS TIMING (diagnostic self RSS, not isolated cgroup): {"cpu_seconds": 9.853981, "exit_code": 0, "peak_self_rss_KiB": 358952, "system_seconds": 0.533346, "user_seconds": 9.320635, "wall_seconds": 9.94973799499985}

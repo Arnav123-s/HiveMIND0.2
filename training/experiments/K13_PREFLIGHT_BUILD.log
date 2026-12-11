@@ -1,0 +1,57 @@
+COMMAND: python -m unittest discover -s tests -p test_k13_preflight.py -v
+PYTHON: /workspace/HiveMIND0.2/.venv/bin/python
+SOFTWARE COMMIT: 25dc094475ec19ca5f244e6b8a8583e0a5a6c205
+MANIFEST: /workspace/HiveMIND-k13/training/experiments/core_k11_corpus_manifest.json
+ARCHIVE: /workspace/scratch/k13/gutenberg.zip
+CGROUP MOUNT: ro,nosuid,nodev,noexec,relatime,nsdelegate
+CURRENT ENVIRONMENT (not a K13 isolated arm): memory.max=17179869184 memory.swap.max=max memory.peak=500133888
+test_archive_source_stream_and_concat_pins (test_k13_preflight.Manifest.test_archive_source_stream_and_concat_pins) ... ok
+test_manifest_pin (test_k13_preflight.Manifest.test_manifest_pin) ... ok
+test_boundary_preparation_is_charged (test_k13_preflight.ResourceHarness.test_boundary_preparation_is_charged) ... ok
+test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory) ... ERROR
+test_peak_is_measured_not_configured_limit (test_k13_preflight.ResourceHarness.test_peak_is_measured_not_configured_limit) ... ok
+test_timing_gate_and_launch_guard (test_k13_preflight.ResourceHarness.test_timing_gate_and_launch_guard) ... ok
+test_watch_schema (test_k13_preflight.ResourceHarness.test_watch_schema) ... ok
+test_frozen_cohort_and_empty_losses (test_k13_preflight.Runner.test_frozen_cohort_and_empty_losses) ... ok
+test_independent_tapes_reservoir_and_rotation (test_k13_preflight.Runner.test_independent_tapes_reservoir_and_rotation) ... ok
+test_live_paths (test_k13_preflight.Runner.test_live_paths) ... ok
+test_mask_and_ambiguity (test_k13_preflight.Runner.test_mask_and_ambiguity) ... ok
+test_model_and_all_position_update (test_k13_preflight.Runner.test_model_and_all_position_update) ... ok
+test_reducer (test_k13_preflight.Runner.test_reducer) ... ok
+test_relative_and_absolute_ram_gate (test_k13_preflight.Runner.test_relative_and_absolute_ram_gate) ... ok
+test_seeded_ties_and_packed_storage (test_k13_preflight.Runner.test_seeded_ties_and_packed_storage) ... ok
+test_source_and_panels (test_k13_preflight.Runner.test_source_and_panels) ... ok
+
+======================================================================
+ERROR: test_live_child_cgroup_memory (test_k13_preflight.ResourceHarness.test_live_child_cgroup_memory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 138, in __enter__
+    self.path.mkdir()
+    ~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 724, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+OSError: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-60816fbb98da'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/workspace/HiveMIND-k13/tests/test_k13_preflight.py", line 320, in test_live_child_cgroup_memory
+    receipt = resources.prove_child_memory(directory=tmp)
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 274, in prove_child_memory
+    with CgroupJob(parent) as job:
+         ~~~~~~~~~^^^^^^^^
+  File "/workspace/HiveMIND-k13/training/experiments/k13/resources.py", line 154, in __enter__
+    raise ResourceHarnessError(
+        f"Cannot create verified K13 job under {self.parent}: {exc}. "
+        "A writable cgroup v2 parent with memory/cpu controllers enabled is required.") from exc
+training.experiments.k13.resources.ResourceHarnessError: Cannot create verified K13 job under /sys/fs/cgroup: [Errno 30] Read-only file system: '/sys/fs/cgroup/k13-60816fbb98da'. A writable cgroup v2 parent with memory/cpu controllers enabled is required.
+
+----------------------------------------------------------------------
+Ran 16 tests in 2.194s
+
+FAILED (errors=1)
+
+EXIT CODE: 1
+PROCESS TIMING (diagnostic self RSS, not isolated cgroup): {"cpu_seconds": 4.6915, "exit_code": 1, "peak_self_rss_KiB": 298212, "system_seconds": 1.092228, "user_seconds": 3.599272, "wall_seconds": 4.729845158999979}
