@@ -366,3 +366,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 20:49 S: claim S-W8. Verify last-block CPU updates against fresh BiVote, P3b and three reserved README windows.
 - 2026-12-11 21:30 S: claim S-W8b. Diagnose last-block drift and verify a bounded update against the pinned S-W8 CPU suite.
 - 2026-12-11 22:28 S: claim S-W9. Test atomic S-W8b snapshots, restart and rollback parity, and P3b drift across 25 unseen CPU sessions.
+- 2026-12-11 23:18 S: claim S-W9b. Stress-test persistent P3b updates and verify peak drift across 100 fresh cloud CPU restarts.
