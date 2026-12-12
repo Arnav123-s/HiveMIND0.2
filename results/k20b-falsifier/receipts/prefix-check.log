@@ -1,0 +1,7 @@
+Matched original seed, capacity, initial shared state, final common RNG, batches, panels and target count
+Archived pilot first two training losses [6.005195140838623, 4.541108131408691]
+Original code on current host            [6.005195140838623, 4.541107654571533]
+Treated lane on current host             [6.005195140838623, 4.541107654571533]
+Current-host prefix matches original code. No evaluation or timing.
+
+exit 0

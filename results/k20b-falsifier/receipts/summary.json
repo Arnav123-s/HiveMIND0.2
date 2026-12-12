@@ -1,0 +1,83 @@
+{
+  "plan": "c4703672ed5527de69866af0cc1f2f00f540a08ba70cb098bcffceba1e72a03a",
+  "bpb": {
+    "frozen": {
+      "loss": 2.956794819321685,
+      "persuasion": 2.6232846983356306,
+      "alice": 3.29030494030774,
+      "emma_after_a": 3.186838100812451,
+      "emma_after_b": 2.8871366949794215,
+      "shuffled": 3.0001523674006454,
+      "shuffle_cost": 0.043357548078960306,
+      "near": 2.9918467902499852,
+      "near_cost": 0.03505197092830015
+    },
+    "trained": {
+      "loss": 2.903513716548281,
+      "persuasion": 2.618544993486651,
+      "alice": 3.188482439609911,
+      "emma_after_a": 3.0808546871977085,
+      "emma_after_b": 2.857014626994815,
+      "shuffled": 2.9666731850461763,
+      "shuffle_cost": 0.06315946849789533,
+      "near": 2.9469959646687354,
+      "near_cost": 0.043482248120454425
+    }
+  },
+  "trained_minus_frozen_loss": -0.05328110277340414,
+  "trained_gain": 0.05328110277340414,
+  "gain_met": true,
+  "shuffle_met": true,
+  "step": {
+    "control_mean_ms": 139.498757890625,
+    "treatment_mean_ms": 138.74506020703126,
+    "mean_ratio": 0.9945971011140853,
+    "median_ratio": 0.9991301910207981,
+    "control_median_ms": 136.3822435,
+    "treatment_median_ms": 136.263617,
+    "mean_of_ratios": 0.9962901961025387
+  },
+  "forward": {
+    "control_mean_ms": 16.79379421875,
+    "treatment_mean_ms": 17.189664354166666,
+    "mean_ratio": 1.0235724059887958,
+    "median_ratio": 1.0153481273371419,
+    "control_median_ms": 16.4015775,
+    "treatment_median_ms": 16.653311,
+    "mean_of_ratios": 1.0245348528456832
+  },
+  "resources": {
+    "control": {
+      "cpu": 0,
+      "cpu_s": 43.260312,
+      "l2": "0-1",
+      "lane": 0,
+      "peak_bytes": 357699584,
+      "physical_core": [
+        0,
+        0
+      ],
+      "swap_bytes": 0,
+      "waits": 387
+    },
+    "cpu_s": 86.76915115899999,
+    "parent_peak_bytes": 198787072,
+    "peak_bytes": 913817600,
+    "polls": 869,
+    "swap_bytes": 0,
+    "treatment": {
+      "cpu": 2,
+      "cpu_s": 43.138703,
+      "l2": "2-3",
+      "lane": 1,
+      "peak_bytes": 357330944,
+      "physical_core": [
+        0,
+        2
+      ],
+      "swap_bytes": 0,
+      "waits": 387
+    },
+    "wall_s": 43.837023743999964
+  }
+}
