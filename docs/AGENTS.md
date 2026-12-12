@@ -388,3 +388,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 18:03 K: done K20c build. Preflight 87/87, frozen switches 0 updates in 256 steps. Seed 977 gained +0.040217 bpb vs bare and +0.053281 vs frozen. Doubled-time admission passed. No screen. See results/k20c-learned-long-range/.
 
 - 2026-12-12 18:21 K: claim K20c protocol patch. Fix the matched comparator, gates, panel rotation and admission. Preflight and pilot seed 977 only.
+
+- 2026-12-12 18:35 K: done K20c protocol patch. Preflight 106/106. Seed 977 B+C bare/fixed/trained 2.943730/2.959892/2.903514 bpb, fixed switch and scale updates 0. Head-off Emma penalty +0.023578 bpb. No screen.

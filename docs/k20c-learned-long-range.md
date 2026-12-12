@@ -1,95 +1,120 @@
-# K20c | Does learning the switches pay for the long-range read?
+# K20c | Does learning improve on a fixed match-copying read?
 
-K20c starts from `core/k20b-falsifier` at `3dfea6b250ddceae01127f0c8f2e57677fbadfcb`.
-It imports the [K20b model, trainer, pinned corpus and intervention definitions](k20b-learned-long-range.md)
-unchanged. This document specifies the new comparison, decision and execution protocol.
-The experiment is offline and has no effect on the deployed engine or training defaults.
+This protocol revises `core/k20c-learned-long-range` at
+`7c10bc2a2459a0f131820af677e0261e10d7a4f6`. The [K20b model, binary trainer,
+lagged read and null-preserving mask](k20b-learned-long-range.md) are unchanged.
+K20c is an offline experiment. The original build receipts in
+`results/k20c-learned-long-range` belong to the previous protocol.
 
 ## Matched triples
 
-For each seed, run each arm once. **Bare** is the untreated four-block, width-128 Tiny.
-**Frozen** and **trained** add the same 16,384-switch lagged read before the last block.
-The only difference between the heads is the zero binary vote multiplier on the frozen
-matrix. Both learn row parameters, embeddings and backbone, compute gradients and consume
-the same random streams. Check the shared initialization, batches, panel and final common
-RNG across all three. Also match both heads' initial state, initial bit digest, first
-training loss and final head RNG. Count individual transitions against the previous
-step on each update, outside the timer. Abort immediately on any frozen change. Preflight
-also runs 256 full frozen updates on the training text and independently reconciles
-the entire flip counter against backbone flips after each step.
+* **Bare** uses the untreated four-block width-128 Tiny.
+* **Fixed** uses the existing read with its 128 × 128 binary switch table set
+  to the identity before step 1. At the matched initial row scales, the
+  projection on a centered embedding is α times that embedding because the
+  common β term multiplies a sum of zero. Slot s uses the key q[s−1] and
+  the signed, gated value of byte s. Identical four-byte histories therefore
+  match at maximum normalized dot product. This copies a following-byte
+  feature through the original attention operation. The backbone, including
+  its byte embeddings, continues learning.
+* **Trained** uses the stock learned read and the original initialization.
 
-Every arm sees 128 sequential updates on Emma (A) then 128 on Persuasion (B), with
-two 512-target rows per update and the original 768-step anneal. Alice (C) is never
-trained. Score A after each book, and B and C after B. Each score is unweighted
-FP64 cross-entropy in bits on the last 256 targets in each independent 513-byte row.
-Loss L is the mean over B and C with equal weight. Seed 977 uses only the disjoint
-16-row-per-book pilot. The fixed screen uses 96 rows per book and 32 seeds
-22001 + 10i, i = 0 through 31. No pilot pooling, partial verdicts or extensions.
+Check the shared initialization, batches, evaluation panel and common final
+RNG across all three arms. Match both heads' original draw, initial α and β
+and final head RNG. The fixed table replaces its draw before the first forward,
+so the two heads can have different first losses. Suppress votes on the fixed
+table and remove its α and β from Adam along with their moments. Preserve
+backpropagation through the read. Outside the step timer, count every bit,
+α and β transition after every update. Abort on any fixed movement. Validate
+the identity digest, scale digests and complete histories again from receipts.
+A separate 256-step training-only test checks every installed weight and
+reconciles all trainer flips against the backbone alone.
+
+## Exposure and evaluation
+
+Each arm gets 128 sequential updates on Emma (A), then 128 on Persuasion (B),
+two 512-target rows per update, using the first 256 ticks of the same 768-step
+anneal. Alice (C) is evaluation-only. Score the final 256 targets per independent
+513-byte row with unweighted FP64 cross-entropy in bits per byte (bpb). The
+primary loss L weights B and C equally after B. Score Emma after A and B
+with the normal read and again after B with the read bypassed via span zero.
+Bare already has no read. The causal ablation for trained on B+C sets span
+to 128, preserving slot zero and ages 0 through 127. Restore the intact
+read after each intervention.
+
+Pilot 977 keeps its 16 rows per book and stays outside inference. Register
+32 fresh screen seeds 23001 + 10i, i = 0…31. Keep 96 rows per book per seed.
+For each book, take 32 contiguous strata of 1,987 bytes ending immediately
+before the pilot. Each stratum supplies three adjacent rows. With zero-based
+stratum j and book b (A = 0, B = 1, C = 2), start at byte offset
+
+    7 + 14 × (((2 × (j + b) + 1) × i + j + 7 × b) mod 32)
+
+within the stratum. Each offset occurs once per stratum across seeds and once
+per book within a seed. No complete row repeats. The pool is disjoint from
+the original 393,217 reserved training bytes per training book and the pilot.
+Check all literal 128-byte runs and the SHA-256 of each selected panel.
+Different seeds can share source bytes. Inference covers initialization and
+slice variation in these books. It cannot establish generalization to other
+authors.
 
 ## Decision
 
-Compute differences **within seed first**. Use one-sided 95% paired t bounds across
-the 32 seeds for each contrast, mean ± 1.695518782545865 × sample SD / √32.
-Positive gains mean fewer bits per byte (bpb) for trained.
+Compute each paired contrast within seed first. Use one-sided 95% paired t
+bounds over all 32 seeds, mean ± 1.695518782545865 × sample SD / √32.
+A partial run cannot advance. Apply the following checks in order.
 
-* **KILL** if either upper bound on L(bare) − L(trained) or L(frozen) − L(trained)
-  is below +0.030. Test both uppers first. Both lower bounds must reach +0.030 for
-  PASS. If an interval straddles the single threshold without a kill, stop with
-  `DROP_BOUND_CROSSES`. No second effect threshold or additional sampling.
-* **Attribution** requires a strictly positive lower bound on trained shuffle cost
-  minus frozen shuffle cost. Each cost is that arm's distant-shuffle loss minus
-  its own intact loss. Reverse only values assigned to slots 1 through t−128,
-  retaining keys, mass, the null and nearby slots. Bare has no read to shuffle
-  and is replayed unchanged. Keep the near-only null fix, reset, rotation and
-  bypass diagnostics. The independently trained frozen arm is the comparator.
-* **Retention** requires the upper bound on trained minus bare Emma loss after B
-  to be ≤ +0.020 bpb. Report each arm's raw forgetting (Emma after B minus Emma
-  after A) and excess forgetting versus bare as diagnostics only.
-* **Cost** requires both pooled trained/bare mean step time and the mean of
-  matched step ratios ≤ 1.08. Report medians and forward-only replay separately.
-  Require peak RSS < 10,000,000,000 bytes, zero observed swap and complete,
-  matched evidence. Invalid evidence or budget overrun aborts. Only PASS advances.
+1. Compare L(bare) − L(trained) and L(fixed) − L(trained) to the same
+   **+0.030 bpb** line. If either upper bound falls below it, return
+   `KILL`. If either lower bound falls below it without a kill, return
+   `DROP_BOUND_CROSSES`. Both lower bounds must reach the line.
+2. Require the lower bound on trained distant-off loss minus intact loss
+   to reach **+0.015 bpb**. Otherwise return `DROP_ATTRIBUTION`.
+3. Require the upper bound on head-off trained Emma after B minus bare Emma
+   after B to be **≤ +0.020 bpb**. Otherwise return `DROP_GUARD`. Head-on
+   penalty, raw and excess forgetting and distant shuffle are diagnostic.
+4. Require **≤ 1.08×** on each of the trained/bare pooled mean step ratio,
+   mean of matched step ratios and pooled mean forward-only replay ratio.
+   These are point estimates. Otherwise return `DROP_COST`.
 
-A pilot has no confidence bounds or screen verdict. Admission checks positive point
-gains against both comparators, both training cost limits, the full-width K20b scale
-and native checks, the full test record and absolute projections.
+Only `PASS` advances. Invalid evidence, swap or budget overruns abort.
+The pilot reports point estimates only. Admission checks positive pilot gains
+against both controls, the three timing limits on both the pilot and the
+12 × 768 scale probe, native parity, all preflight tests and absolute budgets.
+Pilot admission is separate from a screen verdict.
 
-## Two physical cores
+## Timing and admission
 
-Keep the K20b two-process barriers and crossover every 32 updates. Each timed bare
-worker runs alongside its same-seed trained worker. For each adjacent pair of seeds,
-run two such waves followed by one wave of their two frozen arms. This occupies
-two lanes for 48 waves and gives 96 training runs across 32 matched triples. The pilot's second
-wave pairs frozen with a passive barrier peer. Charge its resources too. Frozen
-timing ratios are descriptive because their peers differ. Use all 256 complete
-updates per arm and 96 single-row forward replays (10 warmups then 48 timed on
-each placement). Sum parent and both worker RSS watermarks within each wave,
-then take the maximum across waves.
+Keep the two physical CPU lanes and crossover every 32 updates. Time all
+256 full steps and 96 single-row forward replays, with 10 warmups then 48
+timed calls on each placement. Bare and trained run simultaneously. Pair
+adjacent fixed arms for 32 + 16 waves in a screen. The pilot's fixed worker
+has a passive barrier peer. Sum coordinator and both worker RSS watermarks
+within a wave, then take the maximum. Require < 10,000,000,000 bytes and
+zero observed swap.
 
-Reserve 120 EPYC seconds per full-panel arm. Pad 25% and allow 2× slowdown on
-a Xeon 2.20 GHz host. Enforce **300 seconds per arm** (wall and CPU), a shared
-300-second wave wall limit, **15,000 wall seconds** and **30,000 CPU seconds**
-for the screen. The totals round up from 48 × 300 + 60 and 96 × 300 + 60.
-The enclosing clocks include work between waves. Every launch also receives
-the remaining absolute time.
+For the sixfold panel expansion add five times the measured CPU of the
+required evaluations, charging extra scoring serially on wall time. For
+each fixed pair charge two fixed evaluations, floor baseline wall at the
+busy bare/trained wave, and use the greater of twice the fixed wave CPU or
+the busy wave CPU. Include all startup, synchronization and snapshot costs
+in measured waves. Enclosing clocks measure overhead outside waves.
 
-For measured admission add five times pilot evaluation CPU for sixfold panel
-expansion. Charge the extra work serially for wall time. For a frozen wave,
-double the frozen pilot CPU bill and both extra scoring charges while counting
-the overlapped baseline wall once. Multiply by wave counts, apply 25% padding
-and allow 60 seconds of setup on each total. Check the 2× projection for an EPYC
-pilot. A pilot measured on the target Xeon already reflects the slower clock.
-The screen records its own host and CPU assignments, bound to the verified build
-plan and pilot. Pilot and screen measurements never share an inference sample.
+Apply 25% padding to measured wave and setup costs. Reserve at least 60 seconds
+for setup in each aggregate. Apply **2.2×** to the entire projection, including
+that reserve, and separately to padded per-arm and measured setup time. Use
+the same margin for every processor. Reject if a stressed projection exceeds
+15,000 seconds wall, 30,000 seconds CPU, 300 seconds per arm (wall or CPU)
+or 60 seconds of measured setup. Keep the 300-second live wave limit and
+the remaining aggregate budgets at each launch. CPU model names are metadata.
 
 ## Reproduce without starting a screen
 
 Use Linux with two physical cores, g++ 14, Python 3.13, CPU torch 2.15.0,
-NumPy 2.5.5, orjson 3.13.0 and pytest 9.2.0. The only corpus is the pinned
+NumPy 2.5.5 and pytest 9.2.0. Supply the pinned
 [Gutenberg archive](https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.zip).
-Supply it locally and use a fresh directory. Preflight runs both experiment
-test suites and the training-only 12 × 768 scale and native probe. A matching
-independent K20b scale record in `$R/scale` is also accepted.
+Preflight runs both test suites and the training-only full-width and native
+probe. It also accepts a matching independent K20b scale record in `$R/scale`.
 
 ```sh
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=""
@@ -100,10 +125,16 @@ python -m "$M" preflight "$R"
 python -m "$M" pilot "$R"
 python -m "$M" verify "$R"
 python -m "$M" admit "$R"
+python -m "$M" audit "$R" --seed 977
 ```
 
-The last two commands also work on the filed receipts without the corpus.
-Only the separate `screen` stage trains screen seeds. It requires admission and
-a fresh screen directory. The `verify-screen` stage recomputes from all original
-waves and the enclosing clocks. SHA-256 bindings detect corruption and source
-drift. They do not authenticate the operator.
+Only the explicit `screen` stage trains screen seeds. The screen scores only
+the intact primary, trained distant-off and required Emma panels. Pilot shuffle
+is recorded separately. The `audit` stage restores the two hashed head-arm
+snapshots for the requested completed seed and replays the gradient, bypass,
+reset, rotation, near and shuffle diagnostics without training. It checks
+the intact rows, both Emma scores and trained distant-off rows against the
+receipts. For a screen seed it first requires a verified complete screen.
+Keep the per-arm .pt files alongside the wave receipts for audit.
+`verify`, `admit` and `verify-screen` use the original receipts without the
+corpus. SHA-256 bindings detect corruption and source drift.

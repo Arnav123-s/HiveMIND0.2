@@ -2,44 +2,47 @@
 from statistics import fmean
 
 from ..k20b import data, lanes, pilot
-from ..k20b.decision import (BATCHES, COST, GUARD, LINE, PANELS, bounds, check,
+from ..k20b.decision import (BATCHES, COST, GUARD, LINE, bounds, check,
                              costs, positive, sha, vector)
-from .worker import ARMS, STEPS, WAITS, schedule
+from .panels import PANEL_HASHES, SEEDS
+from .worker import ARMS, FIXED_BITS, STEPS, WAITS, schedule
 
-PRIMARY = ("gain_vs_bare", "gain_vs_frozen")
+PRIMARY = ("gain_vs_bare", "gain_vs_fixed")
+DISTANT_MIN = .015
 ARM_SECONDS = 300
 
 
 def validate_head(a):
-    frozen = a["arm"] == "frozen"
-    for k in ("initial_head", "initial_head_bits", "final_head_bits", "extra_rng"):
+    for k in ("initial_draw", "initial_head_bits", "final_head_bits", "extra_rng",
+              "initial_scales", "final_scales", "snapshot"):
         check(sha(a[k]), "missing head digest")
-    check(all(type(a[k]) is int and 0 < a[k] <= 128 for k in ("alpha_changed", "beta_changed")),
-          "untrained head rows")
-    updates = a["head_updates_by_step"]
+    updates, scales = a["head_updates_by_step"], a["scale_updates_by_step"]
     check(len(updates) == STEPS and all(type(x) is int and 0 <= x <= 128**2 for x in updates)
           and type(a["head_updates"]) is int and sum(updates) == a["head_updates"] < a["clocks"]["flips"],
           "invalid switch history or no backbone learning")
-    d = a["ablation"]
-    check(d["trained"] == a["b_c"] and d["trained_far_shuffle"] == a["shuffled"],
-          "wrong intact or shuffled reference")
-    for label in ("trained_near", "reset", "reset_near", "reset_far_shuffle",
-                  "rotated", "rotated_near", "off"):
-        vector(d[label], len(a["b_c"]))
-    sizes = [128**2 * n for n in (3, 1, 4, 4, 1)]
-    check([m["size"] for m in a["reach"]] == sizes and
-          all(0 < m["changed"] <= m["size"] and positive(m["delta_norm"]) for m in a["reach"]),
-          "missing distant gradients")
-    if frozen:
-        check(sum(updates) == 0 and a["initial_head_bits"] == a["final_head_bits"]
-              and d["changes"] == [0, 0], "frozen switches moved")
-        check(all(d["trained"+s] == d["reset"+s] for s in ("", "_near", "_far_shuffle")),
-              "frozen reset differs")
+    check(len(scales) == STEPS and all(len(pair) == 2 for pair in scales)
+          and all(type(v) is int and 0 <= v <= 128 for pair in scales for v in pair)
+          and type(a["scale_updates"]) is int and sum(map(sum, scales)) == a["scale_updates"],
+          "invalid scale history")
+    net = a["changes"]
+    rows = a["alpha_changed"], a["beta_changed"]
+    check(len(net) == 2 and all(type(x) is int and 0 <= x <= 8192 for x in net)
+          and all(type(x) is int and 0 <= x <= 128 for x in rows), "invalid final head counts")
+    if a["arm"] == "fixed":
+        check(sum(updates) == 0 and a["initial_head_bits"] == a["final_head_bits"] == FIXED_BITS
+              and net == [0, 0], "fixed switches moved or wrong match table")
+        check(a["scale_updates"] == 0 and rows == (0, 0) and a["initial_scales"] == a["final_scales"],
+              "fixed scales moved")
     else:
-        check(a["initial_head_bits"] != a["final_head_bits"] and len(d["changes"]) == 2
-              and all(type(x) is int and 0 < x <= 8192 for x in d["changes"])
-              and sum(updates) >= sum(d["changes"])
-              and (sum(updates) - sum(d["changes"])) % 2 == 0, "invalid trained switch count")
+        check(a["initial_head_bits"] != a["final_head_bits"] and min(net) > 0
+              and sum(updates) >= sum(net) and (sum(updates) - sum(net)) % 2 == 0,
+              "invalid trained switch count")
+        check(a["initial_scales"] != a["final_scales"]
+              and all(0 < n <= sum(col) for n, col in zip(rows, zip(*scales), strict=True)),
+              "untrained head rows")
+        vector(a["distant_off"], len(a["b_c"]))
+    if a["pilot"]:
+        vector(a["shuffled"], len(a["b_c"]))
 
 
 def validate_wave(wave, index, jobs, cpus, local):
@@ -71,16 +74,16 @@ def validate_wave(wave, index, jobs, cpus, local):
               and clocks["step_n"] == clocks["adam"] == STEPS
               and 0 < clocks["flips"] <= STEPS * a["capacity"], "invalid update count")
         n = data.PILOT_ROWS if local else data.ROWS
-        check(a["batches"] == BATCHES and a["panels"] == PANELS[local] and a["targets"] == 2*n*256
+        check(a["batches"] == BATCHES and a["panels"] == PANEL_HASHES[seed] and a["targets"] == 2*n*256
               and all(sha(a[k]) for k in ("initial", "rng", "final_bits")), "wrong data or digest")
         for k, size in (("step_ns", STEPS), ("losses", STEPS), ("forward_ns", 96),
-                        ("a_after_a", n), ("a_after_b", n), ("b_c", 2*n), ("shuffled", 2*n)):
+                        ("a_after_a", n), ("a_after_b", n), ("a_after_b_off", n), ("b_c", 2*n)):
             vector(a[k], size)
         check(sum(a["step_ns"] + a["forward_ns"]) <= r["wall_s"] * 1e9
               and 0 < a["eval_cpu_s"] <= m["cpu_s"], "invalid timing")
         if arm == "bare":
-            check(a["b_c"] == a["shuffled"] and "ablation" not in a and "initial_head" not in a,
-                  "bare intervention must be identity")
+            check(a["a_after_b_off"] == a["a_after_b"] and "initial_draw" not in a,
+                  "bare head-off must be identity")
         else:
             validate_head(a)
 
@@ -88,7 +91,7 @@ def validate_wave(wave, index, jobs, cpus, local):
 def matched(waves, cpus, local):
     jobs = list(schedule(local))
     check(len(jobs) == len(waves), "incomplete run")
-    seeds = (pilot.PILOT_SEED,) if local else pilot.SEEDS
+    seeds = (pilot.PILOT_SEED,) if local else SEEDS
     groups = {s: {} for s in seeds}
     for w, (index, assignments) in zip(waves, jobs, strict=True):
         validate_wave(w, index, assignments, cpus, local)
@@ -98,38 +101,47 @@ def matched(waves, cpus, local):
         check(set(group) == set(ARMS), "incomplete triple")
         for field in ("initial", "rng"):
             check(len({a[field] for a in group.values()}) == 1, "unmatched " + field)
-        f, t = group["frozen"], group["trained"]
-        for field in ("initial_head", "initial_head_bits", "extra_rng"):
+        f, t = group["fixed"], group["trained"]
+        for field in ("initial_draw", "initial_scales", "extra_rng"):
             check(f[field] == t[field], "unmatched " + field)
-        check(f["losses"][0] == t["losses"][0], "different initial forward")
+        # The fixed table replaces the original draw before the first forward.
+        check(f["initial_head_bits"] != t["initial_head_bits"], "expected distinct head tables")
     check(len({g["bare"]["initial"] for g in groups.values()}) == len(seeds), "repeated initial state")
     return list(groups.values())
 
 
 def scores(a):
     n = len(a["a_after_a"])
-    loss, shuffled = fmean(a["b_c"]), fmean(a["shuffled"])
+    loss = fmean(a["b_c"])
     after_a, after_b = fmean(a["a_after_a"]), fmean(a["a_after_b"])
-    return dict(loss=loss, persuasion=fmean(a["b_c"][:n]), alice=fmean(a["b_c"][n:]),
-                emma_after_a=after_a, emma_after_b=after_b, forgetting=after_b-after_a,
-                shuffled=shuffled, shuffle_cost=shuffled-loss)
+    result = dict(loss=loss, persuasion=fmean(a["b_c"][:n]), alice=fmean(a["b_c"][n:]),
+                  emma_after_a=after_a, emma_after_b=after_b, forgetting=after_b-after_a,
+                  emma_after_b_off=fmean(a["a_after_b_off"]))
+    if a["arm"] == "trained":
+        result["distant_off"] = fmean(a["distant_off"])
+    if a["pilot"]:
+        shuffled = loss if a["arm"] == "bare" else fmean(a["shuffled"])
+        result.update(shuffled=shuffled, shuffle_cost=shuffled-loss)
+    return result
 
 
 def contrasts(bpb):
-    bare, frozen, trained = (bpb[a] for a in ARMS)
+    bare, fixed, trained = (bpb[a] for a in ARMS)
     return dict(gain_vs_bare=bare["loss"]-trained["loss"],
-                gain_vs_frozen=frozen["loss"]-trained["loss"],
-                shuffle_advantage=trained["shuffle_cost"]-frozen["shuffle_cost"],
-                emma_penalty=trained["emma_after_b"]-bare["emma_after_b"],
+                gain_vs_fixed=fixed["loss"]-trained["loss"],
+                distant_off_cost=trained["distant_off"]-trained["loss"],
+                emma_penalty_off=trained["emma_after_b_off"]-bare["emma_after_b_off"],
+                emma_penalty_on=trained["emma_after_b"]-bare["emma_after_b"],
                 excess_forgetting=trained["forgetting"]-bare["forgetting"])
 
 
-def within_cost(timing):
-    return all(positive(timing[k]) and timing[k] <= COST for k in ("mean_ratio", "mean_of_ratios"))
+def within_cost(step, forward):
+    return all(positive(x) and x <= COST for x in
+               (step["mean_ratio"], step["mean_of_ratios"], forward["mean_ratio"]))
 
 
-def rule(intervals, timing):
-    for k in (*PRIMARY, "shuffle_advantage", "emma_penalty"):
+def rule(intervals, step, forward):
+    for k in (*PRIMARY, "distant_off_cost", "emma_penalty_off"):
         lo, hi = intervals[k]["lower"], intervals[k]["upper"]
         check(-float("inf") < lo <= hi < float("inf"), "invalid confidence bounds")
     # KILL takes precedence even if the other interval straddles the line.
@@ -137,11 +149,11 @@ def rule(intervals, timing):
         return "KILL"
     if any(intervals[k]["lower"] < LINE for k in PRIMARY):
         return "DROP_BOUND_CROSSES"
-    if intervals["shuffle_advantage"]["lower"] <= 0:
+    if intervals["distant_off_cost"]["lower"] < DISTANT_MIN:
         return "DROP_ATTRIBUTION"
-    if intervals["emma_penalty"]["upper"] > GUARD:
+    if intervals["emma_penalty_off"]["upper"] > GUARD:
         return "DROP_GUARD"
-    if not within_cost(timing):
+    if not within_cost(step, forward):
         return "DROP_COST"
     return "PASS"
 
@@ -154,18 +166,19 @@ def summarize(waves, cpus, *, local):
     def timing(base, treatment, field):
         return costs([dict(control=g[base], treatment=g[treatment]) for g in groups], field)
     result = {key: {f"{b}_vs_{a}": timing(a, b, field) for a, b in
-                    (("bare", "trained"), ("bare", "frozen"), ("frozen", "trained"))}
+                    (("bare", "trained"), ("bare", "fixed"), ("fixed", "trained"))}
               for key, field in (("step", "step_ns"), ("forward", "forward_ns"))}
     result.update(peak_bytes=max(w["resources"]["peak_bytes"] for w in waves),
                   cpu_s=sum(w["resources"]["cpu_s"] for w in waves),
                   wall_s=sum(w["resources"]["wall_s"] for w in waves),
-                  frozen_updates=sum(g["frozen"]["head_updates"] for g in groups))
-    step = result["step"]["trained_vs_bare"]
+                  fixed_updates=sum(g["fixed"]["head_updates"] for g in groups),
+                  fixed_scale_updates=sum(g["fixed"]["scale_updates"] for g in groups))
+    step, forward = (result[k]["trained_vs_bare"] for k in ("step", "forward"))
     if local:
         return dict(result, bpb=rows[0], contrasts=deltas[0], verdict="PILOT_ONLY",
-                    pilot_cost_and_loss=within_cost(step) and all(deltas[0][k] > 0 for k in PRIMARY))
+                    pilot_cost_and_loss=within_cost(step, forward) and all(deltas[0][k] > 0 for k in PRIMARY))
     intervals = {k: bounds([d[k] for d in deltas]) for k in deltas[0]}
     means = {arm: {k: fmean(row[arm][k] for row in rows) for k in rows[0][arm]} for arm in ARMS}
-    verdict = rule(intervals, step)
+    verdict = rule(intervals, step, forward)
     return dict(result, bpb=means, intervals=intervals, verdict=verdict,
                 action="ADVANCE" if verdict == "PASS" else "STOP")

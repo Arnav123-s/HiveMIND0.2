@@ -1,4 +1,5 @@
-from copy import deepcopy
+import ast
+import inspect
 
 import pytest
 
@@ -6,47 +7,63 @@ from training.experiments.k20c import run
 from training.experiments.k20c.test_decision import fixtures
 
 
-def test_xeon_margin_uses_one_slowdown_and_all_96_arms():
+def test_uniform_margin_includes_setup():
     waves = fixtures(True)
-    pair, frozen = waves
+    pair, fixed = waves
     pair["resources"].update(wall_s=55., cpu_s=100.)
-    frozen["resources"].update(wall_s=50., cpu_s=49.)
+    fixed["resources"].update(wall_s=50., cpu_s=49.)
     pair["arms"][0]["eval_cpu_s"] = 2.
     pair["arms"][1]["eval_cpu_s"] = 4.
-    frozen["arms"][0]["eval_cpu_s"] = 4.
-    slow = run.projection(waves, 2)
-    assert slow["wall_s"] == 60 + 2*1.25*(32*(55+30) + 16*(50+40))
-    assert slow["cpu_s"] == 60 + 2*1.25*(32*(100+30) + 32*(49+20))
-    assert slow["arm_s"] == 2*1.25*90
-    for k in slow:
-        assert slow[k] < run.LIMITS[k]
-    # Double raw times on a simulated 2.20 GHz target, including extra panel CPU.
-    slower = deepcopy(waves)
-    for wave in slower:
-        for k in ("wall_s", "cpu_s"):
-            wave["resources"][k] *= 2
-        for a in wave["arms"]:
-            if "eval_cpu_s" in a:
-                a["eval_cpu_s"] *= 2
-    assert run.projection(slower) == slow
+    fixed["arms"][0]["eval_cpu_s"] = 4.
+    setup = run.setup_time(dict(wall_s=105., cpu_s=149.), dict(wall_s=111., cpu_s=152.))
+    local = run.projection(waves, setup)
+    # Two fixed workers, with peer contention floor and serial extra wall.
+    assert local["wall_s"] == 60 + 1.25*(32*(55+30) + 16*(55+40))
+    assert local["cpu_s"] == 60 + 1.25*(32*(100+30) + 16*(100+40))
+    assert local["arm_s"] == 1.25*95 and local["setup_s"] == 1.25*6
+    assert run.HOST_MARGIN >= 2.2
+    assert set(local) == set(run.LIMITS) == {"cpu_s", "wall_s", "arm_s", "setup_s"}
+    for k, value in run.stressed(local).items():
+        assert value == run.HOST_MARGIN * local[k] <= run.LIMITS[k]
+    fixed["resources"].update(wall_s=60., cpu_s=58.)
+    slower = run.projection(waves, setup)
+    assert slower["cpu_s"] == local["cpu_s"] + 1.25*16*16
+    assert slower["wall_s"] == local["wall_s"] + 1.25*16*5
+    assert slower["arm_s"] == 1.25*100
 
 
 def admitted():
-    return dict(host=dict(processor="AMD EPYC"), pilot=dict(pilot_cost_and_loss=True),
-                scale=dict(step=dict(mean_ratio=1.08, mean_of_ratios=1.08)),
-                projected=dict(run.LIMITS), projected_2x=dict(run.LIMITS))
+    return dict(pilot=dict(pilot_cost_and_loss=True),
+                scale=dict(step=dict(mean_ratio=1.08, mean_of_ratios=1.08),
+                           forward=dict(mean_ratio=1.08)),
+                projected={k: limit / run.HOST_MARGIN for k, limit in run.LIMITS.items()})
 
 
-@pytest.mark.parametrize("k", ["wall_s", "cpu_s", "arm_s"])
+def test_admission_independent_of_host():
+    # Admission must work with no machine fields. Disallow CPU-name probes
+    # and literal vendor tests in the entire projection/admission path.
+    for fn in (run.admit, run.projection, run.stressed):
+        tree = ast.parse(inspect.getsource(fn))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert not any(s in node.value.lower() for s in ("epyc", "xeon", "processor", "host"))
+            if isinstance(node, ast.Name):
+                assert node.id not in ("host", "platform", "socket", "os")
+    run.admit(admitted())
+    for name in ("AMD EPYC", "Intel Xeon 2.20GHz", "unknown", ""):
+        result = dict(admitted(), host=dict(processor=name))
+        run.admit(result)
+        result["projected"]["wall_s"] += 1.
+        with pytest.raises(ValueError, match="wall_s"):
+            run.admit(result)
+
+
+@pytest.mark.parametrize("k", ["wall_s", "cpu_s", "arm_s", "setup_s"])
 def test_admission_enforces_each_absolute_limit(k):
     result = admitted()
     run.admit(result)
-    result["projected_2x"][k] += 1
-    with pytest.raises(ValueError, match=k):
-        run.admit(result)
-    result["host"] = dict(processor="Intel Xeon 2.20GHz")
-    run.admit(result)
-    result["projected"][k] += 1
+    result["projected"][k] += .001
+    assert result["projected"][k] < run.LIMITS[k]
     with pytest.raises(ValueError, match=k):
         run.admit(result)
 
@@ -56,15 +73,33 @@ def test_cost_cannot_be_waived():
     result["pilot"]["pilot_cost_and_loss"] = False
     with pytest.raises(ValueError, match="pilot"):
         run.admit(result)
-    result = admitted()
-    result["scale"]["step"]["mean_ratio"] = 1.081
-    with pytest.raises(ValueError, match="scale"):
-        run.admit(result)
+    for k in ("step", "forward"):
+        result = admitted()
+        result["scale"][k]["mean_ratio"] = 1.081
+        with pytest.raises(ValueError, match="scale"):
+            run.admit(result)
+
+
+def test_scale_probe_checks_forward(tmp_path, monkeypatch):
+    machine = dict(cpus=[0, 1])
+    folder = tmp_path / "scale"
+    folder.mkdir()
+    plan = dict(sources=run.base.source_hashes(), archive=run.data.SHA256, **machine)
+    for name in ("plan", "scale", "native"):
+        run.put(folder, name, plan if name == "plan" else {}, run.key(plan))
+    scale = admitted()["scale"]
+    monkeypatch.setattr(run.base, "verify_scale", lambda *_: scale)
+    run.scale_check(tmp_path, machine)
+    scale["forward"]["mean_ratio"] = 1.08001
+    with pytest.raises(ValueError, match="scale overhead"):
+        run.scale_check(tmp_path, machine)
 
 
 def test_screen_requires_enclosing_clocks():
     summary = dict(wall_s=30., cpu_s=55.)
     run.check_totals(summary, dict(wall_s=32., cpu_s=55.2))
+    with pytest.raises(ValueError, match="setup"):
+        run.check_totals(summary, dict(wall_s=90.01, cpu_s=55.2))
     for k in summary:
         for invalid in (summary[k]-1, run.LIMITS[k]+1):
             with pytest.raises(ValueError, match=k):
@@ -79,12 +114,22 @@ def test_reject_changed_plan_even_if_rehashed(tmp_path):
         run.read_plan(tmp_path)
 
 
-def test_preflight_must_include_real_freeze_test_and_no_skips(tmp_path):
+def test_preflight_must_include_every_protocol_assertion_and_no_skips(tmp_path):
     path = tmp_path / "preflight.xml"
-    for test in ("", '<testcase name="test_frozen_zero_updates_full_run"><skipped/></testcase>'):
-        path.write_text('<testsuite><testcase classname="k20b"/>' + test + '</testsuite>')
+    base = '<testcase classname="k20b"/>'*49 + '<testcase classname="k20c"/>'*60
+    cases = {name: f'<testcase classname="k20c" name="{name}"/>' for name in run.REQUIRED_TESTS}
+    def write(body):
+        path.write_text("<testsuite>" + base + body + "</testsuite>")
+    all_cases = "".join(cases.values())
+    write(all_cases)
+    run.check_tests(tmp_path)
+    for case in cases.values():
+        write(all_cases.replace(case, ""))
         with pytest.raises(ValueError, match="preflight"):
             run.check_tests(tmp_path)
+    write(all_cases + "<testcase><skipped/></testcase>")
+    with pytest.raises(ValueError, match="preflight"):
+        run.check_tests(tmp_path)
 
 
 def test_verify_synthetic_receipts_offline(tmp_path):
@@ -93,9 +138,9 @@ def test_verify_synthetic_receipts_offline(tmp_path):
     root.mkdir()
     plan = dict(host=dict(cpus=[0, 1]), build="a"*64)
     result["plan"] = plan["build"]
-    for name in ("pilot", "preflight"):
+    for name in ("pilot", "preflight", "pilot-totals"):
         run.put(tmp_path, name, {}, result["plan"])
-        plan[name] = run.key({})
+        plan["timing" if name == "pilot-totals" else name] = run.key({})
     p = run.key(plan)
     run.put(root, "plan", plan, p)
     for i, w in enumerate(fixtures()):
