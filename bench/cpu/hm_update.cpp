@@ -3,6 +3,8 @@
 #include "hm_simd.h"
 
 #include <cstddef>
+#include <algorithm>
+#include <cstring>
 #if defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>
 #define HM_AVX_TARGET __attribute__((target("avx512f")))
@@ -227,6 +229,77 @@ extern "C" int hm_vote_rows(uint8_t* bits, int8_t* evidence, const float* vote,
                           k, gamma, eta, scale);
     }
     return flips;
+#else
+    return -2;
+#endif
+}
+
+#ifdef HM_AVX_TARGET
+namespace {
+// PyTorch CPU FP32 uniform draws take the low 24 bits of each tempered
+// MT19937 word. Keep the single stream serial across tiles. Only vectorize
+// independent words within the two ranges of the in-place twist.
+constexpr int N = 624, M = 397;
+
+HM_AVX_TARGET void twist(uint32_t* x) {
+    auto next = [](uint32_t hi, uint32_t lo, uint32_t far) {
+        uint32_t pair = (hi & 0x80000000u) | (lo & 0x7fffffffu);
+        return far ^ (pair >> 1) ^ ((0u - (lo & 1u)) & 0x9908b0dfu);
+    };
+    for (int i = 0; i < N-M; ++i)
+        x[i] = next(x[i], x[i+1], x[i+M]);
+    for (int i = N-M; i < N-1; ++i)
+        x[i] = next(x[i], x[i+1], x[i+M-N]);
+    x[N-1] = next(x[N-1], x[0], x[M-1]);
+}
+
+HM_AVX_TARGET void uniform_words(const uint32_t* x, float* out, int count) {
+    for (int i = 0; i < count; ++i) {
+        uint32_t v = x[i];
+        v ^= v >> 11;
+        v ^= (v << 7) & 0x9d2c5680u;
+        v ^= (v << 15) & 0xefc60000u;
+        v ^= v >> 18;
+        out[i] = float(v & 0xffffffu) * 0x1p-24f;
+    }
+}
+} // namespace
+#endif
+
+extern "C" int hm_uniform_tile(uint8_t* state, int bytes, float* out, int count) {
+    if (!state || bytes != 5056 || !out || count <= 0) return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    // Work on a get_state() copy, never on a live Generator. The legacy
+    // little-endian serialization uses 64-bit slots for 32-bit MT words.
+    // Leave seed, seeded flag and all cached normal variates untouched.
+    uint32_t left;
+    uint64_t cursor, words[N];
+    std::memcpy(&left, state+8, sizeof(left));
+    std::memcpy(&cursor, state+16, sizeof(cursor));
+    std::memcpy(words, state+24, sizeof(words));
+    if (cursor > N || left != (cursor ? N+1-cursor : 1)) return -1;
+    alignas(64) uint32_t x[N];
+    for (int i = 0; i < N; ++i) x[i] = uint32_t(words[i]);
+    int pos = cursor ? int(cursor) : N;
+    while (count) {
+        if (pos == N) {
+            twist(x);
+            pos = 0;
+        }
+        const int take = std::min(count, N-pos);
+        uniform_words(x+pos, out, take);
+        pos += take;
+        out += take;
+        count -= take;
+    }
+    cursor = pos;
+    left = N+1-pos;
+    for (int i = 0; i < N; ++i) words[i] = x[i];
+    std::memcpy(state+8, &left, sizeof(left));
+    std::memcpy(state+16, &cursor, sizeof(cursor));
+    std::memcpy(state+24, words, sizeof(words));
+    return 0;
 #else
     return -2;
 #endif

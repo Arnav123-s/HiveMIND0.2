@@ -295,11 +295,9 @@ class FullModel(train.BiVote):
             return super()._cast_votes(i, gv, eta)
         if self.tau != 64 or train.LOCKED["reset"] != 32:
             raise ValueError("unexpected S-W12 thresholds")
-        rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-        random = torch.rand(gv.shape, generator=self.rng, device=gv.device)
         gamma = 1 - self.margin_scale * (1 - self.gamma)
-        return self.kernels.vote(self.bits[i], self.evid[i], gv.contiguous(), rms, random,
-                                 gamma, eta * self.eta_mult[i], self.margin_scale)
+        return self.kernels.tiled_vote(self.bits[i], self.evid[i], gv, self.rng,
+                                       gamma, eta * self.eta_mult[i], self.margin_scale)
 
     def _orthogonalize(self, i, g):
         start = time.perf_counter()

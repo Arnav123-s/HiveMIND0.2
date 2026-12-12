@@ -11,6 +11,9 @@ int hm_install_rows(const uint8_t* bits, const float* alpha, const float* beta,
 int hm_mask_gradient(const uint8_t* bits, const float* gradient, float* out,
                      int rows, int cols, int threads, int backend);
 
+// S-W18. Advance a checked copy of the Torch CPU RNG state by count FP32 draws.
+int hm_uniform_tile(uint8_t* state, int bytes, float* out, int count);
+
 // S-W12 AVX-512. In-place int8 evidence, tau=64, reset=32. Returns flips
 // or a negative error. gamma includes leak compensation and eta the governor.
 int hm_vote_rows(uint8_t* bits, int8_t* evidence, const float* vote,
