@@ -50,6 +50,8 @@ Read `engine.plan().decode` and `engine.plan().prefill` for the selected setting
   lower quintile for longer series to reduce scheduler noise. On uneven
   L2 groups, rotate smaller decode teams and check both compact and spread
   prefill placements on temporary threads. Use the slower prefill estimate.
+  On uneven caches, allow four visits before pruning prefill finalists so
+  each placement can be checked twice within the time budget.
   Within 4% prefer more workers for prefill, which also parallelizes
   attention. Within 1% prefer fewer workers for decode. Stop scheduling
   probes after 1.5 s.

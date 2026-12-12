@@ -337,8 +337,11 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
                 if (group.size() < 2) continue;
                 std::reverse(group.begin(), group.end());
                 for (auto* t : group) sample(*t);
-                if (pass == 0) {
-                    // Discard clear losers only after a second placement.
+                // Recheck each prefill placement before pruning. A single
+                // slow visit can otherwise eliminate a winning configuration.
+                const bool mixed = cpu.private_workers > 0 && cpu.private_workers < cpu.workers;
+                const int confirm = group.front()->prefill && mixed ? 2 : 0;
+                if (pass == confirm) {
                     auto* leader = *std::min_element(group.begin(), group.end(), faster);
                     const double cutoff = leader->latency() * 1.25;
                     group.erase(std::remove_if(group.begin(), group.end(),

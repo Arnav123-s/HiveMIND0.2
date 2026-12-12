@@ -73,6 +73,16 @@ int main() {
     for (const auto& mode : probes)
         for (int n = 1; n <= 4; ++n) assert(mode[n] >= 4);
 
+    // An entire early round may stall. Both placements of the best
+    // prefill candidate start out slow, then consistently beat the rest.
+    int visits = 0;
+    auto delayed = tune(uneven, ExecBackend::Scalar, "delayed", [&](Choice c, bool prefill) {
+        const bool contender = prefill && c.threads == 3;
+        const int ms = contender ? (++visits <= 8 ? 8 : 1) : 4;
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    });
+    assert(delayed.prefill.threads == 3 && delayed.seconds < 2);
+
     // A vector-free two-core process still needs independent thread tuning.
     auto scalar = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
         assert(c.backend == ExecBackend::Scalar);
