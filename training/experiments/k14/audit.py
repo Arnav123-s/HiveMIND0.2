@@ -151,12 +151,16 @@ def check_seed(directory, seed, worker, archive, *, pilot):
     }
 
 
-def check_phase(directory, seed, arm, streams, shared, pilot):
+def check_phase(directory, seed, arm, streams, shared, pilot, *,
+                events=None, probe_keys=None, books=4):
     """Consume the exact event sequence, including the short timing-only B prefix."""
     short = pilot and arm in "RLF"
     tick, flips = (0, 0) if arm == "A" else (400, shared["flips"])
     replay = c.Replay(seed, "F" if arm == "A" else arm)
-    rows = iter(
+    # Other protocols can supply a validated fork prefix, stop after B and
+    # request a subset of probes. The K14 path always checks its entire log.
+    require(books in (2, 4) and (books == 4 or probe_keys is not None), "audit horizon")
+    rows = iter(events) if events is not None else iter(
         json.loads(line)
         for line in (directory / f"{arm}.jsonl").read_text().splitlines()
     )
@@ -200,6 +204,8 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
         )
 
     def probe(key, stage=None):
+        if probe_keys is not None and key not in probe_keys:
+            return
         row = event("probe")
         require(row["key"] == key and key not in probes, "panel order")
         check_state(row["state"], stage)
@@ -245,7 +251,7 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
         if arm in "NL":
             prep = close(0, None)
 
-    for j in [0] if arm == "A" else [1] if short else [1, 2, 3]:
+    for j in [0] if arm == "A" else [1] if short else range(1, books):
         task = TASKS[j]
         if j != 1:
             probe("entry_" + task)
@@ -306,7 +312,9 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
             "prep_ns": prep,
         }
     if not short:
-        result = metrics(probes)
+        if probe_keys is not None:
+            require(probes.keys() == shared["probes"].keys() | set(probe_keys), "probe coverage")
+        result = metrics(probes) if probe_keys is None else {}
         # B-D excludes A preparation entirely. The end-to-end charge
         # includes it once for each replay arm, and A's mask for L.
         total = (
@@ -317,6 +325,6 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
             bcd_ns=charge,
             total_ns=total,
             locked=locked,
-            replay_rows=1344 if arm in "RF" else 0,
+            replay_rows=sum(c.STEPS[1:books]) * c.k.REPLAY_DRAW if arm in "RF" else 0,
             flips=flips,
         )
