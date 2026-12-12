@@ -3,6 +3,8 @@
 #include "hm_simd.h"
 
 #include <cstddef>
+#include <algorithm>
+#include <cstring>
 #if defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>
 #define HM_AVX_TARGET __attribute__((target("avx512f")))
@@ -132,6 +134,44 @@ int rows(const uint8_t* bits, const float* a, const float* b, float* out,
     }
     return 0;
 }
+#ifdef HM_AVX_TARGET
+// Keep the PyTorch RMS and random stream. Only independent FP32 lanes are
+// fused here. The engine builds with -ffp-contract=off, including gamma*e.
+HM_AVX_TARGET int vote_row(uint8_t* bits, int8_t* evidence, const float* vote,
+                           float rms, const float* random, int k,
+                           float gamma, float eta, float scale) {
+    int flips = 0;
+    const auto zero = _mm512_setzero_si512();
+    const auto one = _mm512_set1_epi32(1);
+    for (int j = 0; j < k; j += 16) {
+        auto load = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bits+j));
+        auto state = _mm512_cvtepu8_epi32(load);
+        auto prev = _mm512_cvtepi8_epi32(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(evidence+j)));
+        auto neg = _mm512_sub_ps(_mm512_setzero_ps(), _mm512_loadu_ps(vote+j));
+        auto g = _mm512_div_ps(neg, _mm512_set1_ps(rms));
+        g = _mm512_max_ps(_mm512_set1_ps(-3), _mm512_min_ps(_mm512_set1_ps(3), g));
+        auto inc = _mm512_mul_ps(_mm512_set1_ps(eta), _mm512_mul_ps(g, _mm512_set1_ps(scale)));
+        auto val = _mm512_add_ps(_mm512_mul_ps(_mm512_set1_ps(gamma), _mm512_cvtepi32_ps(prev)), inc);
+        auto lo = _mm512_floor_ps(val);
+        auto round_up = _mm512_cmp_ps_mask(_mm512_loadu_ps(random+j), _mm512_sub_ps(val, lo), _CMP_LT_OQ);
+        auto e = _mm512_cvttps_epi32(lo);
+        e = _mm512_mask_add_epi32(e, round_up, e, one);
+        e = _mm512_max_epi32(_mm512_set1_epi32(-127), _mm512_min_epi32(_mm512_set1_epi32(127), e));
+        __mmask16 up = _mm512_cmpeq_epi32_mask(state, zero) &
+                        _mm512_cmpge_epi32_mask(e, _mm512_set1_epi32(64));
+        __mmask16 dn = _mm512_cmpeq_epi32_mask(state, one) &
+                        _mm512_cmple_epi32_mask(e, _mm512_set1_epi32(-64));
+        flips += __builtin_popcount(up | dn);
+        state = _mm512_mask_xor_epi32(state, up | dn, state, one);
+        e = _mm512_mask_set1_epi32(e, up, 32);
+        e = _mm512_mask_set1_epi32(e, dn, -32);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(bits+j), _mm512_cvtepi32_epi8(state));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(evidence+j), _mm512_cvtepi32_epi8(e));
+    }
+    return flips;
+}
+#endif
 } // namespace
 
 extern "C" int hm_install_rows(const uint8_t* bits, const float* alpha, const float* beta,
@@ -168,6 +208,97 @@ extern "C" int hm_prefix_mm(const float* x, const uint8_t* raw, const float* alp
 #ifdef HM_AVX_TARGET
     if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
     project<192, true>(x, nullptr, y, 1024, n, k, threads, raw, alpha, beta);
+    return 0;
+#else
+    return -2;
+#endif
+}
+
+extern "C" int hm_vote_rows(uint8_t* bits, int8_t* evidence, const float* vote,
+                            const float* rms, const float* random, int n, int k,
+                            int threads, float gamma, float eta, float scale) {
+    if (!bits || !evidence || !vote || !rms || !random || n <= 0 || k <= 0 ||
+        k % 16 || n > 3072 || k > 3072 || threads <= 0) return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    int flips = 0;
+#pragma omp parallel for num_threads(threads) schedule(static) reduction(+:flips)
+    for (int row = 0; row < n; ++row) {
+        int pos = row*k;
+        flips += vote_row(bits+pos, evidence+pos, vote+pos, rms[row], random+pos,
+                          k, gamma, eta, scale);
+    }
+    return flips;
+#else
+    return -2;
+#endif
+}
+
+#ifdef HM_AVX_TARGET
+namespace {
+// PyTorch CPU FP32 uniform draws take the low 24 bits of each tempered
+// MT19937 word. Keep the single stream serial across tiles. Only vectorize
+// independent words within the two ranges of the in-place twist.
+constexpr int N = 624, M = 397;
+
+HM_AVX_TARGET void twist(uint32_t* x) {
+    auto next = [](uint32_t hi, uint32_t lo, uint32_t far) {
+        uint32_t pair = (hi & 0x80000000u) | (lo & 0x7fffffffu);
+        return far ^ (pair >> 1) ^ ((0u - (lo & 1u)) & 0x9908b0dfu);
+    };
+    for (int i = 0; i < N-M; ++i)
+        x[i] = next(x[i], x[i+1], x[i+M]);
+    for (int i = N-M; i < N-1; ++i)
+        x[i] = next(x[i], x[i+1], x[i+M-N]);
+    x[N-1] = next(x[N-1], x[0], x[M-1]);
+}
+
+HM_AVX_TARGET void uniform_words(const uint32_t* x, float* out, int count) {
+    for (int i = 0; i < count; ++i) {
+        uint32_t v = x[i];
+        v ^= v >> 11;
+        v ^= (v << 7) & 0x9d2c5680u;
+        v ^= (v << 15) & 0xefc60000u;
+        v ^= v >> 18;
+        out[i] = float(v & 0xffffffu) * 0x1p-24f;
+    }
+}
+} // namespace
+#endif
+
+extern "C" int hm_uniform_tile(uint8_t* state, int bytes, float* out, int count) {
+    if (!state || bytes != 5056 || !out || count <= 0) return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    // Work on a get_state() copy, never on a live Generator. The legacy
+    // little-endian serialization uses 64-bit slots for 32-bit MT words.
+    // Leave seed, seeded flag and all cached normal variates untouched.
+    uint32_t left;
+    uint64_t cursor, words[N];
+    std::memcpy(&left, state+8, sizeof(left));
+    std::memcpy(&cursor, state+16, sizeof(cursor));
+    std::memcpy(words, state+24, sizeof(words));
+    if (cursor > N || left != (cursor ? N+1-cursor : 1)) return -1;
+    alignas(64) uint32_t x[N];
+    for (int i = 0; i < N; ++i) x[i] = uint32_t(words[i]);
+    int pos = cursor ? int(cursor) : N;
+    while (count) {
+        if (pos == N) {
+            twist(x);
+            pos = 0;
+        }
+        const int take = std::min(count, N-pos);
+        uniform_words(x+pos, out, take);
+        pos += take;
+        out += take;
+        count -= take;
+    }
+    cursor = pos;
+    left = N+1-pos;
+    for (int i = 0; i < N; ++i) words[i] = x[i];
+    std::memcpy(state+8, &left, sizeof(left));
+    std::memcpy(state+16, &cursor, sizeof(cursor));
+    std::memcpy(state+24, words, sizeof(words));
     return 0;
 #else
     return -2;

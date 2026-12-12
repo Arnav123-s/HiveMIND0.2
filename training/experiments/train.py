@@ -330,7 +330,6 @@ class BiVote:
         self.step_n += 1
         frac = min(1.0, self.step_n / self.total) if self.total else min(1.0, max(0.0, done))
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
-        R = LOCKED["reset"]
         # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
             if self.fast_ns3:
@@ -351,35 +350,13 @@ class BiVote:
                     continue
                 st = self.bits[i]
                 self._row_gradients(i, g)
-                gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
-                rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-                gt = (-gv / rms).clamp(-3, 3)
-                if self.margin_scale is None:
-                    val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
-                else:
-                    # After NS-3 and clipping, slow the leak and scale the vote together.
-                    scale = self.margin_scale
-                    gamma_t = 1 - scale * (1 - self.gamma)
-                    val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
-                # Release projection-sized vote buffers before stochastic
-                # rounding and the next layer's Newton-Schulz iteration.
-                del gv, gt
-                fl = torch.floor(val)
-                sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
-                           < (val - fl)).float()
-                e = sr.clamp(-127, 127).to(torch.int8)
-                del val, fl, sr
-                up = (st == 0) & (e >= self.tau)
-                dn = (st == 1) & (e <= -self.tau)
-                self.bits[i] = torch.where(up, torch.ones_like(st),
-                                           torch.where(dn, torch.zeros_like(st), st))
-                e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
-                self.evid[i] = e
+                count = self._cast_votes(
+                    i, votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"]), eta)
                 if self.fast_sync:
-                    counts.append((up | dn).sum())
+                    counts.append(count)
                     active.append(i)
                     continue
-                nf = int((up | dn).sum())
+                nf = int(count)
                 self.flips += nf
                 rho = nf / st.numel()
                 if rho > 0.015:
@@ -397,6 +374,33 @@ class BiVote:
                     elif rho < 1e-5 and done > 0.2:
                         self.eta_mult[i] *= 1.05
         self._adam_install()
+
+    def _cast_votes(self, i, gv, eta):
+        st, R = self.bits[i], LOCKED["reset"]
+        rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
+        gt = (-gv / rms).clamp(-3, 3)
+        if self.margin_scale is None:
+            val = self.gamma * self.evid[i].float() + eta * self.eta_mult[i] * gt
+        else:
+            # After NS-3 and clipping, slow the leak and scale the vote together.
+            scale = self.margin_scale
+            gamma_t = 1 - scale * (1 - self.gamma)
+            val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
+        # Release projection-sized vote buffers before stochastic
+        # rounding and the next layer's Newton-Schulz iteration.
+        del gv, gt
+        fl = torch.floor(val)
+        sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
+                   < (val - fl)).float()
+        e = sr.clamp(-127, 127).to(torch.int8)
+        del val, fl, sr
+        up = (st == 0) & (e >= self.tau)
+        dn = (st == 1) & (e <= -self.tau)
+        self.bits[i] = torch.where(up, torch.ones_like(st),
+                                   torch.where(dn, torch.zeros_like(st), st))
+        e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
+        self.evid[i] = e
+        return (up | dn).sum()
 
     def _row_gradients(self, i, g):
         # Always use the raw gradient and the bits from this step's forward.

@@ -118,6 +118,18 @@ class AnchoredLastBlock(LastBlock):
     def __init__(self, model, seed, *, control=False, kernels=None, low_ram=False):
         self.low_ram = low_ram
         self.kernels = kernels
+        # Only the low-memory voting control needs S-W18. The dense
+        # control stays independent and the persistent path elides votes.
+        self.voter = None
+        if low_ram and control:
+            from update_kernels import UpdateKernels
+            try:
+                native = UpdateKernels("auto")
+            except OSError:
+                pass  # Optional native library absent. Use Torch below.
+            else:
+                if native.backend == "avx512" and hasattr(native.lib, "hm_vote_rows"):
+                    self.voter = native
         # The verified loader restores every layer right after construction.
         # Avoid installing a second, temporary copy of all four projections.
         self._restoring = kernels is not None or low_ram
@@ -152,6 +164,14 @@ class AnchoredLastBlock(LastBlock):
         if not hasattr(self, "anchors"):
             self.bind_base()
         super().begin()
+
+    def _cast_votes(self, i, gv, eta):
+        if (self.voter is None or gv.shape[1] % 16 or max(gv.shape) > 3072
+                or self.tau != 64 or train.LOCKED["reset"] != 32):
+            return super()._cast_votes(i, gv, eta)
+        gamma = 1 - self.margin_scale * (1 - self.gamma)
+        return self.voter.tiled_vote(self.bits[i], self.evid[i], gv, self.rng,
+                                     gamma, eta * self.eta_mult[i], self.margin_scale)
 
     def _row_gradients(self, i, g):
         if i == 0:

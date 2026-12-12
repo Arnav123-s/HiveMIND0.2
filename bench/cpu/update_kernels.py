@@ -8,6 +8,80 @@ import torch
 from p3_engine import BACKENDS, NativeLibrary, P3
 
 
+class VoteTiles:
+    """Per-learner scratch. One stream advances strictly in row-major order."""
+
+    elements = 512 * 768
+
+    def __init__(self, lib):
+        self.work = torch.empty(self.elements, dtype=torch.float32)
+        self.rows = torch.empty_like(self.work)
+        self.rms = torch.empty((3072, 1), dtype=torch.float32)
+        self.uniform = getattr(lib, "hm_uniform_tile", None)
+        if self.uniform is not None:
+            self.uniform.argtypes = (C.c_void_p, C.c_int, C.c_void_p, C.c_int)
+            if not self._compatible():
+                self.uniform = None
+
+    def _compatible(self):
+        # Generator serialization isn't a public ABI. Require exact output AND
+        # state across twists and partial blocks before using a private copy.
+        probe = torch.Generator().manual_seed(1709)
+        state = probe.get_state()
+        for size in (1, 623, 4099, 1024):
+            expected = torch.rand(size, generator=probe, dtype=torch.float32)
+            if (self.uniform(state.data_ptr(), state.numel(), self.work.data_ptr(), size)
+                    or not torch.equal(expected, self.work[:size])
+                    or not torch.equal(state, probe.get_state())):
+                return False
+        return True
+
+    @classmethod
+    def slices(cls, n, k):
+        # 512 rows at 768 columns, 128 at 3072. Avoid a singleton tail
+        # whose transpose would change the RMS reduction order.
+        rows = cls.elements // k
+        tile = rows // 64 * 64 or rows or 1
+        start = 0
+        while start < n:
+            end = min(start + tile, n)
+            if tile > 64 and end == n - 1:
+                end -= 64
+            yield slice(start, end)
+            start = end
+
+    def cast(self, vote, bits, evidence, gv, rng, gamma, eta, scale):
+        n, k = bits.shape
+        if (gv.shape != bits.shape or evidence.shape != bits.shape
+                or gv.device.type != "cpu" or gv.dtype != torch.float32
+                or not 0 < n <= 3072 or not 0 < k <= 3072 or k % 16):
+            raise ValueError("invalid vote tile input")
+        state = rng.get_state() if self.uniform is not None else None
+        flips = 0
+        for sl in self.slices(n, k):
+            src = gv[sl]
+            size = src.numel()
+            draws = self.work[:size].view_as(src)
+            rms = self.rms[:len(src)]
+            # NS-3 can return a transpose for tall G. Preserve the square's layout
+            # through mean() to keep PyTorch's reduction order bit-identical.
+            square = draws.view(k, -1).T if gv.stride(0) == 1 else draws
+            torch.square(src, out=square)
+            torch.mean(square, dim=1, keepdim=True, out=rms)
+            rms.sqrt_().clamp_(min=1e-8)
+            # The square is dead now. Refill its storage with this tile's draws.
+            if state is None:
+                torch.rand(src.shape, out=draws, generator=rng)
+            elif self.uniform(state.data_ptr(), state.numel(), draws.data_ptr(), size):
+                raise ValueError("unsupported vote RNG state")
+            if not src.is_contiguous():
+                src = self.rows[:size].view_as(src).copy_(src)
+            flips += vote(bits[sl], evidence[sl], src, rms, draws, gamma, eta, scale)
+        if state is not None:
+            rng.set_state(state)
+        return flips
+
+
 class UpdateKernels:
     def __init__(self, backend):
         native = NativeLibrary()
@@ -19,6 +93,7 @@ class UpdateKernels:
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
         self.frozen = {}
         self.scratch = None
+        self.vote_tiles = None
         self.verified = set()
         self.disabled = set()
         self.fast_prefix = (self.backend == "avx512" and torch.backends.mkl.is_available()
@@ -110,14 +185,45 @@ class UpdateKernels:
         return y
 
     def masked_sum(self, bits, g):
+        # The anchored update has no evidence or RNG draws. Use the same
+        # bounded tiles for its active masked reduction, borrowing the W15
+        # scratch if a previous product already allocated it.
         n, k = bits.shape
-        if self.scratch is None or self.scratch.numel() < n*k:
-            self.scratch = torch.empty(n*k)
-        tmp = self.scratch[:n*k].view(n, k)
-        self._check(self.lib.hm_mask_gradient(
-            self._ptr(bits, (n, k), torch.uint8), self._ptr(g, (n, k)),
-            self._ptr(tmp, (n, k)), n, k, torch.get_num_threads(), BACKENDS[self.backend]))
-        return tmp.sum(1)  # use the identical PyTorch reduction tree
+        if not n or not k:
+            raise ValueError("empty gradient")
+        self._ptr(bits, (n, k), torch.uint8)
+        self._ptr(g, (n, k))
+        size = min(n * k, max(k, VoteTiles.elements))
+        if self.scratch is None or self.scratch.numel() < size:
+            self.scratch = torch.empty(size, dtype=torch.float32)
+        out = g.new_empty(n)
+        for sl in VoteTiles.slices(n, k):
+            rows = sl.stop - sl.start
+            tmp = self.scratch[:rows*k].view(rows, k)
+            self._check(self.lib.hm_mask_gradient(
+                bits[sl].data_ptr(), g[sl].data_ptr(), tmp.data_ptr(),
+                rows, k, torch.get_num_threads(), BACKENDS[self.backend]))
+            torch.sum(tmp, dim=1, out=out[sl])  # preserve PyTorch's row reduction tree
+        return out
+
+    def tiled_vote(self, bits, evidence, gv, rng, gamma, eta, scale):
+        if self.vote_tiles is None:
+            self.vote_tiles = VoteTiles(self.lib)
+        return self.vote_tiles.cast(self.vote, bits, evidence, gv, rng, gamma, eta, scale)
+
+    def vote(self, bits, evidence, vote, rms, random, gamma, eta, scale):
+        n, k = bits.shape
+        if self.backend != "avx512":
+            raise ValueError("native voting requires AVX-512")
+        fn = self.lib.hm_vote_rows
+        fn.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3 + (C.c_float,) * 3
+        count = fn(self._ptr(bits, (n, k), torch.uint8),
+                   self._ptr(evidence, (n, k), torch.int8), self._ptr(vote, (n, k)),
+                   self._ptr(rms, (n, 1)), self._ptr(random, (n, k)),
+                   n, k, torch.get_num_threads(), gamma, eta, scale)
+        if count < 0:
+            self._check(count)
+        return count
 
     def mm(self, a, b):
         """One matrix product. Pack B by the 48 independent output columns."""
