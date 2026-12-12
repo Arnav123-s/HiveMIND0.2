@@ -65,10 +65,14 @@ def capture(model, raw):
 def fixture(seed, mode):
     streams = [random.Random(i).randbytes(c.k.STREAM_END)
                for i in range(2 if mode == "DIAGNOSTIC" else 4)]
+    worker_elapsed = worker.elapsed
     with (
         tempfile.TemporaryDirectory() as tmp,
         patch.dict(os.environ, K13_ARCHIVE="fixture"),
         patch.object(c, "source", lambda archive, i: streams[i]),
+        # Simulated capture can finish before the next process CPU clock tick.
+        # Supply a deterministic CPU sample for this no-learning fixture only.
+        patch.object(worker, "elapsed", lambda start: dict(worker_elapsed(start), cpu_ns=1)),
         patch.object(c, "new_engine", Clock),
         patch.object(c, "update", tick), patch.object(c, "evaluate", evaluate),
         patch.object(distill, "update", tick), patch.object(distill, "capture", capture),
