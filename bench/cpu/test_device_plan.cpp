@@ -83,6 +83,46 @@ int main() {
     });
     assert(delayed.prefill.threads == 3 && delayed.seconds < 2);
 
+    // Uniform masks used to prune after just two visits. Reproduce two
+    // stalled prefill visits without making decode prefer the larger team.
+    int wide_calls = 0;
+    auto uniform = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "uniform", [&](Choice c, bool prefill) {
+        int ms = 3;
+        if (c.threads == 2) ms = prefill && ++wide_calls > 8 ? 1 : 7;
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    });
+    assert(wide_calls >= 16 && uniform.prefill.threads == 2 && uniform.decode.threads == 1);
+
+    // Rank the eventual winner below four alternatives on the first visit.
+    // Include one worker per cache to put five counts in the same screen.
+    int full_calls = 0;
+    auto screened = tune({5, 5, "synthetic", false, 3}, ExecBackend::Scalar, "screen", [&](Choice c, bool prefill) {
+        int ms = 3;
+        if (c.threads == 5) ms = prefill && ++full_calls > 4 ? 1 : 8;
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    });
+    assert(full_calls >= 16 && screened.prefill.threads == 5 && screened.decode.threads < 5);
+
+    // Extra confirmation must not force a wide team past saturation.
+    auto saturated = tune(uneven, ExecBackend::Scalar, "saturated", [](Choice c, bool) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == 2 ? 1 : 4));
+    });
+    assert(saturated.prefill.threads == 2 && saturated.decode.threads == 2);
+
+    // A small probe lead is insufficient to justify sharing the last
+    // private cache for decode. A substantial speedup must still win.
+    for (bool decisive : {false, true}) {
+        auto placement = tune(uneven, ExecBackend::Scalar, decisive ? "gain" : "near",
+                              [&](Choice c, bool prefill) {
+            int us = 4500;
+            if (c.threads == 3) us = 2100;
+            if (c.threads == 4) us = prefill || decisive ? 800 : 2000;
+            std::this_thread::sleep_for(std::chrono::microseconds(us));
+        });
+        assert(placement.prefill.threads == 4);
+        assert(placement.decode.threads == (decisive ? 4 : 3));
+    }
+
     // A vector-free two-core process still needs independent thread tuning.
     auto scalar = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
         assert(c.backend == ExecBackend::Scalar);

@@ -28,13 +28,13 @@ std::string line(const std::string& path) {
     return value;
 }
 
-// Group permitted CPUs by L2. Only vary placement when all logical
-// CPUs correspond to eligible workers, and L2 sharing is asymmetric.
+// Only bind probes if every permitted CPU corresponds to an eligible
+// worker. Group shared caches first for compact and spread placements.
 std::vector<int> probe_cpus(const CpuLimits& cpu) {
     std::vector<int> cpus;
 #ifdef __linux__
     cpu_set_t allowed;
-    if (!cpu.private_workers || cpu.physical != cpu.workers ||
+    if (cpu.physical != cpu.workers ||
         sched_getaffinity(0, sizeof(allowed), &allowed) || CPU_COUNT(&allowed) != cpu.workers)
         return cpus;
 
@@ -250,9 +250,12 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
 
         // Screen on the median of a warmed triplet. With more samples
         // estimate uncontended latency without trusting a single minimum.
-        static double estimate(const std::vector<double>& v) {
+        double estimate(const std::vector<double>& v) const {
             if (v.empty()) return 0;
-            return v[v.size() < 6 ? v.size() / 2 : v.size() / 5];
+            if (v.size() < 6) return v[v.size() / 2];
+            // Short projection chunks are especially sensitive to stalls.
+            // Require at least two fast samples even for the lower decile.
+            return v[std::max<std::size_t>(1, v.size() / (prefill ? 10 : 5))];
         }
         double latency() const {
             return std::max(estimate(times), estimate(spread));
@@ -295,13 +298,14 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     auto sample = [&](Trial& t) {
 #ifdef __linux__
         const int threads = t.choice.threads;
-        if (threads > 1 && threads < int(cpus.size()) && Clock::now() < deadline) {
+        const int n = static_cast<int>(cpus.size());
+        if (threads > 1 && (threads == n || (cpu.private_workers && threads < n)) &&
+                Clock::now() < deadline) {
             // Rotate decode placements. For sustained prefill, require a
             // team to be competitive even when two workers share a cache.
             // A temporary thread keeps the calling team's affinity intact.
             const int visit = t.visits++;
-            const bool spread = t.prefill && visit % 2;
-            const int n = static_cast<int>(cpus.size());
+            const bool spread = t.prefill && threads < n && visit % 2;
             const int offset = t.prefill ? (spread ? n - threads : 0) : visit;
             std::async(std::launch::async, [&] {
                 cpu_set_t mask;
@@ -311,6 +315,17 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
                     CPU_SET(cpus[(offset + pos) % n], &mask);
                 }
                 const bool pinned = !sched_setaffinity(0, sizeof(mask), &mask);
+                if (pinned && t.prefill) {
+                    // A short projection probe can finish before the scheduler
+                    // spreads a new team. Use one worker per permitted CPU.
+                    #pragma omp parallel num_threads(threads)
+                    {
+                        cpu_set_t one;
+                        CPU_ZERO(&one);
+                        CPU_SET(cpus[(offset + omp_get_thread_num()) % n], &one);
+                        sched_setaffinity(0, sizeof(one), &one);
+                    }
+                }
                 measure(t, spread && pinned ? t.spread : t.times);
             }).get();
             return;
@@ -320,32 +335,45 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     };
     if (trials.size() > 2) {
         for (auto& t : trials) sample(t);
-        const auto faster = [](const Trial* a, const Trial* b) {
-            return a->latency() < b->latency();
+        // Decode repeatedly streams weights and synchronizes small teams.
+        // Require a clear measured gain before adding workers that share L2.
+        const auto cost = [&](const Trial* t) {
+            const bool shared = cpu.private_workers && t->choice.threads > cpu.private_workers;
+            return t->latency() * (!t->prefill && shared ? 1.12 : 1.0);
+        };
+        const auto faster = [&](const Trial* a, const Trial* b) {
+            return cost(a) < cost(b);
         };
         std::vector<Trial*> leaders[2];
         for (auto& t : trials)
             if (!t.times.empty()) leaders[t.prefill].push_back(&t);
         for (auto& group : leaders) {
             std::stable_sort(group.begin(), group.end(), faster);
-            if (group.size() > 4) group.resize(4);
+            // One noisy triplet must not screen out an ISA's full prefill
+            // team before it has had a chance to run on a fresh placement.
+            if (group.size() > 4) {
+                group.erase(std::remove_if(group.begin() + 4, group.end(), [&](const Trial* t) {
+                    return !t->prefill || t->choice.threads != cpu.workers;
+                }), group.end());
+            }
         }
         // Revisit both modes in each round. Reverse the order to balance
         // clock drift. Do not spend the entire confirmation budget on decode.
         for (int pass = 0; pass < 10 && Clock::now() < deadline; ++pass) {
-            for (auto& group : leaders) {
+            for (bool prefill : {true, false}) {
+                auto& group = leaders[prefill];
                 if (group.size() < 2) continue;
                 std::reverse(group.begin(), group.end());
                 for (auto* t : group) sample(*t);
-                // Recheck each prefill placement before pruning. A single
-                // slow visit can otherwise eliminate a winning configuration.
-                const bool mixed = cpu.private_workers > 0 && cpu.private_workers < cpu.workers;
-                const int confirm = group.front()->prefill && mixed ? 2 : 0;
-                if (pass == confirm) {
+                // Two early visits can both stall even on a uniform mask.
+                // Confirm prefill on four visits (twice per mixed placement).
+                // After the broad decode screen, spend the remaining
+                // startup budget only on genuinely close decode teams.
+                if (pass == 2 || (!prefill && pass == 0)) {
                     auto* leader = *std::min_element(group.begin(), group.end(), faster);
-                    const double cutoff = leader->latency() * 1.25;
+                    const double cutoff = cost(leader) * (!prefill && pass == 2 ? 1.08 : 1.25);
                     group.erase(std::remove_if(group.begin(), group.end(),
-                        [=](const Trial* t) { return t->latency() > cutoff; }), group.end());
+                        [&](const Trial* t) { return cost(t) > cutoff; }), group.end());
                 }
             }
         }
@@ -353,16 +381,25 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
             const auto& group = leaders[prefill];
             if (group.empty()) continue;
             auto* best = *std::min_element(group.begin(), group.end(), faster);
-            const double tie = best->latency() * (prefill ? 1.04 : 1.01);
-            // Prefill also parallelizes attention and the output head,
-            // which are absent from the projection-only probe.
+            const auto* fastest = best;
+            // A chunk omits parallel attention, GELU and the output head.
+            // Allow modest scaling headroom within the winning prefill ISA,
+            // without trading away a faster backend or biasing decode.
+            const double tie = cost(fastest) * (prefill ? 1.12 : 1.01);
             for (auto* t : group) {
-                if (t->latency() > tie) continue;
+                if (prefill && t->choice.backend != fastest->choice.backend) continue;
+                if (cost(t) > tie) continue;
                 if (prefill ? t->choice.threads > best->choice.threads
                             : t->choice.threads < best->choice.threads)
                     best = t;
             }
             (prefill ? result.prefill : result.decode) = best->choice;
+        }
+        // End with the selected cached step on the calling team, so the
+        // last probe warms the chosen decode path.
+        if (Clock::now() < deadline) {
+            probe(result.decode, false);
+            ++result.probes;
         }
     }
     result.seconds = std::chrono::duration<double>(Clock::now() - start).count();

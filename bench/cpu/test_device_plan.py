@@ -114,6 +114,22 @@ def test_affinity_and_fixed_override(engine, checkpoint, monkeypatch):
     invoke(engine, checkpoint, "--bench-tokens", "513", error="bench-tokens")
 
 
+@pytest.mark.parametrize("backend", ["scalar", "avx2"])
+def test_forced_tuner_confirms_prefill_on_two_workers(engine, checkpoint, monkeypatch, backend):
+    monkeypatch.setenv("OMP_NUM_THREADS", "2")
+    host = invoke(engine, checkpoint, "--threads", "1")
+    if host["worker_limit"] < 2 or (backend == "avx2" and not host["has_avx2"]):
+        pytest.skip("requires two workers and the requested ISA")
+    tuned = invoke(engine, checkpoint, "--eval-backend", backend, "--threads", "auto")
+    expected = "scalar_fallback" if backend == "scalar" else backend
+    assert tuned["decode_backend"] == tuned["prefill_backend"] == expected
+    assert 1 <= tuned["threads_used"] <= 2 and 1 <= tuned["prefill_threads"] <= 2
+    # Four warmed prefill visits per count and two decode visits per count.
+    if tuned["autotune_seconds"] < 1.5:  # a slow host may hit the deadline
+        assert tuned["autotune_probes"] >= 2 * (4 + 2) * 4
+    assert not tuned["autotune_cached"] and tuned["autotune_seconds"] <= 2
+
+
 def test_thread_gate_compares_independent_measurements():
     from device_plan import compare
 
