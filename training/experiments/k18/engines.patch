@@ -1,0 +1,39 @@
+--- a/python/p3_engine.py
++++ b/python/p3_engine.py
+@@ -260,4 +260,5 @@
+                                               expected_packed_sha256=expected_packed_sha256)
+         self.shared = _load_shared(shared_state_path, self.meta, config)
++        self.set_head()
+         # Both original P3 and P3b exports use np.packbits
+         # with its default MSB-first bitorder, after C-order flatten.
+@@ -281,4 +282,15 @@
+             little = raw if bitorder == "little" else BYTE_REVERSE[raw]
+             self.projections.append(PackedLinear(self.native, little, a, b))
++
++    def set_head(self, path=None):
++        """The output projection does not contribute to keys or values."""
++        if path is None:
++            self.head = self.shared["tok.weight"]
++        else:
++            shape = self.config.shared_shapes["tok.weight"]
++            if Path(path).stat().st_size != 4 * self.config.vocab * self.config.dim:
++                raise ExportError("bad output table size")
++            self.head = _float_tensor(np.fromfile(path, dtype="<f4").reshape(shape),
++                                      shape, "head.weight")
+ 
+     def close(self):
+@@ -338,5 +350,5 @@
+             x = self._ln(h, f"blocks.{i}.ln2")
+             h = h+self._proj(4*i+3,F.gelu(self._proj(4*i+2,x)))
+-        logits = F.linear(self._ln(h,"lnf"),self.shared["tok.weight"])
++        logits = F.linear(self._ln(h,"lnf"),self.head)
+         return logits, out_cache if make_cache else None
+ 
+@@ -394,6 +406,6 @@
+     def reference(self, tokens):
+         """Independently execute the pinned dense PyTorch reference forward."""
+-        return self._reference_model()(self._tokens(tokens)).numpy()
++        return F.linear(self._reference_model().hidden(self._tokens(tokens)), self.head).numpy()
+ 
+ 
+ def extract_shared_state(state_dict, packed_path, scales_path, output_path, *,

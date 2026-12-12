@@ -1,0 +1,56 @@
+--- a/cpp/engine.h
++++ b/cpp/engine.h
+@@ -59,2 +59,5 @@
+     void reset_kv_cache();
++    void set_output(std::vector<float> weights);
++    bool empty_cache() const;
++    const float* normalized() const { return ws_ln_.data(); }
+ 
+@@ -86,2 +89,6 @@
+ 
++    std::vector<float> output_;
++    const float* head() const {
++        return output_.empty() ? tok_weight_.data() : output_.data();
++    }
+     std::vector<float> tok_weight_; // [vocab * dim]
+--- a/cpp/engine.cpp
++++ b/cpp/engine.cpp
+@@ -253,2 +253,3 @@
+                                    const EngineConfig& cfg) {
++    output_.clear();
+     cfg_ = cfg;
+@@ -386,2 +387,14 @@
+ 
++void BinaryTransformerEngine::set_output(std::vector<float> weights) {
++    if (!weights.empty() && weights.size() != cfg_.vocab * cfg_.dim)
++        throw std::runtime_error("bad head dimensions");
++    output_.swap(weights);
++}
++
++bool BinaryTransformerEngine::empty_cache() const {
++    auto zero = [](float x) { return x == 0; };
++    return std::all_of(k_cache_.begin(), k_cache_.end(), zero)
++        && std::all_of(v_cache_.begin(), v_cache_.end(), zero);
++}
++
+ void BinaryTransformerEngine::reset_kv_cache() {
+@@ -595,3 +608,3 @@
+ 
+-    // Tied FP32 byte output head: logits = lnf(h) @ tok.weight^T
++    // FP32 output head. The default uses the input embeddings.
+     if (cfg_.num_threads > 1) {
+@@ -599,3 +612,3 @@
+         for (std::size_t v = 0; v < cfg_.vocab; ++v) {
+-            const float* tw = tok_weight_.data() + v * d;
++            const float* tw = head() + v * d;
+             double dot = 0.0;
+@@ -608,3 +621,3 @@
+         for (std::size_t v = 0; v < cfg_.vocab; ++v) {
+-            const float* tw = tok_weight_.data() + v * d;
++            const float* tw = head() + v * d;
+             double dot = 0.0;
+@@ -741,3 +754,3 @@
+         for (std::size_t v = 0; v < cfg_.vocab; ++v) {
+-            const float* tw = tok_weight_.data() + v * d;
++            const float* tw = head() + v * d;
+             double dot = 0.0;
