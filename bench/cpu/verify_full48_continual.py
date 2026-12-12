@@ -1,15 +1,17 @@
-"""Independent readback of S-W12b snapshots and offline scoring on original P3b."""
+"""Independent readback of S-W12b / S-W12c snapshots and offline scoring on original P3b."""
 from hashlib import sha256
 import json
+from pathlib import Path
 from statistics import mean, median
 from time import perf_counter
 
 import bench_full48_continual as run
-from bench_full48_continual import COUNT, THREADS, check, read, stream
+from bench_full48_continual import THREADS, check, read, session_count, stream
 
 
-def verdict(rows, frozen, peak_rss):
-    check(len(rows) == COUNT and [r["session"] for r in rows] == list(range(1, COUNT+1)),
+def verdict(rows, frozen, peak_rss, *, w12c=False):
+    count = session_count(w12c)
+    check(len(rows) == count and [r["session"] for r in rows] == list(range(1, count+1)),
           "need a complete ordered trajectory")
     gains = [r["local_gain_bpb"] for r in rows]
     drifts = [r["held_bpb"] - frozen for r in rows]
@@ -19,13 +21,20 @@ def verdict(rows, frozen, peak_rss):
     rollback_gap = max(r["rollback_error_bpb"] for r in rows)
     improving = sum(g > 0 for g in gains)
     violations = [i for i, d in enumerate(drifts, 1) if d > .015]
-    gates = dict(peak_drift=max(drifts) <= .015, last_gain=gains[-1] >= .001,
-                 median_gain=median(gains) >= .001, reload=reload_gap <= .0005,
-                 rollback=rollback_gap <= .0005, wall=max(times) < 300,
-                 rss=peak_rss < 10_000_000_000, snapshots=max(sizes) <= 1_000_000_000)
-    return dict(verdict="KEEP" if all(gates.values()) else "FAIL", gates=gates,
+    gates = dict(last_gain=gains[-1] >= .001, median_gain=median(gains) >= .001)
+    if w12c:
+        # Numerical lines only. KEEP also requires the separate suite comparison.
+        gates.update(retention=-drifts[-1] >= -.015, improving=improving >= 80,
+                     reload=reload_gap == 0, rollback=rollback_gap == 0,
+                     wall=max(times) <= 15., rss=peak_rss <= 3_000_000_000)
+    else:
+        gates.update(peak_drift=max(drifts) <= .015, reload=reload_gap <= .0005,
+                     rollback=rollback_gap <= .0005, wall=max(times) < 300,
+                     rss=peak_rss < 10_000_000_000, snapshots=max(sizes) <= 1_000_000_000)
+    success = "PASS" if w12c else "KEEP"
+    return dict(verdict=success if all(gates.values()) else "FAIL", gates=gates,
                 sessions=len(rows), median_gain_bpb=median(gains), mean_gain_bpb=mean(gains),
-                last_gain_bpb=gains[-1], improving=improving, improving_fraction=improving/COUNT,
+                last_gain_bpb=gains[-1], improving=improving, improving_fraction=improving/count,
                 gains_ge_0_001=sum(g >= .001 for g in gains), max_gain_bpb=max(gains),
                 min_gain_bpb=min(gains), max_gain_session=gains.index(max(gains))+1,
                 min_gain_session=gains.index(min(gains))+1, peak_drift_bpb=max(drifts),
@@ -45,11 +54,12 @@ def verdict(rows, frozen, peak_rss):
 
 
 def verify_chain(args):
-    rows = [read(args.output / f"cycle-{n:02}.json") for n in range(1, COUNT+1)]
+    count = session_count(args.w12c)
+    rows = [read(args.output / f"cycle-{n:02}.json") for n in range(1, count+1)]
     parent = None
-    check(len({r["pid"] for r in rows}) == COUNT, "expected fresh workers")
+    check(len({r["pid"] for r in rows}) == count, "expected fresh workers")
     for n, row in enumerate(rows, 1):
-        check(row["session"] == n and row["source"] == stream(args.streams, n)[2] and
+        check(row["session"] == n and row["source"] == stream(args.streams, n, args.w12c)[2] and
               row["parent_sha256"] == parent and row["seed"] == 1200+n, "wrong parent or source")
         if n > 1:
             check(rows[n-2]["model_sha256"] == row["incoming_sha256"], "broken restart")
@@ -85,6 +95,7 @@ def verify(args):
     config = read(args.output / "config.json")
     check(config == run.source_info(args), "different benchmark, source or affinity")
     rows = verify_chain(args)
+    count = len(rows)
     root = args.output / "store"
     check(run.usage(root) == rows[-1]["disk"], "store size changed")
     _, manifest, held, info = run.bench.inputs(args.export)
@@ -105,10 +116,10 @@ def verify(args):
         u = run.create(args.export, row["seed"], args.guarded)
         meta = run.reopen(root, i, u)
         check(all(row[k] == v for k, v in meta.items()), "boundary identity mismatch")
-        raw = stream(args.streams, i)[1]
+        raw = stream(args.streams, i, args.w12c)[1]
         local = run.bench.local_bpb(u.model, raw, 0)
         row.update(reopen_bpb=local, reopen_error_bpb=abs(local-row["local_after_bpb"]))
-        if i == COUNT:
+        if i == count:
             # The latest full optimizer checkpoint must reopen independently too.
             fresh = run.create(args.export, row["seed"], args.guarded)
             run.store.restore(root / f"{i:02}.npz", row["checkpoint_sha256"], fresh, raw[:1025])
@@ -122,13 +133,16 @@ def verify(args):
     check(run.usage(root) == rows[-1]["disk"], "store changed during audit")
     run.bench.p3b_inputs(args.export)
     peak = max(run.bench.peak_bytes(), *(r["peak_rss_bytes"] for r in rows))
-    result = verdict(rows, base["held_bpb"], peak)
+    result = verdict(rows, base["held_bpb"], peak, w12c=args.w12c)
+    if args.w12c:
+        result.update(retention_bpb=-result["final_drift_bpb"],
+                      verifier_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
     result.update(config=config, audit_peak_rss_bytes=run.bench.peak_bytes(),
-                  full_reload_checks=COUNT+1, boundary_reopens=COUNT, rollback_checks=COUNT,
+                  full_reload_checks=count+1, boundary_reopens=count, rollback_checks=count,
                   sessions_sha256=run.bench.sha256_file(args.output / "sessions.json"))
     write_json(args.output / "verification.json", result)
     print(json.dumps(result, indent=2, allow_nan=False))
-    return 0 if result["verdict"] == "KEEP" else 1
+    return 0 if all(result["gates"].values()) else 1
 
 
 if __name__ == "__main__":

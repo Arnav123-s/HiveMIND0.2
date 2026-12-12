@@ -99,3 +99,72 @@ def test_boundary_keeps_all_weights_and_resets_only_session_state(tmp_path):
     path.write_bytes(encoded[:-1] + bytes([encoded[-1] ^ 1]))
     with pytest.raises(ValueError, match="bad boundary"):
         run.reopen(tmp_path, 1, fresh())
+
+
+def stress_rows():
+    rows = example() * 4
+    return [dict(r, session=i, held_bpb=.015, wall_s=15., peak_disk={"bytes": 2*10**9},
+                 local_gain_bpb=0. if i <= 20 else .001) for i, r in enumerate(rows, 1)]
+
+
+def test_stress_inclusive_limits_and_final_retention():
+    rows = stress_rows()
+    rows[1]["held_bpb"] = .016  # report peak separately, retention is final vs initial
+    rows[0]["local_gain_bpb"] = -1.
+    result = verdict(rows, 0., 3_000_000_000, w12c=True)
+    assert result["verdict"] == "PASS" and all(result["gates"].values())
+    assert result["improving"] == 80 and result["improving_fraction"] == .8
+    assert result["over_limit_sessions"] == [2]
+    assert result["final_drift_bpb"] == .015
+    with pytest.raises(ValueError, match="complete"):
+        verdict(rows[:25], 0., 1, w12c=True)
+    rows[-1]["session"] = 99
+    with pytest.raises(ValueError, match="complete"):
+        verdict(rows, 0., 1, w12c=True)
+
+
+@pytest.mark.parametrize("field,value,failed", [
+    ("held_bpb", .015000001, "retention"),
+    ("local_gain_bpb", .00099999, "last_gain"),
+    ("reload_error_bpb", 1e-15, "reload"),
+    ("reopen_error_bpb", 1e-15, "reload"),
+    ("rollback_error_bpb", 1e-15, "rollback"),
+    ("wall_s", 15.00001, "wall"),
+])
+def test_stress_individual_failures(field, value, failed):
+    rows = stress_rows()
+    rows[-1][field] = value
+    result = verdict(rows, 0., 1, w12c=True)
+    assert result["verdict"] == "FAIL"
+    assert {k for k, passed in result["gates"].items() if not passed} == {failed}
+
+
+def test_stress_independent_median_improvement_and_memory():
+    rows = stress_rows()
+    rows[20]["local_gain_bpb"] = 0.
+    gates = verdict(rows, 0., 3_000_000_001, w12c=True)["gates"]
+    assert gates["median_gain"] and not gates["improving"] and not gates["rss"]
+    for row in rows[:51]:
+        row["local_gain_bpb"] = .0009
+    gates = verdict(rows, 0., 3_000_000_000, w12c=True)["gates"]
+    assert not gates["median_gain"] and gates["improving"] and gates["rss"]
+
+
+def test_stress_stream_identity_and_worker_range(tmp_path, monkeypatch):
+    raw = bytes(range(256)) * 8 + b"x"
+    last = dict(session=100, sha256=run.sha(raw), train_sha256=run.sha(raw[:1025]),
+                probe_sha256=run.sha(raw[1024:]))
+    encoded = json.dumps(dict(streams=[None] * 99 + [last])).encode()
+    (tmp_path / "manifest.json").write_bytes(encoded)
+    path = tmp_path / "100.bin"
+    path.write_bytes(raw)
+    monkeypatch.setattr(run, "W12C_MANIFEST", run.sha(encoded))
+    assert run.stream(tmp_path, 100, True) == (path, raw, last)
+    with pytest.raises(ValueError, match="manifest"):
+        run.stream(tmp_path, 1)
+    for n in (0, 101):
+        with pytest.raises(ValueError, match="session"):
+            run.stream(tmp_path, n, True)
+    path.write_bytes(raw[:-1] + b"y")
+    with pytest.raises(ValueError, match="wrong stream"):
+        run.stream(tmp_path, 100, True)
