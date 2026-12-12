@@ -1,0 +1,378 @@
+{
+  "a": {
+    "backend": "avx512",
+    "causal": true,
+    "decode": {
+      "blocks_s": [
+        [
+          0.45106164399999216,
+          0.4284915870000532,
+          0.4610044819999075,
+          0.46819555399997625
+        ],
+        [
+          0.4314084540001204,
+          0.42926647699982823,
+          0.4576103099998363,
+          0.4531632839998565
+        ]
+      ],
+      "control_s": 1.808753266999929,
+      "ratio": 0.9793754390491508,
+      "rounds": 4,
+      "tokens_per_run": 32,
+      "treatment_s": 1.7714485249996414
+    },
+    "exact_cache": true,
+    "exact_dense": true,
+    "max_error_L480": 3.814697265625e-06,
+    "memory": [
+      {
+        "peak_bytes": 439394304,
+        "swap_bytes": 0
+      },
+      {
+        "peak_bytes": 439054336,
+        "swap_bytes": 0
+      }
+    ],
+    "prefill": {
+      "blocks_s": [
+        [
+          4.132926182999881,
+          3.9505688900001132,
+          4.029788045000032,
+          4.01248733500006
+        ],
+        [
+          4.04836272600005,
+          4.009837525999956,
+          4.04384420700012,
+          3.917423654000004
+        ]
+      ],
+      "control_s": 16.125770453000086,
+      "ratio": 0.9934079217914094,
+      "rounds": 4,
+      "tokens_per_run": 512,
+      "treatment_s": 16.01946811300013
+    },
+    "reset": true
+  },
+  "b": {
+    "backend": "scalar",
+    "bitplanes": 24,
+    "causal": true,
+    "decode": {
+      "blocks_s": [
+        [
+          0.903272571,
+          0.7488353879999999
+        ],
+        [
+          0.939225003,
+          0.7523690060000001
+        ]
+      ],
+      "control_s": 1.6521079589999998,
+      "ratio": 1.0239004054092813,
+      "rounds": 2,
+      "tokens_per_run": 32,
+      "treatment_s": 1.6915940090000001
+    },
+    "exact_cache": true,
+    "invalidation": true,
+    "max_error_L480": 0,
+    "memory": [
+      {
+        "peak_bytes": 83230720,
+        "swap_bytes": 0
+      },
+      {
+        "peak_bytes": 83234816,
+        "swap_bytes": 0
+      }
+    ],
+    "packed_sha256": "66ed6ea1db056476cac666bb87f9a54f2d6e6ef6948f8a1da1e9ba6bf40dc782",
+    "prefill": {
+      "blocks_s": [
+        [
+          8.871452547,
+          8.627687406
+        ],
+        [
+          8.770343217,
+          9.712601344
+        ]
+      ],
+      "control_s": 17.499139953,
+      "ratio": 1.0562201691421607,
+      "rounds": 2,
+      "tokens_per_run": 512,
+      "treatment_s": 18.482944561
+    },
+    "reset": true
+  },
+  "context": {
+    "binary_sha256": "f13d22874f797c9f9a1779e6dca1d695856c1213775f7ee87d102885487c9e15",
+    "compiler": "14.2.0",
+    "cores": [
+      1,
+      2
+    ],
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "gpu": 0,
+    "protocol": "K20/512",
+    "python": "3.13.5",
+    "source_sha256": "26913671d45a730eecadcb1be2a6f162527829bd69aa95407c68434f58396bf9",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "cross": {
+    "a0": {
+      "argmax_matches": 512,
+      "max_abs": 2.86102294921875e-06
+    },
+    "a1": {
+      "argmax_matches": 512,
+      "max_abs": 2.86102294921875e-06
+    },
+    "b0": {
+      "argmax_matches": 512,
+      "max_abs": 4.76837158203125e-06
+    },
+    "b1": {
+      "argmax_matches": 512,
+      "max_abs": 4.76837158203125e-06
+    },
+    "changed": 107,
+    "common_sha256": "2870d043df318cd2e6d7e837202c7a4bdbf67298f78d8c57ea0318ea048ca268",
+    "torch0": {
+      "argmax_matches": 512,
+      "max_abs": 0.0
+    },
+    "torch1": {
+      "argmax_matches": 512,
+      "max_abs": 0.0
+    }
+  },
+  "full": {
+    "allocator_increment": -7744,
+    "forward_s": 1.0845839164615938,
+    "rows": [
+      {
+        "allocator_sample_peak": 1832195488,
+        "checkpoint_sha256": "66ed6ea1db056476cac666bb87f9a54f2d6e6ef6948f8a1da1e9ba6bf40dc782",
+        "forward_s": [
+          2.729792577000012,
+          3.0979096849999905,
+          3.0173909679999724,
+          2.850867533000155,
+          2.8182801620000646,
+          2.7645031959998505
+        ],
+        "peak_bytes": 1996742656,
+        "swap_bytes": 0,
+        "train_s": [
+          26.088735053999926,
+          26.81120019699995,
+          27.103324121000014,
+          27.12794505299985,
+          26.039398290999998,
+          26.916259367000066
+        ],
+        "treatment": false
+      },
+      {
+        "allocator_sample_peak": 1832187744,
+        "forward_s": [
+          2.6862309709999863,
+          2.839542047000009,
+          3.202895503000036,
+          3.1088533300001018,
+          2.9116574319998563,
+          3.196209561999922
+        ],
+        "peak_bytes": 1996787712,
+        "swap_bytes": 0,
+        "train_s": [
+          27.141739471999927,
+          27.237438614999974,
+          29.16837254400002,
+          30.65116353799999,
+          26.143068051,
+          26.303633440999874
+        ],
+        "treatment": true
+      }
+    ],
+    "train_s": 1.0473874090070803
+  },
+  "note": "First complete preflight. Full-width forward samples are two consecutive calls per training step, first two steps warm. Superseded by the post-training 32-call protocol. No SCREEN.",
+  "pilots": [
+    {
+      "affinity": [
+        1
+      ],
+      "arm": "control",
+      "batches": {
+        "A": "d21fe4ef04522864ca45ccec9f91945b198e5fe67a206287bbcfc0d0df6be401",
+        "B": "556b9379316ca6b36f09964d0e9bd1330cc75b09091c7fa44440b0674fdf53f4"
+      },
+      "core": 1,
+      "ended_s": 835.455196701,
+      "initial": "46f0f11d21fe78221fd88daba139aec63343ef83e02f1639af17dc889f61ce69",
+      "lane": 0,
+      "loop_s": 12.247429613999998,
+      "order": 0,
+      "panels": "872d0ea157344144d4d3b2fce3e88b743e094ac7efb08a7b144603fab3fd57d5",
+      "peak_bytes": 312246272,
+      "pilot": true,
+      "seconds": {
+        "forward": 1.7451757249999673,
+        "text": 12.22107747699954
+      },
+      "seed": 977,
+      "started_s": 816.484894036,
+      "steps": 192,
+      "swap_bytes": 0,
+      "wall_s": 18.970302664999963,
+      "wave": 0
+    },
+    {
+      "affinity": [
+        2
+      ],
+      "arm": "k20",
+      "batches": {
+        "A": "d21fe4ef04522864ca45ccec9f91945b198e5fe67a206287bbcfc0d0df6be401",
+        "B": "556b9379316ca6b36f09964d0e9bd1330cc75b09091c7fa44440b0674fdf53f4"
+      },
+      "core": 2,
+      "ended_s": 835.132276956,
+      "initial": "115c27a85033ee9df86577778602e1f545dfedc70a63997c48eaa894ec26f90b",
+      "lane": 1,
+      "loop_s": 11.954474656999992,
+      "order": 0,
+      "panels": "872d0ea157344144d4d3b2fce3e88b743e094ac7efb08a7b144603fab3fd57d5",
+      "peak_bytes": 311984128,
+      "pilot": true,
+      "seconds": {
+        "forward": 1.70326637200003,
+        "text": 11.926247729998977
+      },
+      "seed": 983,
+      "started_s": 816.485090382,
+      "steps": 192,
+      "swap_bytes": 0,
+      "wall_s": 18.647186574000102,
+      "wave": 0
+    },
+    {
+      "affinity": [
+        1
+      ],
+      "arm": "k20",
+      "batches": {
+        "A": "d21fe4ef04522864ca45ccec9f91945b198e5fe67a206287bbcfc0d0df6be401",
+        "B": "556b9379316ca6b36f09964d0e9bd1330cc75b09091c7fa44440b0674fdf53f4"
+      },
+      "core": 1,
+      "ended_s": 855.199018549,
+      "initial": "46f0f11d21fe78221fd88daba139aec63343ef83e02f1639af17dc889f61ce69",
+      "lane": 0,
+      "loop_s": 12.717683325000053,
+      "order": 1,
+      "panels": "872d0ea157344144d4d3b2fce3e88b743e094ac7efb08a7b144603fab3fd57d5",
+      "peak_bytes": 312688640,
+      "pilot": true,
+      "seconds": {
+        "forward": 1.671759505999944,
+        "text": 12.69010481500095
+      },
+      "seed": 977,
+      "started_s": 835.455453969,
+      "steps": 192,
+      "swap_bytes": 0,
+      "wall_s": 19.743564579999997,
+      "wave": 0
+    },
+    {
+      "affinity": [
+        2
+      ],
+      "arm": "control",
+      "batches": {
+        "A": "d21fe4ef04522864ca45ccec9f91945b198e5fe67a206287bbcfc0d0df6be401",
+        "B": "556b9379316ca6b36f09964d0e9bd1330cc75b09091c7fa44440b0674fdf53f4"
+      },
+      "core": 2,
+      "ended_s": 855.284960504,
+      "initial": "115c27a85033ee9df86577778602e1f545dfedc70a63997c48eaa894ec26f90b",
+      "lane": 1,
+      "loop_s": 12.61919255600003,
+      "order": 1,
+      "panels": "872d0ea157344144d4d3b2fce3e88b743e094ac7efb08a7b144603fab3fd57d5",
+      "peak_bytes": 312573952,
+      "pilot": true,
+      "seconds": {
+        "forward": 1.6712853630000382,
+        "text": 12.5911030970002
+      },
+      "seed": 983,
+      "started_s": 835.455686199,
+      "steps": 192,
+      "swap_bytes": 0,
+      "wall_s": 19.829274305000013,
+      "wave": 0
+    }
+  ],
+  "projection": {
+    "arm_s": 79,
+    "cpu_hours": 1.07,
+    "cpu_s": 3852,
+    "gpu": 0,
+    "peak_bytes": 893812736,
+    "wall_s": 1956
+  },
+  "status": "FAILED COST GATE",
+  "unit": {
+    "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+    "count": 23,
+    "off_step30": "0c28e0d95eed39fdbe1d00a3145f7ff2d6722c369396c3bea40fbe6bbae9e2a1",
+    "on_step30": "73ec697898cf55cf6566c34f8faeb82e21b4064d78cc900389663a9085ca82bc",
+    "small": {
+      "peak_bytes": 407740416,
+      "seconds": {
+        "forward": [
+          3.5036173989997224,
+          3.351989723000088
+        ],
+        "text": [
+          6.063164542000095,
+          6.174904175999927
+        ]
+      },
+      "swap_bytes": 0
+    },
+    "training_matches_hits": {
+      "A": [
+        54932,
+        23042
+      ],
+      "B": [
+        55835,
+        23737
+      ]
+    }
+  }
+}

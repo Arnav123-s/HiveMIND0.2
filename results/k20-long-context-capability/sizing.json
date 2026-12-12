@@ -1,0 +1,264 @@
+{
+  "aggregate_cpu_s": 0.125562,
+  "context": {
+    "binary_sha256": "f13d22874f797c9f9a1779e6dca1d695856c1213775f7ee87d102885487c9e15",
+    "compiler": "14.2.0",
+    "cores": [
+      2,
+      3
+    ],
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "gpu": 0,
+    "protocol": "K20/512",
+    "python": "3.13.5",
+    "source_sha256": "4e6969a1e1b6d234bb3754d181f9fddc0ede134af0e181ef8e8491e9f3c727e2",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PLAN",
+  "result": {
+    "arm_limit_s": 110,
+    "batch": 2,
+    "batches": {
+      "A": "d63588b3e19e8ada4438e3418a762c7ed6302105ec2257f7e303f89ae3009219",
+      "B": "0cef5606d44b16cf463a91177deec36c509a541a9d4a75cadcd581082fbc4c5c"
+    },
+    "context": 512,
+    "cpu_limit_s": 5400,
+    "extra_bytes_lte": 16777216,
+    "gpu": 0,
+    "panel_rows": 96,
+    "panel_start": 408005,
+    "panels": "872d0ea157344144d4d3b2fce3e88b743e094ac7efb08a7b144603fab3fd57d5",
+    "peak_bytes_lt": 10000000000,
+    "power": {
+      "a_upper_lte": 0.02,
+      "boundary_probability": 0.050000000000000024,
+      "df": 23,
+      "each_guard_at_zero": 0.9996008186389511,
+      "half_width": 0.006647008652135505,
+      "joint_pass_lower_at_040_zero_a": 0.8033497706742839,
+      "kill_at_000": 0.9823766342539746,
+      "kill_at_005": 0.8041481333963815,
+      "kill_upper_lt": 0.015,
+      "n": 24,
+      "paired_sd": 0.019,
+      "pass_at_040": 0.8041481333963817,
+      "pass_at_045": 0.9823766342539746,
+      "pass_lower_gte": 0.03,
+      "t95": 1.713871527747048
+    },
+    "primary": "B-after-B control minus K20 bpb",
+    "ratios_lte": 1.08,
+    "schedule": [
+      [
+        [
+          2001,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2002,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ],
+      [
+        [
+          2003,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2004,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2005,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2006,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2007,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2008,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ],
+      [
+        [
+          2009,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2010,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ],
+      [
+        [
+          2011,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2012,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2013,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2014,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2015,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2016,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ],
+      [
+        [
+          2017,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2018,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ],
+      [
+        [
+          2019,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2020,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2021,
+          [
+            "k20",
+            "control"
+          ]
+        ],
+        [
+          2022,
+          [
+            "control",
+            "k20"
+          ]
+        ]
+      ],
+      [
+        [
+          2023,
+          [
+            "control",
+            "k20"
+          ]
+        ],
+        [
+          2024,
+          [
+            "k20",
+            "control"
+          ]
+        ]
+      ]
+    ],
+    "steps_per_book": 384,
+    "targets_per_row": 256,
+    "wall_limit_s": 4200
+  },
+  "sha256": "26672448ea5d61b4ca4ba312011c9616a683f16c81b3e0144a3ffc99b8e1e2bd",
+  "started": "2026-12-12T04:30:08.619361+00:00",
+  "status": "PASS",
+  "wall_s": 0.12463462300001993
+}
