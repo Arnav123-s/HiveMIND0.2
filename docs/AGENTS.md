@@ -377,3 +377,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-12 20:59 K: claim K25. Test keyed binary memory in W13 training with exact seam controls, twenty-book retention checks, preflight and one local CPU seed.
 - 2026-12-12 21:11 K: done K25 build. 107/107 twice, zero seam divergence, 9,201,100 codes recovered. Local seed 4101 T/S 1.0257× train and 0.8469× forward, minimum 3.857× cost headroom. No screen.
+
+- 2026-12-12 23:41 K: claim K29. Build the per-document byte counter and check exact counts, replay, reset, causality, parity, space and speed twice on synthetic fixtures only.
