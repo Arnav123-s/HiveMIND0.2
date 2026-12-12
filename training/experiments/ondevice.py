@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import operator
 from pathlib import Path
 import resource
 import sys
@@ -11,7 +12,6 @@ import time
 
 import numpy as np
 import torch
-from torch.optim.adamw import adamw
 
 if __package__:
     from . import train
@@ -25,13 +25,23 @@ from p3_engine import load_p3b
 STEPS = 8
 WIDTH = 128
 TARGETS = STEPS * WIDTH
+UINT64_MAX = (1 << 64) - 1
+
+
+def checked_u64(value, increment=0):
+    """Check in Python integers before any fixed-width addition or cast."""
+    value, increment = operator.index(value), operator.index(increment)
+    if increment < 0 or not 0 <= value <= UINT64_MAX - increment:
+        raise OverflowError("uint64 learning counter out of range")
+    return value + increment
 
 
 class _CPUAdamW:
-    """Use the same PyTorch AdamW kernel without loading the graph compiler.
+    """Single-tensor CPU AdamW with persistent, checked uint64 step counts.
 
-    All optimized parameters receive gradients on every step. The control uses
-    torch.optim.AdamW in the full-load reference so any moment mismatch fails replay.
+    PyTorch's CPU step_t += 1 does not support uint64. Keep the stock FP32
+    operation order for moments and parameters, using integer exponents.
+    All optimized parameters receive gradients on every step.
     """
 
     def __init__(self, groups):
@@ -42,7 +52,7 @@ class _CPUAdamW:
             group.setdefault("weight_decay", 0.01)
             group.setdefault("eps", 1e-8)
             for p in group["params"]:
-                self.state[p] = dict(step=torch.zeros(()), exp_avg=torch.zeros_like(p),
+                self.state[p] = dict(step=torch.zeros((), dtype=torch.uint64), exp_avg=torch.zeros_like(p),
                                      exp_avg_sq=torch.zeros_like(p))
 
     def zero_grad(self, *, set_to_none):
@@ -51,14 +61,21 @@ class _CPUAdamW:
 
     @torch.no_grad()
     def step(self):
+        # Preflight every group before mutating even the first moment.
+        steps = {p: checked_u64(s["step"].item(), 1) for p, s in self.state.items()}
         for group in self.param_groups:
-            params = group["params"]
-            states = [self.state[p] for p in params]
             b1, b2 = group["betas"]
-            adamw(params, [p.grad for p in params], [s["exp_avg"] for s in states],
-                  [s["exp_avg_sq"] for s in states], [], [s["step"] for s in states],
-                  foreach=False, amsgrad=False, beta1=b1, beta2=b2, lr=group["lr"],
-                  weight_decay=group["weight_decay"], eps=group["eps"], maximize=False)
+            lr, decay = group["lr"], group["weight_decay"]
+            for p in group["params"]:
+                state, step = self.state[p], steps[p]
+                state["step"].fill_(step)
+                if decay:
+                    p.mul_(1 - lr * decay)
+                m, v = state["exp_avg"], state["exp_avg_sq"]
+                m.lerp_(p.grad, 1 - b1)
+                v.mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
+                denom = (v.sqrt() / (1 - b2**step)**0.5).add_(group["eps"])
+                p.addcdiv_(m, denom, value=-lr / (1 - b1**step))
 
 
 class LastBlock(train.BiVote):
@@ -75,7 +92,16 @@ class LastBlock(train.BiVote):
             group["lr"] *= self.rate_scale
 
     def _optimizer(self, groups):
-        return super()._optimizer(groups) if self.control else _CPUAdamW(groups)
+        if not self.control:
+            return _CPUAdamW(groups)
+        # The independent stock control only runs eight steps, never persists
+        # and needs an addable counter with the same bytes as the live clocks.
+        opt = super()._optimizer(groups)
+        for group in opt.param_groups:
+            for p in group["params"]:
+                opt.state[p] = dict(step=torch.zeros((), dtype=torch.int64),
+                                    exp_avg=torch.zeros_like(p), exp_avg_sq=torch.zeros_like(p))
+        return opt
 
     def _initial_state(self, weight, gen):
         # Checkpoint bits replace these placeholders immediately after construction.
@@ -102,7 +128,7 @@ class LastBlock(train.BiVote):
                     self._row_gradients(i, layer.weight.grad)
             self._adam_install()
         params = [p for group in self.opt.param_groups for p in group["params"]]
-        state = [v for p in params for v in self.opt.state[p].values()]
+        state = [v for p in params for v in self.opt.state[p].values() if v.is_floating_point()]
         if not torch.isfinite(torch.cat([t.detach().flatten() for t in params + state])).all():
             raise FloatingPointError("nonfinite S-W8 parameter or Adam state")
 

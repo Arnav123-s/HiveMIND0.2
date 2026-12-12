@@ -54,6 +54,124 @@ def check(store, expected):
         np.testing.assert_array_equal(state[key], expected[key], err_msg=key)
 
 
+def _clock_snapshot(store, step, *, legacy=False, **overrides):
+    """Seed a valid all-fresh cursor near a boundary without millions of updates."""
+    state = store.state()
+    dtype = np.int64 if legacy else np.uint64
+    state.update(schema=np.array("sw9-1" if legacy else us.SCHEMA),
+                 step=np.array(step, dtype), cursor=np.array(step * 128, dtype),
+                 replay=np.array(0, dtype), source=np.array(us._sha(DATA)))
+    for i in range(45, 48):
+        state[f"adam_{i}_step"] = np.array(step, np.float32 if legacy else np.uint64)
+    buf = io.BytesIO()
+    np.savez(buf, parent=store.head, **(state | overrides))
+    data = buf.getvalue()
+    key = us._sha(data)
+    (store.folder / (key + ".npz")).write_bytes(data)
+    return key
+
+
+@pytest.mark.parametrize("boundary", [2**24, 2**56])
+def test_uint64_clocks_exact_through_boundary_and_resume(factory, boundary):
+    store = factory()
+    store.rollback(_clock_snapshot(store, boundary - 1))
+    store.advance(DATA)
+    store.save()
+    assert store.step == boundary and store.cursor == boundary * 128
+    uninterrupted = store.advance(OTHER)
+    expected = store.state()
+    store.reload()
+    first = store.advance(OTHER, stop=1)
+    key = store.save()
+    with np.load(store.folder / (key + ".npz"), allow_pickle=False) as z:
+        assert z["cursor"].item() == (boundary + 1) * 128
+        for k in ("step", "adam_45_step", "adam_46_step", "adam_47_step"):
+            assert z[k].dtype == np.uint64 and z[k].item() == boundary + 1
+        assert z["cursor"].dtype == z["replay"].dtype == np.uint64
+    resumed = factory()
+    assert first + resumed.advance(OTHER) == uninterrupted
+    check(resumed, expected)
+
+
+@pytest.mark.parametrize("step", [2**24 - 4, 2**24])
+def test_verified_legacy_migration_retains_original(factory, step, monkeypatch):
+    store = factory()
+    old = _clock_snapshot(store, step, legacy=True)
+    original = (store.folder / (old + ".npz")).read_bytes()
+    store.rollback(old)
+    store = factory()
+    if step % 8:
+        with pytest.raises(ValueError, match="wrong stream"):
+            store.advance(OTHER)
+        with pytest.raises(ValueError, match="no new updates"):
+            store.save()
+        assert factory().head == old
+    store.advance(DATA)
+    new = store.save()
+    assert new != old and (store.folder / (old + ".npz")).read_bytes() == original
+    store = factory()
+    assert store.step == (step // 8 + 1) * 8
+    assert store.state()["adam_45_step"].item() == store.step
+    monkeypatch.setattr(us, "HISTORY", 1)
+    store.advance(OTHER)
+    store.save()
+    assert (store.folder / (old + ".sw9-1")).read_bytes() == original
+    store.rollback(old)
+    assert factory().step == step
+
+
+@pytest.mark.parametrize("step, overrides", [
+    (2**24 + 1, {}), (2**24 + 2, {}),
+    (8, {"adam_45_step": np.array(7.5, np.float32)}),
+    (8, {"adam_47_step": np.array(8, np.float64)}),
+    (8, {"cursor": np.array(1024, np.uint64)}),
+])
+def test_refuse_unsafe_legacy_clocks(factory, step, overrides):
+    store = factory()
+    key = _clock_snapshot(store, step, legacy=True, **overrides)
+    with pytest.raises(ValueError):
+        store.rollback(key)
+    assert factory().head == us.BASE
+
+
+def test_refuse_one_tick_mismatch_above_double_precision(factory):
+    store = factory()
+    key = _clock_snapshot(store, 2**56 + 1, adam_46_step=np.array(2**56, np.uint64))
+    with pytest.raises(ValueError, match="Adam clock"):
+        store.rollback(key)
+    assert factory().head == us.BASE
+
+
+def test_cursor_overflow_refused_before_any_window(factory):
+    store = factory()
+    # Seven fresh windows would fit. Refuse the whole eight-window request.
+    store.rollback(_clock_snapshot(store, 2**57 - 8))
+    before = store.state()
+    with pytest.raises(OverflowError, match="uint64"):
+        store.advance(DATA)
+    check(store, before)
+    store.advance(DATA, stop=7)
+    key = store.save()
+    with pytest.raises(OverflowError, match="uint64"):
+        factory().advance(DATA)
+    assert factory().head == key
+
+
+def test_adam_uint64_maximum_refuses_without_partial_update():
+    params = [torch.nn.Parameter(torch.ones(3)) for _ in range(2)]
+    opt = device._CPUAdamW([dict(params=[p], lr=.1) for p in params])
+    for p in params:
+        p.grad = torch.ones_like(p)
+    opt.state[params[1]]["step"].fill_(2**64 - 2)
+    opt.step()
+    assert opt.state[params[1]]["step"].item() == 2**64 - 1
+    tensors = [*params, *(v for s in opt.state.values() for v in s.values())]
+    original = [t.clone() for t in tensors]
+    with pytest.raises(OverflowError, match="uint64"):
+        opt.step()
+    assert all(torch.equal(t, ref) for t, ref in zip(tensors, original, strict=True))
+
+
 @pytest.mark.parametrize("stop", [1, 2, 4, 7])
 def test_restart_during_replay_and_exact_rollback(factory, stop):
     store = factory()

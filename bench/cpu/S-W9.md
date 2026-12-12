@@ -6,7 +6,17 @@ Use Python 3.13, CPU PyTorch 2.15, NumPy and pytest on Linux.
 
 On the S-W9b branch, persisted updates also use the
 [row-scale guard](S-W9b.md). To reproduce the original 25-session numbers,
-use commit `758afd5`. Both versions read the same snapshot format.
+use commit `758afd5`. Those historical versions used `sw9-1` snapshots.
+
+The standalone writes `sw9-1-u64` snapshots. Global step, fresh-target
+cursor, replay count and all three Adam clocks use checked unsigned 64-bit
+integers. A request that would overflow fails before the first update.
+Legacy snapshots must pass the usual checks and all three FP32 clocks
+must exactly match a step no greater than 16,777,216. To migrate a partial
+session, resubmit the original 1,025 bytes for digest validation. The
+first successful save writes a new object. A hard link named `<sha>.sw9-1`
+preserves the migrated source for rollback outside rolling retention.
+Keep it as private as the active snapshots.
 
 ## Run an update or roll it back
 

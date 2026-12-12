@@ -20,7 +20,12 @@ else:
     import ondevice as device
 
 BASE = device.P3B_HASHES
-SCHEMA = "sw9-1"
+LEGACY = "sw9-1"
+SCHEMA = "sw9-1-u64"
+COUNTERS = ("step", "cursor", "replay")
+ADAM_CLOCKS = tuple(f"adam_{i}_step" for i in range(45, 48))
+LEGACY_DTYPES = {"schema": np.array(LEGACY).dtype, **dict.fromkeys(COUNTERS, np.int64),
+                 **dict.fromkeys(ADAM_CLOCKS, np.float32)}
 CAPACITY = 64
 HISTORY = 128
 MAX_BYTES = 256 * 1024
@@ -108,8 +113,9 @@ class UpdateStore:
         result = {k: t.detach().numpy().copy() for k, t in self._tensors()}
         result.update(cpu_rng=torch.get_rng_state().numpy(), rng=self.update.rng.get_state().numpy(),
                       schema=np.array(SCHEMA), base=np.array(BASE), packed=np.array(self.packed),
-                      source=np.array(self.source), step=np.array(self.step),
-                      cursor=np.array(self.cursor), replay=np.array(self.replay))
+                      source=np.array(self.source))
+        for k in COUNTERS:
+            result[k] = np.array(device.checked_u64(getattr(self, k)), dtype=np.uint64)
         return result
 
     @contextmanager
@@ -145,16 +151,22 @@ class UpdateStore:
             if parent == key:
                 raise ValueError("cyclic snapshot")
             state = {k: z[k] for k in self._base}
+        legacy = state["schema"].shape == () and state["schema"].item() == LEGACY
         for k, ref in self._base.items():
             v = state[k]
-            if v.dtype != ref.dtype or v.shape != ref.shape:
+            dtype = LEGACY_DTYPES.get(k, ref.dtype) if legacy else ref.dtype
+            if v.dtype != dtype or v.shape != ref.shape:
                 raise ValueError(f"bad snapshot shape or dtype: {k}")
             if v.dtype == np.float32 and not np.isfinite(v).all():
                 raise ValueError(f"nonfinite snapshot: {k}")
-            if k.startswith(("blocks.", "alpha_44", "beta_44")) or k in ("schema", "base", "packed"):
+            if k.startswith(("blocks.", "alpha_44", "beta_44")) or k in ("base", "packed"):
                 if not np.array_equal(v, ref):
-                    raise ValueError(f"wrong base, schema or frozen parameter: {k}")
-        step, cursor, replay = (int(state[k]) for k in ("step", "cursor", "replay"))
+                    raise ValueError(f"wrong base or frozen parameter: {k}")
+        if not legacy and state["schema"].item() != SCHEMA:
+            raise ValueError("wrong snapshot schema")
+        step, cursor, replay = (state[k].item() for k in COUNTERS)
+        if legacy and step > 2**24:
+            raise ValueError("legacy step beyond exact FP32 clock range")
         _check_id(state["source"].item())
         # Earlier sessions replayed either zero or two windows. The first
         # session was all fresh. Account separately for a partial last pair.
@@ -167,26 +179,38 @@ class UpdateStore:
             torch.Generator().set_state(torch.from_numpy(state[k]))
         lo, hi = device.train.LOCKED["alpha_clamp"]
         for i, (p, a0, b0) in enumerate(self.update.anchors, 45):
-            if state[f"adam_{i}_step"] != step or (state[f"adam_{i}_exp_avg_sq"] < 0).any():
+            # Compare Python scalars exactly before any cast (no mixed NumPy promotion).
+            if state[f"adam_{i}_step"].item() != step or (state[f"adam_{i}_exp_avg_sq"] < 0).any():
                 raise ValueError("invalid Adam clock or second moment")
             a, b = (torch.from_numpy(state[f"{k}_{i}"]) for k in ("alpha", "beta"))
             init = self.update.alpha_0[i-44]
             expected = (b0 - p * (a - a0)).clamp(min=-2*a, max=a)
             if (a < lo * init).any() or (a > hi * init).any() or not torch.equal(b, expected):
                 raise ValueError("invalid P3b row anchor")
+        if legacy:
+            # Leave the source immutable. A partial session still needs the
+            # matching input digest in advance() before save can migrate it.
+            for k in COUNTERS + ADAM_CLOCKS:
+                state[k] = state[k].astype(np.uint64)
         return state
+
+    def _snapshot_path(self, key):
+        path = self.folder / (_check_id(key) + ".npz")
+        backup = self.folder / (key + ".sw9-1")
+        return backup if not path.exists() and backup.exists() else path
 
     def _read(self, key):
         if key == BASE:
             return self._base
-        with (self.folder / (_check_id(key) + ".npz")).open("rb") as f:
+        with self._snapshot_path(key).open("rb") as f:
             return self._decode(f.read(MAX_BYTES + 1), key)
 
     @torch.no_grad()
     def _restore(self, key, state):
         for k, t in self._tensors():
             t.copy_(torch.from_numpy(state[k]))
-        self.step, self.cursor, self.replay = (int(state[k]) for k in ("step", "cursor", "replay"))
+        self.step, self.cursor, self.replay = (state[k].item() for k in COUNTERS)
+        self._legacy = state["schema"].item() == LEGACY
         self.source = state["source"].item()
         self.update.step_n = self.step % STEPS
         self.update.install()
@@ -234,9 +258,19 @@ class UpdateStore:
             with self._locked():
                 if self._current() != self.head:
                     raise ValueError("stale parent")
+                if self._legacy:
+                    # Keep the original bytes outside rolling snapshot retention.
+                    original = self._snapshot_path(self.head)
+                    self._read(self.head)
+                    backup = self.folder / (self.head + ".sw9-1")
+                    if not backup.exists():
+                        os.link(original, backup)
+                    elif not backup.samefile(original):
+                        raise ValueError("conflicting migration backup")
                 _write(self.folder, key + ".npz", data, lambda raw: self._decode(raw, key))
                 self._publish(key)
                 self.head, self._saved_step = key, self.step
+                self._legacy = False
                 history = sorted(self.folder.glob("*.npz"), key=lambda f: f.stat().st_mtime_ns)
                 old = [f for f in history if f.stem != key and re.fullmatch("[a-f0-9]{64}", f.stem)]
                 for path in old[:max(0, len(old) + 1 - HISTORY)]:
@@ -253,7 +287,7 @@ class UpdateStore:
         slot = n if n < CAPACITY else int(torch.randint(n + 1, (), generator=self.update.rng))
         if slot < CAPACITY:
             self.pool[slot].copy_(row)
-        self.cursor += WIDTH
+        self.cursor = device.checked_u64(self.cursor, WIDTH)
 
     def advance(self, data, *, replay=False, stop=STEPS, observe=None):
         """Run up to local step stop, resuming a partial session on the same 1,025 bytes.
@@ -268,12 +302,17 @@ class UpdateStore:
         source = _sha(data)
         if start and source != self.source:
             raise ValueError("wrong stream for interrupted session")
+        # Reserve the entire requested interval before touching moments, RNG,
+        # or the replay reservoir. Resumed pending windows consume no new bytes.
+        draws = self.replay if start else (2 if replay and self.step else 0)
+        device.checked_u64(self.step, stop - start)
+        device.checked_u64(self.cursor, WIDTH * max(0, min(stop, STEPS - draws) - start))
         rows = torch.tensor(list(data), dtype=torch.uint8).unfold(0, WIDTH + 1, WIDTH)
         if any(row.numpy().tobytes() in self.held for row in rows):
             raise ValueError("cannot train on the P3b holdout")
         if not start:
             self.source, self.update.step_n = source, 0
-            self.replay = 2 if replay and self.step else 0
+            self.replay = draws
             self.pending.zero_()
             if self.replay:
                 count = min(CAPACITY, self.cursor // WIDTH)
@@ -284,7 +323,7 @@ class UpdateStore:
             index = self.step % STEPS
             if index < STEPS - self.replay:
                 self._remember(rows[index])
-            self.step += 1
+            self.step = device.checked_u64(self.step, 1)
             if observe is not None:
                 observe(self)
 
