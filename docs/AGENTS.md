@@ -376,3 +376,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:00 S: claim S-W13 standalone. Verify the combined W2b, W11, W9b and W10 paths on cloud CPU, including 100 fresh sessions.
 
 - 2026-12-12 09:47 K: claim K20b. Test one learned context-512 mechanism against the untreated binary trainer on held-out text with matched CPU timing and switch ablations. Local pilot only.
+
+- 2026-12-12 10:04 K: done K20b design and local checks. Seed 977 gained 0.059150 bpb across Persuasion and Alice. Replay mean step ratio 1.06772, 45/45 preflight. The 32-pair screen is unrun. See results/k20b-learned-long-range/.

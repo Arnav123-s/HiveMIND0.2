@@ -1,0 +1,124 @@
+make: Entering directory '/workspace/k20b/bench/cpu'
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -c infer_main.cpp -o infer_main.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -c engine.cpp -o engine.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -c device_plan.cpp -o device_plan.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -ffp-contract=off -mavx512f -mavx512vpopcntdq -c kernel.cpp -o kernel.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -ffp-contract=off -c kernel_scalar.cpp -o kernel_scalar.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o -o binary_engine
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -fPIC  -c engine_abi.cpp -o engine_abi.pic.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -fPIC  -c engine.cpp -o engine.pic.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -fPIC  -c device_plan.cpp -o device_plan.pic.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -fPIC -ffp-contract=off -mavx512f -mavx512vpopcntdq -c kernel.cpp -o kernel.pic.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -fPIC -ffp-contract=off -c kernel_scalar.cpp -o kernel_scalar.pic.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp -shared engine_abi.pic.o engine.pic.o device_plan.pic.o kernel.pic.o kernel_scalar.pic.o -o libengine_b.so
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp -Wno-maybe-uninitialized -c hm_cpu.cpp -o hm_cpu.o
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp  -c hm_dispatch.cpp -o hm_dispatch.o
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp  -c hm_simd.cpp -o hm_simd.o
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp -Wno-maybe-uninitialized -c hm_update.cpp -o hm_update.o
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp -shared hm_cpu.o hm_dispatch.o hm_simd.o hm_update.o -o libhm_cpu.so
+g++ -O3 -std=c++17 -Wall -Wextra -c bench.cpp -o bench.o
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp bench.o kernel.o kernel_scalar.o -o cpu_bench
+./cpu_bench --check
+Pinned logical CPU: 4
+AVX-512 VPOPCNTDQ kernel
+PASS 1x1x1 zeros/ones/random
+PASS 4x5x512 zeros/ones/random
+PASS 7x9x63 zeros/ones/random
+PASS 9x11x513 zeros/ones/random
+PASS 3x6x1025 zeros/ones/random
+PASS 1024x1024x1024 zeros/ones/random
+./binary_engine --self-test
+CPU Model: INTEL(R) XEON(R) PLATINUM 8573C
+Logical CPUs: 5 (OpenMP max_threads=1)
+AVX-512 VPOPCNTDQ Supported: YES
+AVX-512 Flags: avx512f avx512dq avx512ifma avx512cd avx512bw avx512vl avx512vbmi avx512_vbmi2 avx512_vnni avx512_bitalg avx512_vpopcntdq
+=== Running Kernel & Bit-Plane Self-Tests ===
+PASS: bit-exact packed words and metadata, 1..24 planes, scalar and AVX-512
+PASS: Route-A 24-bitplane vs FP32 linear max abs err = 5.36442e-06
+PASS: All self-tests succeeded.
+g++ -O3 -std=c++17 -Wall -Wextra -march=x86-64 -mno-avx -mno-popcnt -fno-fast-math -ffp-contract=off -fPIC -fopenmp check_hm_cpu.cpp -L. -lhm_cpu -Wl,-rpath,'$ORIGIN' -o check_hm_cpu
+./check_hm_cpu
+auto=2 avx512=2 avx2=3 neon=-2
+PASS 1x1x1 integer=1 affine max abs error 1.67638e-08
+PASS 1x1x1 integer=0 affine max abs error 2.24612e-10
+PASS 2x3x7 integer=1 affine max abs error 9.77889e-08
+PASS 2x3x7 integer=0 affine max abs error 1.63259e-09
+PASS 3x6x63 integer=1 affine max abs error 8.6613e-07
+PASS 3x6x63 integer=0 affine max abs error 1.12483e-08
+PASS 4x5x64 integer=1 affine max abs error 2.18675e-06
+PASS 4x5x64 integer=0 affine max abs error 7.68504e-09
+PASS 5x7x511 integer=1 affine max abs error 7.83987e-06
+PASS 5x7x511 integer=0 affine max abs error 1.04105e-07
+PASS 7x9x512 integer=1 affine max abs error 6.2827e-06
+PASS 7x9x512 integer=0 affine max abs error 6.59501e-08
+PASS 9x11x513 integer=1 affine max abs error 1.00117e-05
+PASS 9x11x513 integer=0 affine max abs error 5.76212e-08
+PASS 1x2304x768 integer=1 affine max abs error 1.44821e-05
+PASS 1x2304x768 integer=0 affine max abs error 5.84432e-08
+PASS 2x768x768 integer=1 affine max abs error 7.60704e-06
+PASS 2x768x768 integer=0 affine max abs error 5.54277e-08
+PASS 3x3072x768 integer=1 affine max abs error 1.37771e-05
+PASS 3x3072x768 integer=0 affine max abs error 1.18958e-07
+PASS 4x768x3072 integer=1 affine max abs error 2.61636e-05
+PASS 4x768x3072 integer=0 affine max abs error 2.36757e-07
+PASS 17x37x1025 integer=1 affine max abs error 1.52178e-05
+PASS 17x37x1025 integer=0 affine max abs error 1.16732e-07
+HM_CPU_DISABLE=avx512 ./check_hm_cpu
+auto=3 avx512=-2 avx2=3 neon=-2
+PASS 1x1x1 integer=1 affine max abs error 1.67638e-08
+PASS 1x1x1 integer=0 affine max abs error 2.24612e-10
+PASS 2x3x7 integer=1 affine max abs error 9.77889e-08
+PASS 2x3x7 integer=0 affine max abs error 1.63259e-09
+PASS 3x6x63 integer=1 affine max abs error 8.6613e-07
+PASS 3x6x63 integer=0 affine max abs error 1.12483e-08
+PASS 4x5x64 integer=1 affine max abs error 2.18675e-06
+PASS 4x5x64 integer=0 affine max abs error 7.68504e-09
+PASS 5x7x511 integer=1 affine max abs error 7.83987e-06
+PASS 5x7x511 integer=0 affine max abs error 1.04105e-07
+PASS 7x9x512 integer=1 affine max abs error 6.2827e-06
+PASS 7x9x512 integer=0 affine max abs error 6.59501e-08
+PASS 9x11x513 integer=1 affine max abs error 1.00117e-05
+PASS 9x11x513 integer=0 affine max abs error 5.76212e-08
+PASS 1x2304x768 integer=1 affine max abs error 1.44821e-05
+PASS 1x2304x768 integer=0 affine max abs error 5.84432e-08
+PASS 2x768x768 integer=1 affine max abs error 7.60704e-06
+PASS 2x768x768 integer=0 affine max abs error 5.54277e-08
+PASS 3x3072x768 integer=1 affine max abs error 1.37771e-05
+PASS 3x3072x768 integer=0 affine max abs error 1.18958e-07
+PASS 4x768x3072 integer=1 affine max abs error 2.61636e-05
+PASS 4x768x3072 integer=0 affine max abs error 2.36757e-07
+PASS 17x37x1025 integer=1 affine max abs error 1.52178e-05
+PASS 17x37x1025 integer=0 affine max abs error 1.16732e-07
+HM_CPU_DISABLE=avx512,avx2,neon ./check_hm_cpu
+auto=1 avx512=-2 avx2=-2 neon=-2
+PASS 1x1x1 integer=1 affine max abs error 1.67638e-08
+PASS 1x1x1 integer=0 affine max abs error 2.24612e-10
+PASS 2x3x7 integer=1 affine max abs error 9.77889e-08
+PASS 2x3x7 integer=0 affine max abs error 1.63259e-09
+PASS 3x6x63 integer=1 affine max abs error 8.6613e-07
+PASS 3x6x63 integer=0 affine max abs error 1.12483e-08
+PASS 4x5x64 integer=1 affine max abs error 2.18675e-06
+PASS 4x5x64 integer=0 affine max abs error 7.68504e-09
+PASS 5x7x511 integer=1 affine max abs error 7.83987e-06
+PASS 5x7x511 integer=0 affine max abs error 1.04105e-07
+PASS 7x9x512 integer=1 affine max abs error 6.2827e-06
+PASS 7x9x512 integer=0 affine max abs error 6.59501e-08
+PASS 9x11x513 integer=1 affine max abs error 1.00117e-05
+PASS 9x11x513 integer=0 affine max abs error 5.76212e-08
+PASS 1x2304x768 integer=1 affine max abs error 1.44821e-05
+PASS 1x2304x768 integer=0 affine max abs error 5.84432e-08
+PASS 2x768x768 integer=1 affine max abs error 7.60704e-06
+PASS 2x768x768 integer=0 affine max abs error 5.54277e-08
+PASS 3x3072x768 integer=1 affine max abs error 1.37771e-05
+PASS 3x3072x768 integer=0 affine max abs error 1.18958e-07
+PASS 4x768x3072 integer=1 affine max abs error 2.61636e-05
+PASS 4x768x3072 integer=0 affine max abs error 2.36757e-07
+PASS 17x37x1025 integer=1 affine max abs error 1.52178e-05
+PASS 17x37x1025 integer=0 affine max abs error 1.16732e-07
+g++ -O3 -std=c++17 -Wall -Wextra -fopenmp test_device_plan.cpp engine.o device_plan.o kernel.o kernel_scalar.o -o test_device_plan
+./test_device_plan
+PASS: device policy, slow multi-thread decode, cache and RAM admission
+python3 -m pytest -q test_device_plan.py
+...............                                                          [100%]
+15 passed in 7.68s
+make: Leaving directory '/workspace/k20b/bench/cpu'

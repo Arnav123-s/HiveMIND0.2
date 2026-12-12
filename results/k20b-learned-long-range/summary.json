@@ -1,0 +1,66 @@
+{
+  "plan": "d6706c823883730755136c55a4255348ec6de30a1c61a0540887d0520c1c93c1",
+  "scale": {
+    "step": {
+      "control_mean_ms": 17237.341077625,
+      "treatment_mean_ms": 17690.09219875,
+      "mean_ratio": 1.0262657169157425,
+      "median_ratio": 1.026982078802079,
+      "control_median_ms": 16948.8402415,
+      "treatment_median_ms": 17406.1551845,
+      "mean_of_ratios": 1.0283952071156328
+    },
+    "forward": {
+      "control_mean_ms": 839.9523330833334,
+      "treatment_mean_ms": 841.8588888333334,
+      "mean_ratio": 1.002269838031167,
+      "median_ratio": 1.0230383152205833,
+      "control_median_ms": 823.1707405,
+      "treatment_median_ms": 842.1352075,
+      "mean_of_ratios": 1.0065745694148653
+    },
+    "peak_bytes": 5865062400
+  },
+  "pilot": {
+    "step": {
+      "control_mean_ms": 159.8633770234375,
+      "treatment_mean_ms": 170.68886617578124,
+      "mean_ratio": 1.0677171304266682,
+      "median_ratio": 1.0567402274923747,
+      "control_median_ms": 154.663118,
+      "treatment_median_ms": 163.4387385,
+      "mean_of_ratios": 1.0705714001513402
+    },
+    "forward": {
+      "control_mean_ms": 17.061648677083333,
+      "treatment_mean_ms": 18.5056583125,
+      "mean_ratio": 1.0846348241454657,
+      "median_ratio": 1.0623119248449477,
+      "control_median_ms": 16.7378235,
+      "treatment_median_ms": 17.7807895,
+      "mean_of_ratios": 1.0876564508987656
+    },
+    "peak_bytes": 911732736,
+    "wall_s": 53.475741078000055,
+    "cpu_s": 101.451170332,
+    "contrasts": {
+      "gain": 0.059149888224863556,
+      "final": -0.031056495051773325,
+      "excess": 0.00421044770772383,
+      "distance": 0.04757171548159267,
+      "head_off": 0.08780914606832813,
+      "far_shuffle": 0.06852829845597164,
+      "shuffle_interaction": 0.0638220771165634,
+      "reset": 0.09010955786848518,
+      "reset_interaction": 0.039613882453005456,
+      "rotated": 0.09072224435692577,
+      "rotated_interaction": 0.03316275989807682
+    },
+    "pilot_cost_and_loss": true,
+    "verdict": "PILOT_ONLY"
+  },
+  "projected": {
+    "cpu_s": 5053.428726679998,
+    "wall_s": 3134.41155652
+  }
+}

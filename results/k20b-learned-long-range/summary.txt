@@ -1,0 +1,24 @@
+uv pip install --no-cache --target /workspace/work/basetests/deps --python /workspace/HiveMIND0.2/.venv/bin/python orjson==3.13.0
+Sat Dec 12 09:48:34 UTC 2026
+install exit 0
+Sat Dec 12 09:48:35 UTC 2026
+make -C bench/cpu standalone check selftest check-engine check-device
+Sat Dec 12 09:48:35 UTC 2026
+make exit 0
+Sat Dec 12 09:49:07 UTC 2026
+python -m pytest -q -rs bench/cpu/test_standalone.py bench/cpu/test_persistence.py tests/test_update_store.py tests/test_simd_update.py bench/cpu/test_device_plan.py
+Sat Dec 12 09:49:07 UTC 2026
+standalone exit 0
+Sat Dec 12 09:49:32 UTC 2026
+python -m pytest -q tests
+Sat Dec 12 09:49:32 UTC 2026
+pytest exit 2
+Sat Dec 12 09:49:41 UTC 2026
+python scripts/lean_tests.py
+Sat Dec 12 09:49:41 UTC 2026
+lean exit 0
+Sat Dec 12 10:00:47 UTC 2026
+python scripts/lean_tests.py --audit
+Sat Dec 12 10:00:47 UTC 2026
+audit exit 1
+Sat Dec 12 10:01:04 UTC 2026

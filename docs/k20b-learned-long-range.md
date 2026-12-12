@@ -14,7 +14,7 @@ Split a into four equal bands. For query t concatenate band j of a[x[t−j]] for
 
 This is a shifted content attention operation. A source ending at u = s−1 supplies features of an already observed byte s. Query 511 can compare with query zero, covering separations 1 through 511. The oldest non-null value then has age 510. There is no new angle, periodic distance code, position modulo, lag floor or dependence on later bytes. The four bands select channels, without a circular time shift. Stock RoPE is unchanged. Repeated contexts can have equal addresses by design. Attention has O(T²h) arithmetic and O(Th) incremental state for T ≤ 512.
 
-The base remains reachable with all gate rows B and β zero, even with the read enabled. Changing one gate bit can then change the result with all original parameters fixed. This adds an independent history-dependent map at a fixed backbone, unlike an invertible reparameterization of one matrix. This is a constructive claim at the module boundary, not a universal lower bound on what a retrained transformer could approximate. Count new switches separately from the downstream matrices that consume the read.
+The base remains reachable with all gate rows B and β zero, even with the read enabled. Changing one gate bit can then change the result with all original parameters fixed. With a fixed backbone this adds a family of history-dependent maps that includes the original map. The construction makes no claim about what a fully retrained transformer could approximate. Count new switches separately from the downstream matrices that consume the read.
 
 | Geometry | Base switches | New | Final block plus new | Share of treated graph |
 |---|---:|---:|---:|---:|
@@ -42,9 +42,9 @@ For each screen contrast use separate one-sided 95% paired t bounds, sample SD w
 
 ## Attribution and falsification
 
-After all training and timing, hold the trained backbone, embeddings, row parameters and inputs fixed. Re-score the primary panel under the following interventions.
+After all training and timing, cache the output of the first three unchanged blocks for one row pair at a time, require exact intact scores and discard the prefix before the next pair. For the interventions, hold the trained backbone, embeddings, row parameters and inputs fixed. Re-score the primary panel under the following interventions.
 
-1. Bypass the new read. Separately keep the head and restrict only its softmax to slots with t−s < 128. All ordinary heads still see the full prefix. Let D be near-only loss minus intact loss.
+1. Bypass the new read. Separately keep the head and restrict only its softmax to slots with t−s < 128. This also drops the null at t ≥ 128. All ordinary heads still see the full prefix. Let D be near-only loss minus intact loss.
 2. Restore only the new matrix's initial bits. Repeat full and near scoring. Repeat with the trained bits rotated one column within each row, preserving each row's exact density. Compute D for each intervention. Require positive intact D, positive intact D minus each altered D, and positive penalties from bypass, reset and rotation.
 3. To remove renormalization as an explanation, reverse only the values assigned to slots 1…t−128, keeping the same key scores, null slot, nearby values and probability mass. Require positive shuffle cost and positive trained minus reset shuffle cost. A test checks identity permutation against the original read. Restore the original state and require exact rescoring.
 
@@ -59,3 +59,26 @@ Gate both the ratio of arithmetic mean step times and the mean of matched step r
 Check full scale on training bytes only, seed 901, eight 2 × 512 updates with crossover every two, plus 12 single-row forwards after two warmups per placement. Require real address and value gradients and changed bits. Export all 49 MSB-first projections. Build a private copy of the pinned Engine B scalar reader with the same head before block 12. Check 16-plane serving against the dense trained graph, maximum logit error ≤0.05, bpb gap ≤0.0005, exact full versus mixed cached logits through offset 511 after cache poisoning and reset, and native RSS <2 GB.
 
 The deployed v1 ABI, untreated 48 matrices, P3b base, frozen online bits and eight-window last-block scale-only updates stay untouched. The 49th packed matrix and its scales belong to a separate experimental snapshot. The research trainer must never write it as a v1 overlay. Any deployment needs a separately qualified versioned base, repacking, admission and parity checks. The research probe does not certify product recovery, replay, latency or platform release gates.
+
+## Reproduce the preflight locally
+
+Run from a clean checkout with Linux, g++ 14, Python 3.13, CPU torch 2.15.0, NumPy 2.5.5, pytest and orjson 3.13.0. The corpus is the only download for the experiment after dependencies are installed. The recorded JSON can also be verified offline without the corpus. The first two benchmark workers need two separate physical cores. Allow up to 10 decimal GB of free memory for the full training probe.
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export CUDA_VISIBLE_DEVICES=""
+R=$(mktemp -d)
+export K13_ARCHIVE="$R/gutenberg.zip"
+curl -fL -o "$K13_ARCHIVE" https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.zip
+make -C bench/cpu standalone check selftest check-engine check-device
+python -m pytest -q -rs bench/cpu/test_standalone.py bench/cpu/test_persistence.py tests/test_update_store.py tests/test_simd_update.py bench/cpu/test_device_plan.py
+python -m pytest -q -rs training/experiments/k20b
+M=training.experiments.k20b.run
+python -m "$M" verify results/k20b-learned-long-range
+python -m "$M" plan "$R/local"
+python -m "$M" scale "$R/local"
+python -m "$M" pilot "$R/local"
+python -m "$M" verify "$R/local"
+```
+
+The standalone integration test requires an independently authenticated P3B directory. Never substitute the experimental export for that fixture. The separate screen stage requires its own explicit invocation after review. It refuses a partial prior run, a different plan or failed admission. The verification stage for a screen demands the original 32 seed receipts, checks admission again and charges the enclosing process and child clocks across the run. No command above starts it.
