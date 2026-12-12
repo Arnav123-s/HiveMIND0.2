@@ -5,6 +5,9 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 template<class F>
 static void refused(F call, const std::string& expected) {
@@ -47,11 +50,35 @@ int main() {
     assert(!tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
 
     CpuLimits uneven{4, 4, "0,1,2,4", false, 3};
-    auto shared = tune(uneven, ExecBackend::Scalar, "shared", [](Choice c, bool) {
-        assert(c.threads <= 3 && c.backend == ExecBackend::Scalar);
-        std::this_thread::sleep_for(std::chrono::milliseconds(4 - c.threads));
+    // Shared L2 is a hint. All four workers can win prefill even if
+    // decode peaks at three. A single stalled first measurement must
+    // not knock the winner out of contention before confirmation.
+#ifdef __linux__
+    cpu_set_t original, current;
+    assert(!sched_getaffinity(0, sizeof(original), &original));
+#endif
+    int probes[2][5]{};
+    auto shared = tune(uneven, ExecBackend::Scalar, "shared", [&](Choice c, bool prefill) {
+        assert(c.threads <= 4 && c.backend == ExecBackend::Scalar);
+        const int index = ++probes[prefill][c.threads];
+        const bool winner = c.threads == (prefill ? 4 : 3);
+        const int ms = winner ? (index == 2 ? 70 : 1) : 4;
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     });
-    assert(shared.prefill.threads == 3 && shared.decode.threads == 3);
+    assert(shared.prefill.threads == 4 && shared.decode.threads == 3);
+#ifdef __linux__
+    assert(!sched_getaffinity(0, sizeof(current), &current));
+    assert(CPU_EQUAL(&original, &current));
+#endif
+    for (const auto& mode : probes)
+        for (int n = 1; n <= 4; ++n) assert(mode[n] >= 4);
+
+    // A vector-free two-core process still needs independent thread tuning.
+    auto scalar = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
+        assert(c.backend == ExecBackend::Scalar);
+        std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == 2 ? 2 : 4));
+    });
+    assert(scalar.decode.threads == 2 && scalar.prefill.threads == 2);
 
     assert(RamBudget::ceiling(UINT64_MAX, 0, UINT64_MAX) == 9'500'000'000ULL);
     assert(RamBudget::ceiling(1000, 100, 200) == 250);

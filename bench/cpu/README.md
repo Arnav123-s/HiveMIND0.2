@@ -43,12 +43,16 @@ Read `engine.plan().decode` and `engine.plan().prefill` for the selected setting
   (floor, minimum one). Missing topology falls back to logical CPUs. Engine B
   has one native OpenMP level and no BLAS or PyTorch pool in its forward pass.
 * Startup times legal backends on a cached decode step and a chunk of all four
-  prefill projection shapes, separately. Probes leave KV state intact. On a partially
-  shared L2 topology the tuner limits teams to the number of distinct L2
-  groups. Fixed overrides can still use every permitted count. Compare
-  medians of complete intervals, including stalls, for up to three finalists
-  per workload. Near ties within 3% favor smaller teams. Stop scheduling
-  new probes after 1.5 s.
+  prefill projection shapes, separately. Probes leave KV state intact.
+  On CPUs with asymmetric L2 sharing, try a worker per L2 group as well
+  as the full team. Time warmed triplets, then retest up to four leaders
+  per mode in alternating order. Use the median for short series and the
+  lower quintile for longer series to reduce scheduler noise. On uneven
+  L2 groups, rotate smaller decode teams and check both compact and spread
+  prefill placements on temporary threads. Use the slower prefill estimate.
+  Within 4% prefer more workers for prefill, which also parallelizes
+  attention. Within 1% prefer fewer workers for decode. Stop scheduling
+  probes after 1.5 s.
   An in-flight probe can still finish. Each model locks its choices. A
   process-local cache reuses the most recent plan across loads with the same
   CPU mask, effective limits, weights and workload in the same binary. Reload
@@ -111,7 +115,8 @@ process, reverses sweep order on alternate passes and times 256 cached tokens
 and 512-token prefill after warmup. Fixed trials cover every count from one to
 the limit for each backend. The report compares median throughput and the
 fixed throughput of every selected setting with the fastest fixed median.
-It also exercises scalar-only tuning on two cores when AVX-512 is present.
+For each forced backend it also compares the tuned thread count with every
+fixed count on that backend, for both decode and prefill at each core count.
 
 Both verification drivers validate the four SHA-256 digests before serializing
 the trained shared tensors. The parity gate runs every available forced

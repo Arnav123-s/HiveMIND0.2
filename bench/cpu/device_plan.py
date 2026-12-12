@@ -84,9 +84,9 @@ def sweep(common, cpu_ids, cores, repeats, tokens, forced):
         raise ValueError(f"Need {cores} distinct CPUs for this sweep")
     fixed = {f"{b}/{n}": (b, n) for b in forced for n in range(1, cores + 1)}
     settings = {**fixed, "auto": ("auto", "auto")}
-    if len(forced) > 1 and cores == 2:
-        # Replay the original two-core scalar-only scenario separately.
-        settings["scalar/auto"] = ("scalar", "auto")
+    # Grade thread tuning within each ISA as well as unrestricted dispatch.
+    for backend in forced:
+        settings[f"{backend}/auto"] = (backend, "auto")
     runs = {key: [] for key in settings}
     hashes = set()
     for i in range(repeats):
@@ -118,9 +118,10 @@ def sweep(common, cpu_ids, cores, repeats, tokens, forced):
     if len(hashes) != 1 or len(decode) != 64 or len(prefill) != 64:
         raise RuntimeError("Benchmark logit hash mismatch")
     scores = {w: compare(runs, w, "auto", fixed) for w in ("decode", "prefill")}
-    if "scalar/auto" in runs:
-        scalar = [key for key in fixed if key.startswith("scalar/")]
-        scores["scalar_decode"] = compare(runs, "decode", "scalar/auto", scalar)
+    for backend in forced:
+        same_isa = [key for key, (b, _) in fixed.items() if b == backend]
+        for mode in ("decode", "prefill"):
+            scores[f"{backend}_{mode}"] = compare(runs, mode, f"{backend}/auto", same_isa)
     peak = max(row["peak_rss_mib"] for series in runs.values() for row in series)
     cold = max(row["tune_s"] for series in runs.values() for row in series)
     return dict(cores=cores, affinity=cpus, peak_rss_mib=peak, max_cold_s=cold,

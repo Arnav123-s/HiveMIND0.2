@@ -152,3 +152,37 @@ def test_page_rounded_workspace(engine, checkpoint):
     assert result["workspace_aligned"] and result["workspace_alignment"] == 512 * 2**20
     assert result["workspace_bytes"] % os.sysconf("SC_PAGESIZE") == 0
     assert 55_050_240 < result["workspace_bytes"] < result["reserved_bytes"] <= 512_116_535
+
+
+@pytest.mark.parametrize("cores", [1, 2, 4])
+def test_all_isa_thread_choices_are_scored(monkeypatch, cores):
+    import device_plan
+
+    backends = ("scalar", "avx2", "avx512")
+    speed = {"scalar": 10, "avx2": 20, "avx512": 30}
+
+    def trial(common, cpus, flag, backend, thread_flag, threads, *args):
+        assert len(cpus) == cores
+        if backend == "auto":
+            backend = "avx512"
+        tuned = threads == "auto"
+        n = cores if tuned else threads
+        # Even a high auto rate can't excuse the wrong prefill choice.
+        prefill = 1 if tuned and backend == "avx2" else n
+        name = device_plan.BACKENDS[backend]
+        return dict(physical_cores=cores, worker_limit=cores, decode_backend=name,
+                    prefill_backend=name, threads_used=n, prefill_threads=prefill,
+                    decode_logits_sha256="a" * 64, prefill_logits_sha256="b" * 64,
+                    selected_decode_tok_s=n * speed[backend], selected_prefill_tok_s=n * speed[backend],
+                    autotune_seconds=0, autotune_probes=int(tuned), peak_rss_mib=42)
+
+    monkeypatch.setattr(device_plan, "launch", trial)
+    result = device_plan.sweep([], list(range(cores)), cores, 5, 256, backends)
+    scores = result["scores"]
+    assert len(scores) == 8
+    for mode in ("decode", "prefill"):
+        assert scores[mode]["best"] == f"avx512/{cores}"
+        for isa in backends:
+            assert scores[f"{isa}_{mode}"]["best"] == f"{isa}/{cores}"
+    assert scores["avx2_prefill"]["choice_ratios"] == [1 / cores] * 5
+    assert result["passed"] == (cores == 1)

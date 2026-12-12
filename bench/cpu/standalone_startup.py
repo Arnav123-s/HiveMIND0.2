@@ -46,7 +46,7 @@ def run(export, cpus, repeats=5, tokens=256):
     load = max(s["load_seconds_including_tune"] for s in starts)
     peak = max(r["peak_rss_mib"] for r in [*starts, ram, *sweeps])
     exact = len({(r["decode_sha256"], r["prefill_sha256"]) for r in sweeps}) == 1
-    scores = [r["scores"][w] for r in sweeps for w in ("decode", "prefill")]
+    scores = [score for r in sweeps for score in r["scores"].values()]
     gates = dict(isa_exact=len(available(info)) > 1 and exact, autotune=cold < 2 and load < 2,
                  throughput=all(r["passed"] for r in sweeps), ram=ram["passed"],
                  peak_rss=peak <= 600)

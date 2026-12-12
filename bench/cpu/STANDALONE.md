@@ -75,7 +75,7 @@ C=bench/cpu
 R=$(mktemp -d)
 export OMP_WAIT_POLICY=PASSIVE OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 git worktree add --detach "$R/sources" 758afd5
-git worktree add --detach "$R/reference" 1e560f97c594e63ebd93582db350ea897ac914d1
+git worktree add --detach "$R/reference" a49daf49014a3f252e6ce09da876cb08a22a12be
 # Use the same interpreter, libraries and export in both worktrees.
 for arm in base final; do
     src=$PWD
@@ -107,6 +107,11 @@ taskset -c 0,1,2,4 python "$C/bench_persistence.py" "$P3B" "$R/run" \
 cp "$R/run/"*.json "$R/"
 python "$C/standalone_verdict.py" "$R"
 ```
+
+The W13c sweep measures unrestricted dispatch and each available ISA with
+automatic threads. For each core count and mode, both the automatic rate
+and every selected setting must reach 95% of the fastest eligible fixed
+median. The suite comparison uses the S-W13b tip.
 
 On the verification Xeon, `MKL_CBWR=AVX2` gives the FP32 reference the
 same reduction order as W10's packed AVX-512 kernel. This setting applies

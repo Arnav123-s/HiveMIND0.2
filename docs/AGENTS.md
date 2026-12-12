@@ -380,3 +380,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 06:27 S: claim S-W13b. Integrate the four CPU optimizations on the W13 last-block path and recheck the standalone gates.
 - 2026-12-12 04:47 S: claim S-W16. Port S-W5 subset sums directly to the Engine B cached step and compare three pinned CPU builds on P3b.
 - 2026-12-12 03:56 S: claim S-W15. Profile the S-W10 cycle and pair bounded-memory training, replay and scoring against 41b4df0.
+- 2026-12-12 09:47 S: claim S-W13c. Fix standalone autotuner probing and choice, rerun the P3b gates against a49daf4.

@@ -1,4 +1,4 @@
-"""Compare W13b and 1e560f9 JUnit results by test identity, including collection errors."""
+"""Compare W13c and the W13b tip JUnit results by test identity, including collection errors."""
 from collections import Counter
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-BASE = "1e560f97c594e63ebd93582db350ea897ac914d1"
+BASE = "a49daf49014a3f252e6ce09da876cb08a22a12be"
 
 
 def results(folder):
