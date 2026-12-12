@@ -367,3 +367,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 21:30 S: claim S-W8b. Diagnose last-block drift and verify a bounded update against the pinned S-W8 CPU suite.
 - 2026-12-11 22:56 S: claim S-W10. Pair the SIMD update with S-W8b and check exact state, P3b, domain drift, cold steps, RSS and the S-W12 ceiling.
 - 2026-12-11 23:58 S: claim S-W12. Race all 48 CPU projections against dense NS-3 and verify P3b, restart, containment, local gains and checkpoint costs.
+- 2026-12-12 02:59 S: claim S-W12b. Stress c14316f through 25 fresh full-48 CPU restarts and verify cumulative drift, plasticity and recovery.
