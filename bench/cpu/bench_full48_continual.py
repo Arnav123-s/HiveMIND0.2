@@ -1,4 +1,4 @@
-"""S-W12b. Run each complete S-W12 session in a new interpreter.
+"""S-W12b / S-W12c. Run each complete S-W12 session in a new interpreter.
 
 The harness can live outside the measured checkout. It never changes that
 checkout's scheduler, warmup, optimizer, voting or checkpoint implementation.
@@ -13,9 +13,11 @@ import subprocess
 import sys
 from time import perf_counter
 
-from full48_streams import MANIFEST, REVISIONS, sha
+from full48_streams import MANIFEST, REVISIONS, W12C_MANIFEST, sha
 
 COUNT = 25
+W12C_COUNT = 100
+GUARDED_BASE = "1c40544b8681adc867870562e3099a62fc75b064"
 THREADS = 4
 
 
@@ -57,9 +59,18 @@ def usage(root):
                 bytes=max(logical, allocated))
 
 
-def stream(directory, n):
+def session_count(w12c):
+    return W12C_COUNT if w12c else COUNT
+
+
+def manifest_digest(w12c):
+    return W12C_MANIFEST if w12c else MANIFEST
+
+
+def stream(directory, n, w12c=False):
+    check(1 <= n <= session_count(w12c), "bad session number")
     raw = (directory / "manifest.json").read_bytes()
-    check(sha(raw) == MANIFEST, "wrong manifest")
+    check(sha(raw) == manifest_digest(w12c), "wrong manifest")
     item = json.loads(raw)["streams"][n-1]
     path = directory / f"{n:02}.bin"
     data = path.read_bytes()
@@ -118,7 +129,7 @@ def run_cycle(args, n):
     start = perf_counter()
     torch.set_num_threads(THREADS)
     root = args.output / "store"
-    path, raw, source = stream(args.streams, n)
+    path, raw, source = stream(args.streams, n, args.w12c)
     data = full48.read_training(args.export, path, 0)
     check(sha(data) == source["train_sha256"], "training bytes changed")
     seed = 1200 + n
@@ -207,11 +218,14 @@ def source_info(args):
     rev = git("rev-parse", "HEAD")
     check(not git("diff", "--name-only", "HEAD", "--", "training/experiments", "bench/cpu"),
           "dirty trainer")
-    if args.guarded:
+    if args.w12c:
+        check(args.guarded, "S-W12c requires --guarded")
+        git("merge-base", "--is-ancestor", GUARDED_BASE, rev)
+    elif args.guarded:
         git("merge-base", "--is-ancestor", REVISIONS["S-W12"], rev)
     else:
         check(rev == REVISIONS["S-W12"], "need untouched S-W12")
-    return dict(revision=rev, guarded=args.guarded, manifest_sha256=MANIFEST,
+    return dict(revision=rev, guarded=args.guarded, manifest_sha256=manifest_digest(args.w12c),
                 driver_sha256=sha(Path(__file__).read_bytes()),
                 affinity=sorted(os.sched_getaffinity(0)), threads=THREADS, python=platform.python_version(),
                 snapshot_policy="all packed model boundaries plus latest complete S-W12 checkpoint",
@@ -223,12 +237,14 @@ def run(args):
     args.output.mkdir(mode=0o700)
     (args.output / "store").mkdir()
     publish(args.output / "config.json", json.dumps(info, indent=2).encode())
-    for n in range(1, COUNT+1):
+    for n in range(1, session_count(args.w12c)+1):
         started = perf_counter()
         cmd = [sys.executable, __file__, args.source, args.export, args.streams,
                args.output, "--worker", str(n)]
         if args.guarded:
             cmd.append("--guarded")
+        if args.w12c:
+            cmd.append("--w12c")
         row = json.loads(subprocess.check_output(cmd))
         row["process_wall_s"] = perf_counter()-started
         publish(args.output / f"cycle-{n:02}.json", json.dumps(row, allow_nan=False).encode())
@@ -241,12 +257,14 @@ def parser():
     for name in ("source", "export", "streams", "output"):
         p.add_argument(name, type=Path)
     p.add_argument("--guarded", action="store_true", help="bound P3b displacement on S-W12b")
-    p.add_argument("--worker", type=int, choices=range(1, COUNT+1))
+    p.add_argument("--w12c", action="store_true", help="use the pinned 100-session stress test")
+    p.add_argument("--worker", type=int, help=argparse.SUPPRESS)
     return p
 
 
 if __name__ == "__main__":
     args = parser().parse_args()
+    check(not args.w12c or args.guarded, "S-W12c requires --guarded")
     if args.worker is None:
         run(args)
     else:
