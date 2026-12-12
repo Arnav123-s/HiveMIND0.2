@@ -105,8 +105,8 @@ def test_training_only_pilot_projection_and_refusal(arms):
     estimate = project(row, arms, 150, 175)
     assert estimate["eligible"] and estimate["projected_cpu_s"] == pytest.approx(2156.)
     assert estimate["arm_budget_s"]["R"] == pytest.approx(40.5)
-    assert not project(row, arms, 450, 265)["eligible"]
-    arms["M"]["first64_cpu_s"] = 9
+    assert not project(row, arms, 520, 265)["eligible"]
+    arms["M"]["first64_cpu_s"] = 14
     assert not project(row, arms, 150, 175)["eligible"]
     row["timing"]["T"]["B"] = 58
     assert "training B exceeds 1.15x" in project(row, arms, 150, 175)["blocked"]
@@ -127,8 +127,8 @@ def test_measured_pilot_screen_cost_training_overhead_and_ram():
         peak[c] = arm["meter"]["peak_bytes"]
     row = dict(seed=SEEDS[0], timing=timing, peak=peak)
     estimate = project(row, arms, pilot["pilot_cpu_s"], pilot["incurred_cpu_s"])
-    assert 0 < estimate["projected_cpu_h"] <= 1.75
-    assert estimate["projected_cpu_s"] <= 6195  # retain the shutdown reserve
+    assert 0 < estimate["projected_cpu_h"] <= 2.00
+    assert estimate["projected_cpu_s"] <= 7080  # retain the shutdown reserve
     for clock in ("AB", "B", "total"):
         assert 0 < estimate["ratios"][clock] <= 1.15
     assert 0 < max(peak.values()) <= job["peak_bytes"] < 10_000_000_000

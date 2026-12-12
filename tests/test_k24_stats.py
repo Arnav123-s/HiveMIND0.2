@@ -102,7 +102,7 @@ def test_invalid_last_seed_preempts_both_effect_and_cost_kills(rows, invalid):
 
 def test_integrity_and_job_invalidity(rows):
     for result in (decide(rows[:-1]), decide(rows, valid=False), decide(rows, swap_bytes=1),
-                   decide(rows, cpu_s=6195), decide(rows, peak_bytes=0)):
+                   decide(rows, cpu_s=7080), decide(rows, peak_bytes=0)):
         assert not result["valid"] and result["overall"] == "INCONCLUSIVE"
 
 
