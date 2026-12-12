@@ -389,3 +389,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 00:14 UTC O: claim Core K16 switch retention v2 on core/k16-switch-retention-v2 from 28d1624. Design a four-task CPU screen and check its executable preflight and budget. No scored run.
 
 - 2026-12-12 00:27 UTC O: done Core K16 design. Three packed switch patterns, six readouts and 20 paired lines. Local preflight passed 50/50 with zero skips. Estimated 4,387 CPU seconds and 3,506 wall seconds. No scored K16 screen.
+
+- 2026-12-12 03:03 UTC P: claim Core K16 test rig on core/k16-switch-retention-v2 at c8c8cca. Check restoration controls, independent cost meters and paired gates with preflight and an unscored pilot.
+
+- 2026-12-12 03:18 UTC P: done Core K16 test rig. Supervised preflight 62/62, zero skips. Pilot projected 2,082.70 CPU s and 1,693.81 wall s at 497,676,288 bytes peak. No scored screen.

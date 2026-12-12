@@ -50,7 +50,7 @@ Extend [K14-F](k14-f-reservoir.md) at `28d1624` using [its adapter](../training/
 | C | bible-kjv | 112 | 624 | 70000 |
 | D | edgeworth-parents | 112 | 736 | 80000 |
 
-Seeds **101, 202, 303, 404, 505, 606, 707, 808**. One deterministic CPU worker per seed, serial. Train A once. Restore A400 exactly for N, R, F in `NRF` order rotated left by zero-based seed index modulo three. Check gradients, optimizer, counters, governor, clocks, modes and RNG digests. Only R/F receive A's reservoir and insertion tape.
+Seeds **101, 202, 303, 404, 505, 606, 707, 808**. Five fresh single-thread CPU workers per seed, serial. Train A once. Restore A400 exactly for N, R, F in `NRF` order rotated left by zero-based seed index modulo three. Check gradients, optimizer, counters, governor, clocks, modes and RNG digests. Only R/F restore A’s reservoir and insertion tape. A fifth worker evaluates the controls after every training worker exits.
 
 Use Tiny width 128, three layers, four heads, vocab 256, FP32, int16 evidence, synchronous orthogonalized MuonBiVote, γ=0.98, τ=64, AdamW rates 0.001/0.0003 and active governor. Base vote rate $12-10.5\min(t,400)/736$ at one-based tick $t$. No resets. Per task `Random(seed+offset)` draws 64 starts via `randrange(407997)` per update from bytes `[0,408005)`. Take one update on mean cross-entropy over all eight causal targets of every nine-byte row. Release completed training sources.
 
@@ -60,76 +60,80 @@ Use Tiny width 128, three layers, four heads, vocab 256, FP32, int16 evidence, s
 | R | K14-F's growing control. Append four rows total sampled uniformly with replacement over concatenated prior 4,096-slot reservoirs. |
 | F | Live null. Append four rows from K14-F's single 4,096-slot history. |
 | S | Apply the causal mixture above to the same F updates and replay bytes. |
-| H | Same mixture, randomized restorations. |
-| U | Use S's genuine views with fixed prior weights at every position. |
+| H | At DA, replace only A’s pattern with a matched sham under S’s genuine posterior. |
+| U | Mix the genuine views at fixed prior weights. |
+| L | Leave out the evaluated book’s archived view and renormalize the remaining causal weights. |
 
 R and F stage 4,096 slots per task with Algorithm R on fresh occurrences only. Fill sequentially. For occurrence n beyond 4,096, draw j uniformly from 0 through n−1 and overwrite j only if j < 4,096. Use continuous insertion and replay RNGs seeded at seed +30000 and +40000 respectively. Freeze each R bank. F adopts A. At each subsequent close, including D, visit slots in ascending order. Draw once per slot from a continuous `Random(seed+60000)` and replace that slot from the same staging index when `randrange(task_number)==0`, counting B as 2. Replay with replacement. Each replay path sees **1,344** old rows across B–D. R and F must match byte for byte during B.
 
-Compute F/S/H/U on one immutable state with a shared live forward. For H use [K13 diagnostic_sham](../training/experiments/k13/engine.py) from live to each decoded target with horizon `1000000 + 4*tick + age`, newest age 1. Uniformly resample changed positions without replacement per matrix and live bit, matching both directional counts and final density. Verify hashes. S must beat both a potentially damaging sham and untouched F. U tests whether adapting the weights adds value. No readout receives panel identity, task labels, loss IDs, future bytes or another row's state.
+### Identifying restoration
+
+F and S share the live forward. The predictor never receives a book, panel ID, target age or correctness label. Log **every** pre-prediction posterior in little-endian FP64, window × position × view (live, newest first), with a SHA-256 per panel. With no archive the weight is exactly one.
+
+Only the offline evaluator knows which view to remove. On BA, CA, CB, DA, DB and DC compute U and L from the existing expert log probabilities, with **zero additional forwards**. Remove ages 1, 2, 1, 3, 2 and 1 respectively. For omitted age $a$, use $w_j/(1-w_a)$ for $j\ne a$, normalized in log space. This preserves relative prior odds. L at BA equals F. At DA it retains live, C and B, so generic ensembling or rejecting Austen cannot establish restoration.
+
+At DA, use [K13 diagnostic_sham](../training/experiments/k13/engine.py) from live to A with horizon `1000000 + 4*tick + 3`. Match both directional counts and density per matrix. Hold the other three distributions and **all genuine S weights** fixed while substituting the sham probabilities for A. Recomputing H’s posterior would eject the scrambled expert almost immediately. This intervention isolates content at matched exposure. The live and coherent omission controls guard against winning merely by damaging H. Record hashes and directions.
 
 ## Frozen decision
 
-For each book use 4,096 held-out windows in `[408005,466292)` starting at $408005+\lfloor58279j/4096\rfloor$ for $j=0,\ldots,4095$. Score **32,768** predictions in window-major order, lowest byte on ties, finite double log probabilities. Probe incoming at entry and 16 updates before exit, then every seen task at exit. Keep correctness bitsets and mean negative log₂ probability (bpb).
+Each book has 4,096 held-out windows in `[408005,466292)` starting at $408005+\lfloor58279j/4096\rfloor$. Score all 32,768 predictions in window-major order, lowest byte on ties, finite double log probabilities. Probe incoming at entry and 16 updates before exit, then every seen task at exit. Keep correctness bitsets, prediction hashes and mean negative log₂ probability (bpb).
 
-Write $P_X(DA)$ for readout X's top-1 fraction on A after D. $O_X$ averages DA, DB, DC equally. Freeze IDs (8 × window index + position, both zero-based) wrong at A entry and correct at A384 and A400. $Q_X$ is their correct fraction at DA. $Z_X$ is correctness on the subset F loses at DA, fixed across readouts. Report recovered and newly broken IDs separately. A high rescue rate can coexist with net harm.
+$P_X(DA)$ is X’s accuracy on A after D. $O_X$ averages DA, DB, DC equally. Freeze prediction IDs (8 × window index + position) wrong at A entry and correct at A384 and A400. $Q_X$ is their correct fraction at DA. $Z_X$ is accuracy on the subset F loses there. Report recoveries and newly broken IDs separately.
 
-Require all eight complete paired seeds. Each needs ≥128 acquired IDs and ≥32 losses each for N and F. N's mean entry-to-exit bpb reduction must be ≥0.05 separately on B, C and D. Test each listed comparison separately within seeds. Accuracy floors are absolute fractions.
+Require all eight complete pairs in order. Per seed require ≥128 acquired IDs, ≥32 losses each for N and F, and **100 × F losses ≥ 3 × acquired**. N’s mean entry-to-exit bpb reduction must reach 0.05 separately on B, C, D. Require matching bits, predictions and bpb across shared probes and between R and F at early_B, BA, BB and entry_C.
 
-| Contrast | Lines | Minimum |
+| Within-seed contrast | Lines | Lower limit required |
 |---|---:|---:|
-| $O_S-O_X$ for X in N, R, F, H | 4 | +0.005 |
-| $O_S-O_U$ | 1 | +0.001 |
-| $Q_S-Q_N$ | 1 | +0.030 |
-| $Q_S-Q_F$ | 1 | +0.010 |
-| $Z_S-Z_H$ | 1 | +0.050 |
-| $P_S-P_R$ at BA, CA, CB, DA, DB, DC | 6 | −0.015 |
-| $P_S-P_N$ at BB, CC, DD | 3 | −0.005 |
-| Exit bpb N minus S on B, C, D | 3 | −0.020 |
+| $O_S-O_X$ for X in N, R, F | 3 | ≥ +0.005 |
+| $O_S-O_U$ | 1 | ≥ +0.001 |
+| $P_S-P_H$ at DA | 1 | ≥ +0.005 |
+| $P_S-P_L$ separately at DA, DB, DC | 3 | **> 0** |
+| $P_S-P_U$ separately at DA, DB, DC | 3 | ≥ +0.001 |
+| $Q_S-Q_N$ | 1 | ≥ +0.030 |
+| $Q_S-Q_F$ | 1 | ≥ +0.010 |
+| $Z_S-Z_H$ | 1 | ≥ +0.050 |
+| $P_S-P_R$ at BA, CA, CB, DA, DB, DC | 6 | ≥ −0.015 |
+| $P_S-P_N$ at BB, CC, DD | 3 | ≥ −0.005 |
+| Live plasticity, exit bpb N minus F on B, C, D | 3 | ≥ −0.020 |
+| Mixture tax, exit bpb F minus S on B, C, D | 3 | ≥ −0.100 |
 
-Keep K14-F's anchor, current-task and individual old-task protections. Require an extra half point over R to justify the read cost. If F loses 20% of the cohort, five points of extra rescue on those losses yield one cohort point before collateral damage. If S only beats H, it cannot pass. If U matches S precisely enough to rule out 0.1 points of benefit, kill the routing claim even if restoration helps.
+Keep the 50/50 prior. A 0.25 bpb live advantage can itself cost S about 0.085 bpb. The 0.100 allowance admits that specialization while remaining stricter than the 0.125 worst case. The **retention verdict** uses the first 20 bounds, including S’s own floors over F. A plasticity miss can block advancement without killing retention. Require the routing contrasts for each final old book so gains on the Bible cannot hide a miss on Austen.
 
-Per line use the paired mean and sample SE = SD/√8. Set lower = mean − 2.3646242516 SE, upper = mean + 4.594638202685227 SE (Student t₇, one-sided 0.025 for the conjunction, 0.025/20 for any kill). No pooling predictions as independent trials.
+For each of **29** lines take the paired mean and sample SE = SD/√8. Lower = mean − 2.3646242516 SE. Upper = mean + 4.9146334976266 SE (Student t₇, one-sided 0.025 for the conjunction and 0.025/29 for any kill). No pooling predictions as trials.
 
-- **PASS** only if every lower bound meets its floor and all costs qualify. Advance to a longer stream.
-- **KILL** if any upper bound is strictly below its floor on valid data. Any verified candidate cost breach independently kills, even on interruption.
-- **INCONCLUSIVE** otherwise, including weak signal, missing pairs, broken controls, nonfinite scores or job stops without a proven breach. No retuning, fallback arm or seed replacement.
+1. **INCONCLUSIVE** for missing evidence, invalid controls, nonfinite scores, weak signal or interruption. Check validity before any peak or time comparison. Only an independently audited `verified_breach=True` can override invalidity. The runner can certify an absolute or relative memory breach from a completed audited seed.
+2. **KILL** on valid data for a cost breach or any upper bound strictly below its floor.
+3. **PASS** only when all lower limits qualify and costs pass. Otherwise **INCONCLUSIVE**, including an exact L tie. No seed replacement or tuning.
 
 ## CPU and memory envelope
 
-**Zero GPU.** Each frame takes 589,824 bits = 73,728 bytes. Three frames (221,184 bytes) plus F's two 4,096 × 9 buffers have a **294,912-byte payload** including staging. The live trainer stores switch tensors as FP32. Three temporary FP32 weight sets cost 7,077,888 bytes, doubled with H. Serve S in at most four forwards per batch of 64 windows. Discard logits per batch. Count trainer, full fork, floats, gradients, optimizer, RNGs, metadata, scratch, controls and supervisor in actual RSS.
+**Zero GPU.** Three 73,728-byte frames plus two 4,096 × 9 replay buffers including staging give **294,912 bytes**. Three temporary FP32 weight sets cost 7,077,888 bytes. Count full process peaks, including trainer, fork, scratch and allocator overhead. Require both A and F/S below 1,000,000,000 bytes and F/S minus N ≤50,000,000 bytes per seed. Use each fresh child’s procfs and wait4 peak. The controls’ process counts only toward job costs.
 
-Candidate cost limits apply to each shared A and F/S phase (<1,000,000,000 bytes each), and per seed F/S child peak minus N child peak (≤50,000,000 bytes). Sum integer wall nanoseconds across seeds. Require S/N ≤1.20 for B–D training including sampling, replay, staging, closes and all frame captures. Charge A replay preparation once in A–D totals. Separately require S/N ≤5.00 over DA–DD inference, including reconstruction, live forward, posterior and scoring. Time S before U/H within each batch. Count every control in job time and the full F/S phase in its RSS.
+Use integer wall nanoseconds summed across seeds. Require **S/N ≤1.20** for B–D training. Both paths include fresh sampling, staging, replay, updates and three closes. Each F close charges one measured 4,096-slot merge. Add each of three frame captures once. Neither `s_ns` nor `n_ns` includes A. In A–D totals add A learning to both and the measured A stage allocation, insertions and close once to R and F/S only. N pays its own empty A close. The job executes A once.
 
-**Work per screen.** Eight workers, 5,888 updates of 64 rows and 5,376 of 68. Per seed, four shared panels and 14 each for N/R give 32 plain panels. F/S/H/U share 14 panels at depths 1/2/3 in counts 4/5/5 (entry C still has depth 1, entry D depth 2). Each costs $1+2h$ forwards per batch. Total **832 panel forwards**. Budget 112 boundaries including A, N's empty close, nine B–D closes and three captures per seed.
+Require **S/N ≤5.00** over DA–DD. Use the same scoring path from eval setup through mode restoration, including reconstruction, all genuine forwards, mixing and one served score. Pause for diagnostic F scoring, posterior logging and streaming expert outputs to disk. Keep one microbatch in RAM. U/L/H run later in their own process, verifying replayed live and S scores and posterior hashes. Budget 1,342,177,280 temporary bytes per seed for the six old F panels. Remove spool and fork files after audit. All I/O, controls and monitoring count toward the job.
 
-**Planning estimate** from [K14-F component costs](../training/experiments/K14_F_LOCAL_RECEIPT.json) with these counts, 1.40× per combined-panel forward, the original 10% reserve, then scaling each clock by K14-F Colab actual/local projection (3673.59/2699.00 CPU, 2923.42/2212.13 wall) plus 120 s for extra pilot and shutdown. Round up to **4,387 CPU s (1.22 h), 3,506 wall s**. On one Xeon 8573C thread (Torch 2.15.0+cpu), one synthetic 4,096-window panel at width 128 with 25% expected switch changes took 0.513 s live, 2.291 s S at depth three and 4.452 s with controls. Whole sizing job peak was 445,243,392 bytes. These are sizing checks only.
+### Launch guard
 
-**Launch gate.** Use K14-F's Linux tree supervisor, one thread, 20 ms procfs samples and wait4. Stop and reap on swap, unreadable meters or reaching 9,000,000,000 bytes. Hard limits are **5,400 CPU s (1.5 CPU-h) and 4,200 wall s**. Reserve the last 60 s on both clocks for shutdown. Charge setup, tests, pilot, audits, logging and monitor CPU. Short RSS spikes can escape phase sampling.
-
-Run the unscored seed-101 A/N pilot (≥64 A losses and D gain ≥0.10 bpb), eight real B steps each for R/F, full closes and one full synthetic combined panel per depth. Use independent 25%-flip copies for timing. Discard pilot state. For each clock project incurred plus 1.10 times
-
-```text
-5888 u64 + 5376 u68 + 256 plain + 32 h1 + 40 h2 + 40 h3 + 112 boundary + 8 worker
-```
-
-Use count-weighted arm medians for updates and median plain panel, measured combined panels including all controls, slowest boundary and residual startup/restore/audit per worker. Include monitor overhead. Refuse launch if projected CPU exceeds 5,340 s, wall exceeds 4,140 s or any guard fails. Apply the reserve to the live watchdog too.
-
-## Executable preflight
-
-Use the [K16 branch](https://github.com/Arnav123-s/HiveMIND0.2/tree/core/k16-switch-retention-v2) root on Linux with Python 3.11+, CPU PyTorch and NumPy. Fetch the [pinned ZIP](../training/experiments/CORE_K11_CORPUS.md) once. The screen must repeat this discovery in a supervised child.
+Run the [supervised pilot](../training/experiments/k16/runner.py) on Linux with Python 3.11+, CPU PyTorch and NumPy. Include prior setup time via `--prior-cpu-seconds` and `--prior-wall-seconds` when applicable.
 
 ```sh
 export K13_ARCHIVE=/tmp/k11-gutenberg.zip
 curl -fLsS https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.zip -o "$K13_ARCHIVE"
-python -m unittest discover -s tests -p 'test_k1[346]*preflight.py' -v
+python -m training.experiments.k16 PILOT --archive "$K13_ARCHIVE" --out runs/k16-pilot
 ```
 
-Require **50/50, zero skips**. The 41 inherited checks cover pins, authors, splits, tapes, replay dose, forks, clocks, scoring, log tampering and live resource stops. [Nine K16 checks](../tests/test_k16_preflight.py) exercise the [reference contract](../training/experiments/k16_contract.py).
+Require **62/62 checks, zero skips**, including 41 inherited and [21 K16 checks](../tests/test_k16_preflight.py). Test functional output parity against installed switches, causality, sham exposure, omission, paired gates, invalid denominators, timing and launch refusal. `SCREEN` repeats preflight and pilot in its own fresh directory. The Linux watchdog samples the tree every 20 ms and reaps workers on swap, unreadable meters, 9 GB or exhausted budget. Reserve 60 seconds on both clocks. Refuse launch above **5,340 CPU seconds or 4,140 wall seconds**. Hard caps are **1.5 CPU-h and 4,200 wall seconds**.
 
-- `test_ring_and_eviction`, `test_switch_only_and_null`, `test_sham_directions_and_rng` verify 64 transitions, K13 installation parity, next-update identity and matched edits.
-- `test_future_and_other_windows_hidden`, `test_sequential_identity_and_bound` check suffix isolation, independent posterior arithmetic and the one-bit bound.
-- `test_losses_net_rescue_and_six_cells`, `test_all_lines_and_multiplicity`, `test_invalid_incomplete_and_cost_priority`, `test_counts_and_launch` check denominators, signs, equality, uncertainty, missing data and resource edges.
+Use one full unscored seed 101. Require ≥64 acquired A losses by N and D gain ≥0.10 bpb. Run all 1,408 updates. After the fork use synthetic panels for R/F and independent 25%-flip copies for serving. Time the full tape audit, log serialization and readback. Time the cross-seed reduction once with eight copies of the timing record, discarding the result. Never promote pilot data into the screen.
 
-**Local verification.** All 50 passed under supervision with zero skips, exit 0, 17.29 CPU s, 29.23 wall s, 568,254,464 bytes peak and zero swap. No scored K16 run.
+For each clock project incurred time plus 1.10 times the following sum of counts × measured unit means.
 
-A scored runner must extend K14-F's worker, meter and auditor to the three trajectories. Save revision, pins, environment, step/tape hashes, frame and sham hashes, directions, probe-state digests, bitsets, bpb, timings, peaks and paired bounds. Independently rebuild the tapes and contrasts from logs. Reject state mutation or missing evidence before reduction.
+```text
+5888 u64 + 5376 u68 + 256 plain + 32 h1 + 40 h2 + 40 h3
++ 64 close + 24 merge + 24 capture + 40 workers + 8 controls + 8 audit + 1 cross_seed
+```
+
+Depth $h$ costs $1+h$ panel forwards, plus one DA sham per seed, **608 total**. The 64 ordinary closes cover A, N’s four and R’s three per seed. The worker residual includes imports, staging, restores, logging and supervisor CPU after subtracting measured components and the full control child. For a boundary category below CPU clock resolution, allocate its measured wall duration from that residual. Always require positive wall time. Project peak as at least the largest child plus supervisor high-water. Retain the manifest, process meters, step and state digests, posterior traces, bitsets, audit and bounds.
+
+**Local sizing, 2026-12-12.** On AMD EPYC 9V74 with CPU Torch 2.15.0, the supervised pilot passed 62/62 checks with zero skips. Projected **2,082.70 CPU s (0.5785 h), 1,693.81 wall s, 497,676,288 bytes peak**. Observed job peak 479,424,512 bytes, zero swap. A full audit and serialization took 0.6212 wall s, the cross-seed reduction 0.00168 s and a merge 1.320 ms. Pilot train/read ratios were 0.975× and 4.013×. These are local estimates. No scored screen ran.
