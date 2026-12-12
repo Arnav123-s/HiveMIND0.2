@@ -368,3 +368,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 05:09 UTC, K: done K18 review patch. 29/29 preflight tests, full width and both packed probes passed. Lean suite 1050 passed, unfiltered failures match the 84 exclusions. Unscored screen projects 0.6306 CPU-hours and 1150 s wall.
 
 - 2026-12-12 05:12 UTC, K: claim K23. Test a binary channel mixer on matched text with CPU preflight and a frozen compression gate.
+- 2026-12-12 05:33 UTC, K: done K23 design. Final binary channel mixer passed 34/34 tests without skips, full width at 512 and both packed probes. Lean suite 1050 passed, unfiltered IDs identical to K18. Unscored 32-pair screen projects 0.8794 CPU-hours and 1598 s wall, zero GPU.

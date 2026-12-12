@@ -1,0 +1,288 @@
+{
+  "aggregate_cpu_s": 0.062153,
+  "context": {
+    "cores": [
+      0,
+      1
+    ],
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "gpu": 0,
+    "protocol": "K23/last-fc2",
+    "python": "3.13.5",
+    "reference": "bf75b86ef17fb3589b5bf9be56c7b77e0ae8adc0",
+    "source_sha256": "679977a6928fcaabc155988ac468b0bfff01ef0cda1cecdafef0d64185ac65ad",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PLAN",
+  "result": {
+    "batches": {
+      "A": "9c560f0934484fab785a989a87db44de161b7192df29f5ed6576aadf3b244e04",
+      "B": "6ff7a158ff73b0edc0a88cda5a5dc4ac45cfa19d6db1b653bc72ba399c133c82"
+    },
+    "cpu_limit_s": 5400,
+    "extra_bytes_lte": 16777216,
+    "extra_rss": "maximum paired peak increment",
+    "full_steps": 8,
+    "full_timing": "ratio of medians",
+    "full_warmup": 2,
+    "gpu": 0,
+    "guard": "P = T-C Emma after B. Test F = P - (T-C Emma after A) only if mean P > 0.",
+    "guard_kill_lower_gt": 0.02,
+    "guard_upper_lte": 0.02,
+    "jobs": 2,
+    "kill_upper_lt": 0.015,
+    "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+    "pass_lower_gte": 0.03,
+    "peak_bytes_lt": 10000000000,
+    "planning_half_width": 0.0056948359366448655,
+    "planning_sd": 0.019,
+    "primary": "B_after_B control minus treatment",
+    "promotion": "Tiny PASS is a filter only. Replicate at width >=256 on non-Austen text. KILL is decisive.",
+    "ratios_lte": 1.08,
+    "schedule": [
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 0,
+        "seed": 101
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 0,
+        "seed": 202
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 1,
+        "seed": 303
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 1,
+        "seed": 404
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 2,
+        "seed": 505
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 2,
+        "seed": 606
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 3,
+        "seed": 707
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 3,
+        "seed": 808
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 4,
+        "seed": 909
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 4,
+        "seed": 1010
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 5,
+        "seed": 1111
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 5,
+        "seed": 1212
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 6,
+        "seed": 1313
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 6,
+        "seed": 1414
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 7,
+        "seed": 1515
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 7,
+        "seed": 1616
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 8,
+        "seed": 1717
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 8,
+        "seed": 1818
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 9,
+        "seed": 1919
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 9,
+        "seed": 2020
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 10,
+        "seed": 2121
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 10,
+        "seed": 2222
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 11,
+        "seed": 2323
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 11,
+        "seed": 2424
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 12,
+        "seed": 2525
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 12,
+        "seed": 2626
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 13,
+        "seed": 2727
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 13,
+        "seed": 2828
+      },
+      {
+        "first": 0,
+        "lane": 0,
+        "round": 14,
+        "seed": 2929
+      },
+      {
+        "first": 1,
+        "lane": 1,
+        "round": 14,
+        "seed": 3030
+      },
+      {
+        "first": 1,
+        "lane": 0,
+        "round": 15,
+        "seed": 3131
+      },
+      {
+        "first": 0,
+        "lane": 1,
+        "round": 15,
+        "seed": 3232
+      }
+    ],
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606,
+      707,
+      808,
+      909,
+      1010,
+      1111,
+      1212,
+      1313,
+      1414,
+      1515,
+      1616,
+      1717,
+      1818,
+      1919,
+      2020,
+      2121,
+      2222,
+      2323,
+      2424,
+      2525,
+      2626,
+      2727,
+      2828,
+      2929,
+      3030,
+      3131,
+      3232
+    ],
+    "t95": 1.6955187825458649,
+    "timeout_s": 120,
+    "wall_limit_s": 4200
+  },
+  "sha256": "0cb34566e129dffaa9aa91ccb24bb8bd0e1bdbf4674cfd533e9ac071b82a32df",
+  "started": "2026-12-12T05:19:22.090302+00:00",
+  "status": "PASS",
+  "wall_s": 0.06165436800000634
+}
