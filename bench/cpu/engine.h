@@ -1,6 +1,7 @@
 #pragma once
 #include "kernel.h"
 #include "device_plan.h"
+#include "native_workspace.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -77,6 +78,7 @@ public:
     bool using_subset_sum() const;
     const CpuLimits& cpu() const { return cpu_; }
     const DevicePlan& plan() const { return plan_; }
+    const NativeWorkspace& workspace() const { return workspace_; }
     const RamBudget& budget() const { return budget_; }
     ExecBackend active_backend() const { return kernels_.backend; }
     bool using_avx512() const { return active_backend() == ExecBackend::AVX512; }
@@ -110,26 +112,29 @@ private:
     std::vector<float> rope_cos_; // [ctx * (head_dim/2)]
     std::vector<float> rope_sin_; // [ctx * (head_dim/2)]
 
+    void layout_workspace();
+    NativeWorkspace workspace_;
+
     // KV cache: [layers * ctx * dim]
-    std::vector<float> k_cache_;
-    std::vector<float> v_cache_;
+    NativeWorkspace::Slice<float> k_cache_;
+    NativeWorkspace::Slice<float> v_cache_;
 
     // Preallocated scratch workspaces (zero heap allocations during inference)
     static constexpr std::size_t MAX_CHUNK_M = 32;
     static constexpr int MAX_BITPLANES = 24;
-    std::vector<std::uint32_t> ws_tables_;
-    Words ws_packed_a_;
-    std::vector<std::uint32_t> ws_gemm_c_;
-    std::vector<TokenQuantMeta> ws_meta_;
+    NativeWorkspace::Slice<std::uint32_t> ws_tables_;
+    NativeWorkspace::Slice<std::uint64_t> ws_packed_a_;
+    NativeWorkspace::Slice<std::uint32_t> ws_gemm_c_;
+    NativeWorkspace::Slice<TokenQuantMeta> ws_meta_;
 
-    std::vector<float> ws_h_;
-    std::vector<float> ws_ln_;
-    std::vector<float> ws_qkv_;
-    std::vector<float> ws_attn_;
-    std::vector<float> ws_proj_;
-    std::vector<float> ws_mlp_;
-    std::vector<float> ws_scores_; // private row per OpenMP worker
-    std::vector<float> ws_logits_; // evaluate one block at a time
+    NativeWorkspace::Slice<float> ws_h_;
+    NativeWorkspace::Slice<float> ws_ln_;
+    NativeWorkspace::Slice<float> ws_qkv_;
+    NativeWorkspace::Slice<float> ws_attn_;
+    NativeWorkspace::Slice<float> ws_proj_;
+    NativeWorkspace::Slice<float> ws_mlp_;
+    NativeWorkspace::Slice<float> ws_scores_; // private row per OpenMP worker
+    NativeWorkspace::Slice<float> ws_logits_; // evaluate one block at a time
 };
 
 std::string sha256_bytes(const std::uint8_t* data, std::size_t len);

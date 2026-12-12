@@ -145,3 +145,10 @@ def test_p3b_gate_rejects_missing_and_nonfinite_shards():
     rows[-1]["held_out_total_nll"] = float("nan")
     with pytest.raises(ValueError, match="inconsistent"):
         summarize(rows)
+
+
+def test_page_rounded_workspace(engine, checkpoint):
+    result = invoke(engine, checkpoint, "--threads", "1")
+    assert result["workspace_aligned"] and result["workspace_alignment"] == 512 * 2**20
+    assert result["workspace_bytes"] % os.sysconf("SC_PAGESIZE") == 0
+    assert 55_050_240 < result["workspace_bytes"] < result["reserved_bytes"] <= 512_116_535

@@ -58,6 +58,23 @@ int main() {
     refused([&] { b.reserve({2, UINT64_MAX}); }, "RAM cap");
     refused([&] { b.check(UINT64_MAX); }, "RAM cap");
     assert(b.reserved() == 600'000'000);
+    NativeWorkspace arena;
+    NativeWorkspace::Slice<float> a, second;
+    arena.reset();
+    refused([&] { arena.place(a, {SIZE_MAX, 4}); }, "RAM cap");
+    refused([&] { arena.place(a, {NativeWorkspace::payload_limit / sizeof(float) + 1}); }, "RAM cap");
+    auto plan = [&] {
+        arena.place(a, {5, 10});
+        arena.place(second, {5000});
+    };
+    plan();
+    arena.allocate();
+    plan();
+    assert(arena.aligned() && NativeWorkspace::alignment == (512ull << 20));
+    assert(reinterpret_cast<std::uintptr_t>(second.data()) % sysconf(_SC_PAGESIZE) == 0);
+    assert(a.end() <= second.begin() && second[4999] == 0);
+    refused([&] { arena.place(second, {1}); }, "RAM cap");
+
     BinaryTransformerEngine engine;
     EngineConfig cfg;
     cfg.layers = SIZE_MAX;

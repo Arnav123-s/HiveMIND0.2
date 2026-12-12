@@ -305,7 +305,6 @@ void BinaryTransformerEngine::reserve_memory(std::uint64_t json_bytes) {
     if (backend_available(ExecBackend::AVX2)) add({l, 12, d, d / 8}); // lazy XNOR16 copy
     if (cfg_.subset_sum && cpu_.avx512 && d % LUT_ROWS == 0) {
         add({l, 12, d, d / 8}); // W16 indices for four projections per block
-        add({4, d, 4, sizeof(std::uint32_t)});
     }
     add({json_bytes});
     add({l, sizeof(TransformerBlock) + 4 * sizeof(BinaryLinearLayer)});
@@ -317,19 +316,16 @@ void BinaryTransformerEngine::reserve_memory(std::uint64_t json_bytes) {
     add({l, 4, d, sizeof(float)}); // block norms
     add({2, d, sizeof(float)});    // final norm
     add({t, d / cfg_.heads, sizeof(float)}); // both RoPE tables
-    add({2, l, t, d, sizeof(float)});       // KV
-    add({11, t, d, sizeof(float)});         // h, ln, qkv, attention, proj, mlp
-    add({t, cfg_.vocab, sizeof(float)});    // one evaluation block
+    workspace_.reset();
+    layout_workspace();
+    add({workspace_.bytes()});
     const auto workers = static_cast<std::uint64_t>(cpu_.workers);
-    add({workers, t, sizeof(float)});
-    constexpr auto rows = MAX_CHUNK_M * MAX_BITPLANES;
-    add({rows, (4 * d + KB - 1) / KB, 8, sizeof(std::uint64_t)});
-    add({rows, 4, d, sizeof(std::uint32_t)});
-    add({MAX_CHUNK_M, sizeof(TokenQuantMeta)});
     // Page rounding, parser and thread runtime overhead, and bounded CLI I/O.
     add({4 * 1024 * 1024});
     add({l, 24, 4096});
     add({workers, 128 * 1024});
+    if (budget_.reserved() > NativeWorkspace::payload_limit)
+        throw std::runtime_error("RAM cap exceeded by concurrent native payload");
 }
 
 void BinaryTransformerEngine::load(const std::string& packed_weights_path,
@@ -467,29 +463,31 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     }
 
     // 5. Preallocate KV cache and fixed-size inference scratch buffers.
-    k_cache_.assign(cfg_.layers * cfg_.ctx * cfg_.dim, 0.0f);
-    v_cache_.assign(cfg_.layers * cfg_.ctx * cfg_.dim, 0.0f);
-
-    const std::size_t max_k = 4 * cfg_.dim; // 3072
-    const std::size_t max_n = 4 * cfg_.dim; // 3072
-    const std::size_t max_rows = MAX_CHUNK_M * static_cast<std::size_t>(MAX_BITPLANES);
-    const std::size_t max_blocks = (max_k + KB - 1) / KB;
-    ws_packed_a_.assign(((max_rows + MR - 1) / MR) * max_blocks * MR * 8, 0ULL);
-    ws_gemm_c_.assign(max_rows * max_n, 0u);
-    ws_meta_.resize(MAX_CHUNK_M);
-    ws_tables_.resize(decode_tables ? max_k * 4 : 0);
-
-    ws_h_.resize(cfg_.ctx * cfg_.dim);
-    ws_ln_.resize(cfg_.ctx * cfg_.dim);
-    ws_qkv_.resize(cfg_.ctx * 3 * cfg_.dim);
-    ws_attn_.resize(cfg_.ctx * cfg_.dim);
-    ws_proj_.resize(cfg_.ctx * cfg_.dim);
-    ws_mlp_.resize(cfg_.ctx * 4 * cfg_.dim);
-    ws_scores_.resize(cfg_.ctx * cpu_.workers);
-    ws_logits_.resize(cfg_.ctx * cfg_.vocab);
+    workspace_.allocate();
+    layout_workspace();
     budget_.check();
     set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
     budget_.check();
+}
+
+void BinaryTransformerEngine::layout_workspace() {
+    const auto d = cfg_.dim, l = cfg_.layers, t = cfg_.ctx;
+    constexpr std::size_t rows = MAX_CHUNK_M * MAX_BITPLANES;
+    const bool tables = cfg_.subset_sum && cpu_.avx512 && d % LUT_ROWS == 0;
+    workspace_.place(k_cache_, {l, t, d});
+    workspace_.place(v_cache_, {l, t, d});
+    workspace_.place(ws_h_, {t, d});
+    workspace_.place(ws_ln_, {t, d});
+    workspace_.place(ws_qkv_, {t, 3, d});
+    workspace_.place(ws_attn_, {t, d});
+    workspace_.place(ws_proj_, {t, d});
+    workspace_.place(ws_mlp_, {t, 4, d});
+    workspace_.place(ws_logits_, {t, cfg_.vocab});
+    workspace_.place(ws_scores_, {t, static_cast<std::size_t>(cpu_.workers)});
+    workspace_.place(ws_packed_a_, {rows, (4 * d + KB - 1) / KB, 8});
+    workspace_.place(ws_gemm_c_, {rows, 4, d});
+    workspace_.place(ws_meta_, {MAX_CHUNK_M});
+    workspace_.place(ws_tables_, {tables ? 4 * d : 0, 4});
 }
 
 void BinaryTransformerEngine::reset_kv_cache() {

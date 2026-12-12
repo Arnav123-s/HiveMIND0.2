@@ -43,7 +43,7 @@ binary_engine: infer_main.o $(ENGINE_B)
 cpu_bench binary_engine:
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
 
-infer_main.o engine.o engine_abi.o device_plan.o: engine.h device_plan.h
+infer_main.o engine.o engine_abi.o device_plan.o: engine.h device_plan.h native_workspace.h
 kernel_avx2.o kernel_neon.o: xnor_tiles.inc
 # Preserve the FP32 rounding point before adding 0.5, including on ARM.
 %.o: %.cpp kernel.h

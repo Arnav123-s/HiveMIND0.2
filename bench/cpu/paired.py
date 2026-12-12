@@ -37,6 +37,8 @@ def build(label, sha, dest):
     objects = ["engine.o", "kernel.o", "kernel_scalar.o"]
     if "dispatch.cpp" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
         names.extend(["device_plan.h", "xnor_tiles.inc"])
+        if "native_workspace.h" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
+            names.append("native_workspace.h")
         for unit in ("dispatch", "device_plan", "kernel_avx2", "pack_avx2", "xnor16_avx2"):
             names.append(unit + ".cpp")
             objects.append(unit + ".o")
