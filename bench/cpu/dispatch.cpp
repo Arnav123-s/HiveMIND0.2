@@ -95,3 +95,11 @@ std::vector<std::uint8_t> pack_xnor16_weights(const Words& b, std::size_t n, std
     }
     return packed;
 }
+
+#if defined(HM_SCALAR_ONLY) || (!defined(__x86_64__) && !defined(__i386__))
+// Non-x86 builds omit the AVX-512 translation unit entirely.
+TokenQuantMeta subset_sum_avx512(const float*, const std::uint32_t*, std::size_t,
+                                 std::size_t, int, std::uint32_t*, std::uint32_t*, int) {
+    throw std::logic_error("AVX-512 subset sums unavailable");
+}
+#endif

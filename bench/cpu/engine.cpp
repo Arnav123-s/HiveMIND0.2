@@ -183,7 +183,7 @@ static inline std::uint32_t popcnt64_portable(std::uint64_t x) {
 // into PR #36's NR=5, KB=512 tiled layout without allocating an unpacked byte matrix.
 static void pack_weight_layer_from_p3_bytes(const std::uint8_t* raw_bytes,
                                             std::size_t rows, std::size_t k,
-                                            BinaryLinearLayer& layer) {
+                                            BinaryLinearLayer& layer, bool decode_tables) {
     static const auto REV = make_bit_reverse_table();
     if (k % 64 != 0) {
         throw std::runtime_error("Expected QLinear in_features divisible by 64");
@@ -194,6 +194,7 @@ static void pack_weight_layer_from_p3_bytes(const std::uint8_t* raw_bytes,
     const std::size_t n_tiles = (rows + NR - 1) / NR;
     layer.packed_b.assign(n_tiles * blocks * NR * 8, 0ULL);
     layer.row_popcnt.assign(rows, 0u);
+    if (decode_tables) layer.decode_words.resize(rows * (k / 32));
 
     const std::size_t row_bytes = k / 8;
     const std::size_t groups64 = k / 64;
@@ -215,6 +216,12 @@ static void pack_weight_layer_from_p3_bytes(const std::uint8_t* raw_bytes,
             const std::size_t idx =
                 ((r / NR) * blocks + (g / 8)) * NR * 8 + (r % NR) * 8 + (g % 8);
             layer.packed_b[idx] = word;
+            if (decode_tables) {
+                // Reuse the reversed MSB-first export bits. Adjacent lanes are rows.
+                const auto base = (r / LUT_ROWS * (k / 32) + 2 * g) * LUT_ROWS + r % LUT_ROWS;
+                layer.decode_words[base] = static_cast<std::uint32_t>(word);
+                layer.decode_words[base + LUT_ROWS] = static_cast<std::uint32_t>(word >> 32);
+            }
         }
         layer.row_popcnt[r] = rpop;
     }
@@ -260,7 +267,7 @@ void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, 
         if (blocks_.empty()) throw std::logic_error("Load weights before tuning");
         std::ostringstream key;
         key << packed_sha256_ << '/' << cfg_.ctx << '/' << cfg_.dim << '/' << cfg_.layers
-            << '/' << cfg_.heads << '/' << bitplanes << '/' << budget_.cap();
+            << '/' << cfg_.heads << '/' << bitplanes << '/' << budget_.cap() << '/' << cfg_.subset_sum;
         plan_ = tune(cpu_, backend, key.str(),
                      [this](Choice c, bool prefill) { probe(c, prefill); });
     }
@@ -296,6 +303,10 @@ void BinaryTransformerEngine::reserve_memory(std::uint64_t json_bytes) {
     auto add = [&](std::initializer_list<std::uint64_t> factors) { budget_.reserve(factors); };
     add({l, 12, d, d / 8});  // raw packed checkpoint, also bounds d*d
     if (backend_available(ExecBackend::AVX2)) add({l, 12, d, d / 8}); // lazy XNOR16 copy
+    if (cfg_.subset_sum && cpu_.avx512 && d % LUT_ROWS == 0) {
+        add({l, 12, d, d / 8}); // W16 indices for four projections per block
+        add({4, d, 4, sizeof(std::uint32_t)});
+    }
     add({json_bytes});
     add({l, sizeof(TransformerBlock) + 4 * sizeof(BinaryLinearLayer)});
     for (auto [rows, cols] : projection_shapes(d)) {
@@ -337,6 +348,9 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     if (!jf || jf.tellg() < 0) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
     const auto json_bytes = static_cast<std::uint64_t>(jf.tellg());
     reserve_memory(json_bytes);
+
+    const bool decode_tables = cfg_.subset_sum && cpu_has_avx512_vpopcntdq() &&
+                               cfg_.dim % LUT_ROWS == 0;
 
     // 1. Read exactly the reserved size, even if the file changes during load.
     std::vector<BinaryLinearLayer> flat_layers(cfg_.layers * 4);
@@ -386,7 +400,8 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
             if (byte_offset + nbytes > raw.size()) {
                 throw std::runtime_error("Packed weights truncated at layer " + std::to_string(i));
             }
-            pack_weight_layer_from_p3_bytes(raw.data() + byte_offset, rows, cols, flat_layers[i]);
+            pack_weight_layer_from_p3_bytes(raw.data() + byte_offset, rows, cols, flat_layers[i],
+                                            decode_tables);
             byte_offset += nbytes;
         }
         if (byte_offset != raw.size()) {
@@ -462,6 +477,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     ws_packed_a_.assign(((max_rows + MR - 1) / MR) * max_blocks * MR * 8, 0ULL);
     ws_gemm_c_.assign(max_rows * max_n, 0u);
     ws_meta_.resize(MAX_CHUNK_M);
+    ws_tables_.resize(decode_tables ? max_k * 4 : 0);
 
     ws_h_.resize(cfg_.ctx * cfg_.dim);
     ws_ln_.resize(cfg_.ctx * cfg_.dim);
@@ -506,6 +522,30 @@ void BinaryTransformerEngine::layernorm_forward(const LayerNormParams& ln,
         for (std::size_t r = 0; r < m; ++r) norm_row(r);
     } else {
         for (std::size_t r = 0; r < m; ++r) norm_row(r);
+    }
+}
+
+bool BinaryTransformerEngine::using_subset_sum() const {
+    // Use one policy for every projection, including the widest MLP input.
+    return using_avx512() && !ws_tables_.empty() &&
+           4 * cfg_.dim <= UINT32_MAX / ((1u << cfg_.bitplanes) - 1u);
+}
+
+void BinaryTransformerEngine::qlinear_decode(const BinaryLinearLayer& layer,
+                                              const float* x, float* y) {
+    if (!using_subset_sum()) {
+        qlinear_forward(layer, x, 1, y);
+        return;
+    }
+    // Reuse the GEMM output scratch for a single exact integer dot per row.
+    const auto meta = subset_sum_avx512(x, layer.decode_words.data(), layer.in_features,
+                                        layer.out_features, cfg_.bitplanes, ws_tables_.data(),
+                                        ws_gemm_c_.data(), cfg_.num_threads);
+    for (std::size_t r = 0; r < layer.out_features; ++r) {
+        const double bx = double(meta.xmin) * layer.row_popcnt[r] +
+                          double(meta.delta) * ws_gemm_c_[r];
+        y[r] = static_cast<float>(double(layer.alpha[r]) * bx +
+                                  double(layer.beta[r]) * meta.s_tilde);
     }
 }
 
@@ -603,10 +643,23 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
 
     float* scores = ws_scores_.data();
 
+    // One head advances by dim floats per position in B's cache. Bring
+    // upcoming lines into L1 without repacking or reading past this prefix.
+    // The value accumulation consumes rows faster than the FP64 key reduction,
+    // so give it more lead time. These distances were measured on P3b.
+    const bool prefetch = using_subset_sum() && hd == 64;
+    auto prefetch_head = [&](const float* row, std::size_t s, std::size_t ahead) {
+        if (prefetch && pos - s >= ahead) {
+            for (std::size_t j = 0; j < 64; j += 64 / sizeof(float)) {
+                __builtin_prefetch(row + ahead * d + j);
+            }
+        }
+    };
+
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
         layernorm_forward(blk.ln1, ws_h_.data(), 1, ws_ln_.data());
-        qlinear_forward(blk.qkv, ws_ln_.data(), 1, ws_qkv_.data());
+        qlinear_decode(blk.qkv, ws_ln_.data(), ws_qkv_.data());
 
         float* q = ws_qkv_.data();
         float* k = ws_qkv_.data() + d;
@@ -641,6 +694,7 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
             float max_score = -1e30f;
             for (std::size_t s = 0; s <= pos; ++s) {
                 const float* kh = kc_layer + s * d + h * hd;
+                prefetch_head(kh, s, 8);
                 double dot = 0.0;
                 for (std::size_t j = 0; j < hd; ++j) {
                     dot += static_cast<double>(qh[j]) * static_cast<double>(kh[j]);
@@ -660,17 +714,18 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
             for (std::size_t s = 0; s <= pos; ++s) {
                 const float p = scores[s] * inv_sum;
                 const float* vh = vc_layer + s * d + h * hd;
+                prefetch_head(vh, s, 32);
                 for (std::size_t j = 0; j < hd; ++j) {
                     out_h[j] += p * vh[j];
                 }
             }
         }
 
-        qlinear_forward(blk.proj, ws_attn_.data(), 1, ws_proj_.data());
+        qlinear_decode(blk.proj, ws_attn_.data(), ws_proj_.data());
         for (std::size_t j = 0; j < d; ++j) ws_h_[j] += ws_proj_[j];
 
         layernorm_forward(blk.ln2, ws_h_.data(), 1, ws_ln_.data());
-        qlinear_forward(blk.fc1, ws_ln_.data(), 1, ws_mlp_.data());
+        qlinear_decode(blk.fc1, ws_ln_.data(), ws_mlp_.data());
 
         // Exact GELU: 0.5 * x * (1 + erf(x / sqrt(2)))
         constexpr float INV_SQRT2 = 0.70710678118654752440f;
@@ -688,7 +743,7 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
             }
         }
 
-        qlinear_forward(blk.fc2, ws_mlp_.data(), 1, ws_proj_.data());
+        qlinear_decode(blk.fc2, ws_mlp_.data(), ws_proj_.data());
         for (std::size_t j = 0; j < d; ++j) ws_h_[j] += ws_proj_[j];
     }
 

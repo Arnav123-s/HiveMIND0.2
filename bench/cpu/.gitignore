@@ -5,3 +5,4 @@
 /libhm_cpu.so
 /check_hm_cpu
 /libengine_b.so
+/check_subset

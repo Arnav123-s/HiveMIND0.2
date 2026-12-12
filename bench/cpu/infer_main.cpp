@@ -533,6 +533,7 @@ int main(int argc, char** argv) {
         bool do_bpb = false;
         bool do_bench = false, selected = false, plan_only = false;
         std::uint64_t ram_cap = DEFAULT_RAM_CAP;
+        bool subset_sum = true;
         ExecBackend eval_backend = ExecBackend::Auto;
         int bitplanes = 16;
         int threads = 0;
@@ -549,6 +550,8 @@ int main(int argc, char** argv) {
             if (arg == "--self-test") do_self_test = true;
             else if (arg == "--parity") do_parity = true;
             else if (arg == "--eval-bpb") do_bpb = true;
+            else if (arg == "--subset-sum") subset_sum = true;
+            else if (arg == "--no-subset-sum") subset_sum = false;
             else if (arg == "--bench") do_bench = true;
             else if (arg == "--bench-selected") selected = true;
             else if (arg == "--plan") plan_only = true;
@@ -622,6 +625,7 @@ int main(int argc, char** argv) {
         cfg.num_threads = threads;
         cfg.ram_cap_bytes = ram_cap;
         cfg.backend = eval_backend;
+        cfg.subset_sum = subset_sum;
 
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
@@ -643,6 +647,7 @@ int main(int argc, char** argv) {
                   << " | prefill=" << backend_name(plan.prefill) << "/" << plan.prefill.threads
                   << " | tuning=" << plan.seconds << " s | reserved=" << engine.budget().reserved()
                   << " | cap=" << engine.budget().cap() << " bytes\n";
+        const bool eval_tables = engine.using_subset_sum();
         ParityMetrics pm;
         if (do_parity) {
             pm = run_parity_suite(engine, held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path);
@@ -779,6 +784,7 @@ int main(int argc, char** argv) {
                << "    \"max_abs_logit_diff\": " << pm.gen_max_abs_logit_diff << "\n"
                << "  },\n"
                << "  \"held_out_bpb\": " << held_bpb << ",\n"
+               << "  \"decode_subset_sum\": " << (eval_tables ? "true" : "false") << ",\n"
                << "  \"held_out_logits_sha256\": " << "\"" << logits_sha << "\"" << ",\n"
                << "  \"held_out_total_nll\": " << held_total_nll << ",\n"
                << "  \"held_out_bpb_offset\": " << bpb_offset << ",\n"

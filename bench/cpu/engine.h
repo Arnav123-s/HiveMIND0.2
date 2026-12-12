@@ -16,6 +16,7 @@ struct BinaryLinearLayer {
     std::size_t out_features = 0; // N
     std::size_t in_features = 0;  // K
     std::vector<std::uint8_t> xnor16_weights; // lazy, 32 rows interleaved by byte
+    std::vector<std::uint32_t> decode_words; // tiled 32-bit indices for subset sums
     Words packed_b;               // PR #36 NR=5, KB=512 packed {0,1} weights
     std::vector<std::uint32_t> row_popcnt; // [N] sum_c B[r, c]
     std::vector<float> alpha;     // [N] per-row scale
@@ -41,6 +42,7 @@ struct EngineConfig {
     int num_threads = 0; // 0 tunes prefill and decode independently
     ExecBackend backend = ExecBackend::Auto;
     std::uint64_t ram_cap_bytes = DEFAULT_RAM_CAP;
+    bool subset_sum = true; // decode only, subject to backend, shape and overflow checks
 };
 
 class BinaryTransformerEngine {
@@ -72,6 +74,7 @@ public:
                         double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
 
     const EngineConfig& config() const { return cfg_; }
+    bool using_subset_sum() const;
     const CpuLimits& cpu() const { return cpu_; }
     const DevicePlan& plan() const { return plan_; }
     const RamBudget& budget() const { return budget_; }
@@ -83,6 +86,7 @@ private:
     friend class LastBlockOverlay;  // Optional W9b bridge, kept outside the inference core.
     double evaluate_blocks(const std::uint8_t* blocks, std::istream* input, std::size_t n_blocks,
                            double* total_nll_out, std::string* logits_sha);
+    void qlinear_decode(const BinaryLinearLayer& layer, const float* x, float* y);
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,
                          std::size_t m, float* y);
     void layernorm_forward(const LayerNormParams& ln, const float* x,
@@ -113,6 +117,7 @@ private:
     // Preallocated scratch workspaces (zero heap allocations during inference)
     static constexpr std::size_t MAX_CHUNK_M = 32;
     static constexpr int MAX_BITPLANES = 24;
+    std::vector<std::uint32_t> ws_tables_;
     Words ws_packed_a_;
     std::vector<std::uint32_t> ws_gemm_c_;
     std::vector<TokenQuantMeta> ws_meta_;

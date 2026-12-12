@@ -378,3 +378,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:58 S: claim S-W14. Add AVX2 and NEON dispatch to Engine B and measure P3b parity, throughput and memory.
 
 - 2026-12-12 06:27 S: claim S-W13b. Integrate the four CPU optimizations on the W13 last-block path and recheck the standalone gates.
+- 2026-12-12 04:47 S: claim S-W16. Port S-W5 subset sums directly to the Engine B cached step and compare three pinned CPU builds on P3b.

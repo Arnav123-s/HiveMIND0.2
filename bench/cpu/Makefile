@@ -1,4 +1,5 @@
 CXX ?= g++
+.DEFAULT_GOAL := all
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
 # Use the compiler target, including when cross-compiling from x86.
 TARGET := $(shell $(CXX) $(CXXFLAGS) -dumpmachine)
@@ -33,7 +34,8 @@ ENGINE_B = engine.o device_plan.o $(KERNELS)
 libengine_b.so: engine_abi.o $(ENGINE_B)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -shared $^ -o $@
 
-.PHONY: all clean check bench selftest
+.PHONY: all clean check bench selftest subset-check
+
 all: cpu_bench binary_engine
 
 cpu_bench: bench.o $(KERNELS)
@@ -64,7 +66,7 @@ check-device: test_device_plan binary_engine
 	python3 -m pytest -q test_device_plan.py
 
 clean:
-	rm -f engine_abi.o $(KERNELS) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
+	rm -f check_subset engine_abi.o $(KERNELS) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
 
 # S-W10 updater with runtime ISA dispatch.
 MACHINE := $(shell $(CXX) -dumpmachine)
@@ -96,3 +98,9 @@ check-engine: check_hm_cpu
 	HM_CPU_DISABLE=avx512,avx2,neon ./check_hm_cpu
 check_hm_cpu: check_hm_cpu.cpp hm_cpu.h hm_update.h libhm_cpu.so
 	$(CXX) $(ENGINE_FLAGS) check_hm_cpu.cpp -L. -lhm_cpu -Wl,-rpath,'$$ORIGIN' -o $@
+
+check_subset: check_subset.cpp $(ENGINE_B)
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
+
+subset-check check-subset: check_subset
+	OMP_WAIT_POLICY=PASSIVE python3 check_subset.py

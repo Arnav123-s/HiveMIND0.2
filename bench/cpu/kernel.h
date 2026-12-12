@@ -77,3 +77,10 @@ bool backend_available(ExecBackend backend);
 const char* backend_name(ExecBackend backend);
 // Resolve once at runtime. An unavailable explicit choice is an error.
 KernelSet select_backend(ExecBackend backend);
+
+// Decode weight layout [n / LUT_ROWS][k / 32][LUT_ROWS], low bit first.
+// Requires n divisible by LUT_ROWS, k divisible by 64 and max_q*k <= UINT32_MAX.
+constexpr std::size_t LUT_ROWS = 128;
+TokenQuantMeta subset_sum_avx512(const float* x, const std::uint32_t* weights,
+                                 std::size_t k, std::size_t n, int bitplanes,
+                                 std::uint32_t* tables, std::uint32_t* sums, int threads);

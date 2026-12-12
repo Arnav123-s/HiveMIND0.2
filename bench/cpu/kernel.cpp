@@ -105,6 +105,16 @@ void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b,
     }
 }
 
+// FMA changes half-way cases, especially at 24 planes. Compile with FP
+// contraction disabled so full groups, tails and the LUT use scalar rounding.
+static inline __m512i quantize16(const float* x, float xmin, float scale, unsigned max_q) {
+    const auto centered = _mm512_sub_ps(_mm512_loadu_ps(x), _mm512_set1_ps(xmin));
+    const auto scaled = _mm512_mul_ps(centered, _mm512_set1_ps(scale));
+    const auto rounded = _mm512_add_ps(_mm512_max_ps(scaled, _mm512_setzero_ps()),
+                                       _mm512_set1_ps(0.5f));
+    return _mm512_min_epu32(_mm512_cvttps_epi32(rounded), _mm512_set1_epi32(max_q));
+}
+
 void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
                              int bitplanes, std::uint64_t* packed_a,
                              TokenQuantMeta* meta, int num_threads) {
@@ -135,19 +145,8 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
             const std::size_t c0 = g * 64;
             const std::size_t valid = std::min<std::size_t>(64, k - c0);
             if (valid == 64 && span > 0.0f) {
-                const __m512 vmin = _mm512_set1_ps(xmin);
-                const __m512 vscale = _mm512_set1_ps(inv_delta);
-                const __m512 vhalf = _mm512_set1_ps(0.5f);
-                const __m512 vzero = _mm512_setzero_ps();
-                const __m512i vmaxq = _mm512_set1_epi32(static_cast<int>(max_q));
-                for (int v = 0; v < 4; ++v) {
-                    __m512 xf = _mm512_loadu_ps(xm + c0 + v * 16);
-                    // FMA changes half-way cases, especially at 24 planes.
-                    const __m512 scaled = _mm512_mul_ps(_mm512_sub_ps(xf, vmin), vscale);
-                    const __m512 sc = _mm512_add_ps(_mm512_max_ps(scaled, vzero), vhalf);
-                    __m512i qi = _mm512_cvttps_epi32(sc);
-                    qi = _mm512_min_epu32(qi, vmaxq);
-                    _mm512_store_si512(qbuf + v * 16, qi);
+                for (int v = 0; v < 64; v += 16) {
+                    _mm512_store_si512(qbuf + v, quantize16(xm + c0 + v, xmin, inv_delta, max_q));
                 }
                 for (int u = 0; u < 64; ++u) q_sum += qbuf[u];
             } else {
@@ -201,4 +200,68 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
             pack_one_token(tok);
         }
     }
+}
+
+// Eight vectors cover 128 output rows. Each weight word supplies eight
+// four-bit indices, so one load of the word suffices for 32 input columns.
+static inline void lookup_tile(const std::uint32_t* words, std::size_t k,
+                               const std::uint32_t* tables, std::uint32_t* sums) {
+    constexpr int vectors = LUT_ROWS / 16;
+    __m512i acc[vectors] = {};
+    for (std::size_t col = 0; col < k; col += 32, words += LUT_ROWS) {
+        __m512i index[vectors];
+        #pragma GCC unroll 8
+        for (int r = 0; r < vectors; ++r) index[r] = _mm512_loadu_si512(words + r*16);
+        for (int group = 0; group < 8; ++group) {
+            const __m512i table = _mm512_loadu_si512(tables);
+            tables += 16;
+            #pragma GCC unroll 8
+            for (int r = 0; r < vectors; ++r) {
+                // VPERMD reads the low four bits of each index.
+                const __m512i selected = _mm512_permutexvar_epi32(index[r], table);
+                acc[r] = _mm512_add_epi32(acc[r], selected);
+                index[r] = _mm512_srli_epi32(index[r], 4);
+            }
+        }
+    }
+    for (int r = 0; r < vectors; ++r) _mm512_storeu_si512(sums + 16*r, acc[r]);
+}
+
+TokenQuantMeta subset_sum_avx512(const float* x, const std::uint32_t* weights,
+                                 std::size_t k, std::size_t n, int bitplanes,
+                                 std::uint32_t* tables, std::uint32_t* sums, int threads) {
+    float xmin = x[0], xmax = x[0];
+    for (std::size_t i = 1; i < k; ++i) {
+        xmin = std::min(xmin, x[i]);
+        xmax = std::max(xmax, x[i]);
+    }
+    const unsigned max_q = (1u << bitplanes) - 1u;
+    const float span = xmax - xmin;
+    const float delta = span > 0 ? static_cast<float>(double(span) / max_q) : 0.0f;
+    const float scale = span > 0 ? static_cast<float>(double(max_q) / span) : 0.0f;
+    std::uint64_t total = 0;
+    for (std::size_t i = 0; i < k; i += 16) {
+        alignas(64) std::uint32_t q[16];
+        _mm512_store_si512(q, quantize16(x + i, xmin, scale, max_q));
+        for (int j = 0; j < 16; j += 4) {
+            // Lane mask m selects the sum of q[j+b] for every set bit b in m.
+            const auto a = _mm512_maskz_set1_epi32(0xaaaa, q[j]);
+            const auto b = _mm512_maskz_set1_epi32(0xcccc, q[j+1]);
+            const auto c = _mm512_maskz_set1_epi32(0xf0f0, q[j+2]);
+            const auto d = _mm512_maskz_set1_epi32(0xff00, q[j+3]);
+            const auto table = _mm512_add_epi32(_mm512_add_epi32(a, b), _mm512_add_epi32(c, d));
+            _mm512_storeu_si512(tables + (i+j)*4, table);
+            total += q[j] + q[j+1] + q[j+2] + q[j+3];
+        }
+    }
+    const auto tile = [&](std::size_t r) {
+        lookup_tile(weights + r * (k / 32), k, tables, sums + r);
+    };
+    if (threads > 1) {
+        #pragma omp parallel for schedule(static) num_threads(threads)
+        for (std::size_t r = 0; r < n; r += LUT_ROWS) tile(r);
+    } else {
+        for (std::size_t r = 0; r < n; r += LUT_ROWS) tile(r);
+    }
+    return {xmin, delta, static_cast<float>(double(k)*xmin + double(delta)*total)};
 }
