@@ -25,6 +25,10 @@ int hm_prefix_mm(const float* x, const uint8_t* raw, const float* alpha, const f
 // The caller checks the BLAS reduction order before opting in.
 int hm_update_mm(const float* x, const float* w, float* y,
                  int m, int n, int k, int threads);
+// Full-48 forward (n=128, packed columns of 32) and input gradients
+// (m=128, packed columns of 48). ends are increasing, exclusive K offsets.
+int hm_ordered_mm(const float* x, const float* w, float* y,
+                  int m, int n, int k, int threads, const int* ends, int count);
 #ifdef __cplusplus
 }
 #endif

@@ -1,11 +1,41 @@
 """FP32 S-W10 operations. Never substitute W2's quantized logits in training."""
 import ctypes as C
 import mmap
+import os
 
 import numpy as np
 import torch
 
 from p3_engine import BACKENDS, NativeLibrary, P3
+
+
+def _identical(a, b):
+    # FP equality does not distinguish signed zeros.
+    return torch.equal(a.view(torch.int32), b.view(torch.int32))
+
+
+def _probe(a, b):
+    """Recover candidate K cuts without changing either training RNG.
+
+    For each possible vector-aligned cut j, put (2**28, -2**28, 1)
+    around j in one dot. A fresh FP32 panel starting at -2**28 loses
+    the one. Other columns test the actual FMA and panel add order.
+    Layouts that use a different tree must still pass a full bit check.
+    """
+    gen = torch.Generator().manual_seed(17)
+    x = torch.empty_like(a).uniform_(-1, 1, generator=gen)
+    # Repeating the same nontrivial dot in different output tiles also
+    # checks for position-dependent reductions. No full random weight fill.
+    w = torch.empty_like(b)
+    w.copy_(w.new_empty(b.size(0), 1).uniform_(-1, 1, generator=gen))
+    x[0].fill_(1)
+    cuts = torch.arange(8, a.size(1), 8)
+    col = torch.arange(cuts.numel())
+    w[:, :cuts.numel()].zero_()
+    w[cuts-1, col], w[cuts, col], w[cuts+1, col] = 2.**28, -2.**28, 1.
+    ref = x @ w
+    ends = cuts[ref[0, :cuts.numel()] == 0].tolist() + [a.size(1)]
+    return x, w, ref, np.asarray(ends, dtype=np.int32)
 
 
 class UpdateKernels:
@@ -16,13 +46,16 @@ class UpdateKernels:
         self.lib.hm_install_rows.argtypes = (C.c_void_p,) * 4 + (C.c_int,) * 4
         self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
+        self.lib.hm_ordered_mm.argtypes = self.lib.hm_update_mm.argtypes + (C.c_void_p, C.c_int)
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
         self.check_forward = False
+        self.fast_full = os.environ.get("HM_FULL48_FAST") != "0"
         self.frozen = {}
         self.scratch = None
         self.pack = None
         self.verified = set()
         self.disabled = set()
+        self.orders = {}
         self.fast_prefix = (self.backend == "avx512" and torch.backends.mkl.is_available()
                             and torch.get_float32_matmul_precision() == "highest"
                             and not torch.is_autocast_enabled("cpu"))
@@ -124,6 +157,14 @@ class UpdateKernels:
             self._check(count)
         return count
 
+    def _pack(self, b, width):
+        k, n = b.shape
+        if self.pack is None:
+            self.pack = b.new_empty(768 * 3072)
+        w = self.pack[:k*n].view(n//width, k, width)
+        w.copy_(b.detach().view(k, n//width, width).transpose(0, 1))
+        return w
+
     def mm(self, a, b):
         """One matrix product. Pack B by the 48 independent output columns."""
         if self.backend != "avx512" or a.shape[1] != b.shape[0]:
@@ -131,25 +172,63 @@ class UpdateKernels:
         m, k = a.shape
         _, n = b.shape
         a = a.contiguous()
-        if self.pack is None:
-            self.pack = a.new_empty(768 * 3072)
-        w = self.pack[:k*n].view(n//48, k, 48)
-        w.copy_(b.detach().view(k, n//48, 48).transpose(0, 1))
+        w = self._pack(b, 48)
         y = a.new_empty(m, n)
         self._check(self.lib.hm_update_mm(
             self._ptr(a, (m, k)), self._ptr(w, (n//48, k, 48)),
             self._ptr(y, (m, n)), m, n, k, torch.get_num_threads()))
         return y
 
+    def _ordered_mm(self, a, b, ends):
+        # For X W.T, compute W X.T. Pack only 128 tokens instead of
+        # transposing millions of weights. Return the original C strides.
+        transposed = b.stride(0) == 1
+        if transposed:
+            a, b = b.T, a.T
+        m, k = a.shape
+        n = b.size(1)
+        width = 32 if transposed else 48
+        w = self._pack(b, width)
+        y = a.new_empty(m, n)
+        self._check(self.lib.hm_ordered_mm(
+            self._ptr(a, (m, k)), self._ptr(w, (n//width, k, width)),
+            self._ptr(y, (m, n)), m, n, k, torch.get_num_threads(),
+            ends.ctypes.data, ends.size))
+        return y.T.contiguous() if transposed else y
+
+    def _full_mm(self, a, b, key):
+        shape = b.T.shape if b.stride(0) == 1 else b.shape
+        if (shape not in P3.shapes[:4] or a.size(1) != b.size(0) or not a.is_contiguous() or
+                not (b.is_contiguous() or b.T.is_contiguous()) or
+                any(t.device.type != "cpu" or t.dtype != torch.float32 or t.is_neg()
+                    for t in (a, b)) or torch.is_autocast_enabled("cpu") or
+                torch.get_float32_matmul_precision() != "highest"):
+            return a @ b
+        if key in self.orders:
+            return self._ordered_mm(a, b, self.orders[key])
+        x, w, ref, ends = _probe(a, b)
+        if not _identical(self._ordered_mm(x, w, ends), ref):
+            self.disabled.add(key)
+            return a @ b
+        expected = a @ b
+        if not _identical(self._ordered_mm(a, b, ends), expected):
+            self.disabled.add(key)
+        elif torch.count_nonzero(expected):
+            self.orders[key] = ends
+            self.verified.add(key)
+        return expected
+
     def backward_mm(self, a, b):
         # As for forward, fall back on a different BLAS accumulation order.
         key = (a.shape, b.shape, a.stride(), b.stride(), torch.get_num_threads())
         if key in self.disabled:
             return a @ b
+        if self.check_forward and self.fast_full and self.fast_prefix and a.size(0) == 128:
+            return self._full_mm(a, b, key)
         result = self.mm(a, b)
         if key not in self.verified:
             expected = a @ b
-            if not torch.equal(result.view(torch.int32), expected.view(torch.int32)):
+            if not _identical(result, expected):
                 self.disabled.add(key)
                 return expected
             # A zero gradient cannot distinguish accumulation orders.

@@ -74,31 +74,36 @@ void expand(const uint8_t* raw, const float* a, const float* b,
     }
 }
 
-template<int panel, bool binary = false>
+// A zero fixed panel selects the probed BLAS panel boundaries. Keep each
+// partial dot independent, including a possible short final panel.
+template<int panel, bool binary = false, int cols = width, int rows = 8>
 HM_AVX_TARGET void project(const float* x, const float* w, float* y,
                            int m, int n, int k, int threads,
                            const uint8_t* raw = nullptr, const float* alpha = nullptr,
-                           const float* beta = nullptr) {
+                           const float* beta = nullptr, const int* ends = nullptr) {
+    constexpr int lanes = cols / 16;
+    static_assert(cols % 16 == 0 && (!binary || (panel == 192 && cols == width)));
 #pragma omp parallel for num_threads(threads) schedule(static)
-    for (int i = 0; i < n; i += width) {
-        alignas(64) float cache[panel * width];
-        for (int j = 0; j < k; j += panel) {
+    for (int i = 0; i < n; i += cols) {
+        alignas(64) float cache[binary ? panel * width : 1];
+        for (int j = 0, block = 0; j < k; ++block) {
+            int end = panel ? j + panel : ends[block];
             if constexpr (binary) expand(raw+(i*k+j)/8, alpha+i, beta+i, k, cache);
-            for (int r = 0; r < m; r += 8) {
+            for (int r = 0; r < m; r += rows) {
                 const float* a = x + r*k + j;
-                const float* b = binary ? cache : w + i*k + j*width;
-                __m512 c[8][3] = {};
-                for (int p = 0; p < panel; ++p, b += width) {
-                    __m512 weight[3];
-                    for (int v = 0; v < 3; ++v) weight[v] = _mm512_loadu_ps(b + 16*v);
-                    for (int t = 0; t < 8; ++t) {
+                const float* b = binary ? cache : w + i*k + j*cols;
+                __m512 c[rows][lanes] = {};
+                for (int p = 0; p < end-j; ++p, b += cols) {
+                    __m512 weight[lanes];
+                    for (int v = 0; v < lanes; ++v) weight[v] = _mm512_loadu_ps(b + 16*v);
+                    for (int t = 0; t < rows; ++t) {
                         auto value = _mm512_set1_ps(a[t*k+p]);
-                        for (int v = 0; v < 3; ++v)
+                        for (int v = 0; v < lanes; ++v)
                             c[t][v] = _mm512_fmadd_ps(value, weight[v], c[t][v]);
                     }
                 }
-                for (int t = 0; t < 8; ++t) {
-                    for (int v = 0; v < 3; ++v) {
+                for (int t = 0; t < rows; ++t) {
+                    for (int v = 0; v < lanes; ++v) {
                         float* dst = y + (r+t)*n + i + v*16;
                         auto sum = c[t][v];
                         if (j) sum = _mm512_add_ps(sum, _mm512_loadu_ps(dst));
@@ -106,6 +111,7 @@ HM_AVX_TARGET void project(const float* x, const float* w, float* y,
                     }
                 }
             }
+            j = end;
         }
     }
 }
@@ -192,6 +198,29 @@ extern "C" int hm_update_mm(const float* x, const float* w, float* y,
     if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
     if (k == 128) project<128>(x, w, y, m, n, k, threads);
     else project<192>(x, w, y, m, n, k, threads);
+    return 0;
+#else
+    return -2;
+#endif
+}
+
+extern "C" int hm_ordered_mm(const float* x, const float* w, float* y,
+                             int m, int n, int k, int threads, const int* ends, int count) {
+    // Only the forward and input-gradient layouts used by full-48.
+    const bool transposed = n == 128 && ((k == 768 && (m == 768 || m == 2304 || m == 3072))
+                                        || (k == 3072 && m == 768));
+    const bool direct = m == 128 && ((n == 768 && (k == 768 || k == 2304 || k == 3072))
+                                    || (n == 3072 && k == 768));
+    if (!x || !w || !y || threads < 1 || (!direct && !transposed) ||
+        !ends || count < 1 || count > k || ends[count-1] != k) return -1;
+    for (int i = 0; i < count; ++i)
+        if (ends[i] <= (i ? ends[i-1] : 0)) return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    if (transposed)
+        project<0, false, 32, 12>(x, w, y, m, n, k, threads, nullptr, nullptr, nullptr, ends);
+    else
+        project<0>(x, w, y, m, n, k, threads, nullptr, nullptr, nullptr, ends);
     return 0;
 #else
     return -2;

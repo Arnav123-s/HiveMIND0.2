@@ -7,8 +7,38 @@ else:
     import train
 
 
+class _Workspace:
+    """One shape, owned by a single update session. No saved training state."""
+
+    def __init__(self, left, right):
+        tokens, rows = left.shape
+        rank = min(tokens, rows)
+        # Match linalg.qr's column-major outputs, including for wide inputs.
+        self.q = left.new_empty(rank, rows).T
+        self.r = left.new_empty(tokens, rank).T
+        self.rx = left.new_empty(rank, right.size(1))
+        self.product = torch.empty_like(self.rx)
+        self.gram = left.new_empty(rank, rank)
+        self.square = torch.empty_like(self.gram)
+        self.vote = left.new_empty(rows, right.size(1))
+
+    def run(self, left, right):
+        torch.linalg.qr(left.T, mode="reduced", out=(self.q, self.r))
+        x = torch.mm(self.r, right, out=self.rx)
+        # rank <= left width <= right width. This is the non-transposed
+        # train.ns3 branch. Preserve every separate FP32 rounding.
+        x.div_(x.norm() + 1e-8)
+        for _ in range(train.LOCKED["ns_steps"]):
+            gram = torch.mm(x, x.T, out=self.gram)
+            square = torch.mm(gram, gram, out=self.square)
+            gram.mul_(-4.7750).add_(square.mul_(2.0315))
+            torch.mm(gram, x, out=self.product)
+            x.mul_(3.4445).add_(self.product)
+        return torch.mm(self.q, x, out=self.vote)
+
+
 @torch.no_grad()
-def subspace_ns3(x, dy):
+def subspace_ns3(x, dy, *, scratch=None):
     """G = dY.T X = Q (R X). NS-3 commutes with the isometry Q.
 
     Keep the actual weight gradient for Adam. Forming R X here avoids an
@@ -25,8 +55,15 @@ def subspace_ns3(x, dy):
     # NS-3 commutes with transpose, so the polynomial is unchanged.
     tall = dy.size(1) > x.size(1)
     left, right = (x, dy) if tall else (dy, x)
-    q, r = torch.linalg.qr(left.T, mode="reduced")
-    vote = q @ train.ns3(r @ right, train.LOCKED["ns_steps"])
+    if scratch is None:
+        q, r = torch.linalg.qr(left.T, mode="reduced")
+        vote = q @ train.ns3(r @ right, train.LOCKED["ns_steps"])
+    else:
+        # The caller consumes this borrowed vote before the next projection.
+        key = (left.shape, right.shape)
+        if key not in scratch:
+            scratch[key] = _Workspace(left, right)
+        vote = scratch[key].run(left, right)
     return vote.T if tall else vote
 
 
@@ -38,6 +75,7 @@ class Projections:
         self.dense = dense
         self.inputs = {}
         self.gradients = {}
+        self.scratch = {} if kernels.fast_full else None
         kernels.check_forward = True
 
     def __call__(self, layer, x):
@@ -61,4 +99,5 @@ class Projections:
             return train.ns3(g, train.LOCKED["ns_steps"])
         if layer not in self.gradients:
             raise RuntimeError("missing output gradient")
-        return subspace_ns3(self.inputs.pop(layer), self.gradients.pop(layer))
+        return subspace_ns3(self.inputs.pop(layer), self.gradients.pop(layer),
+                            scratch=self.scratch)
