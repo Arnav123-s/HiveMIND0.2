@@ -9,7 +9,6 @@ import math
 import os
 from pathlib import Path
 import re
-import resource
 from statistics import median
 import subprocess
 import sys
@@ -18,6 +17,7 @@ from time import perf_counter as clock
 
 from checkpoint_inputs import P3B_HASHES, checked_sha256, p3b_inputs
 from cpu_steal import elapsed, quiet, snapshot
+from portable import available_cpus, ensure_standalone, peak_rss_bytes, set_affinity
 
 ROOT = Path(__file__).resolve().parents[2]
 STREAMS = "758afd5ce9df98a731a51e9ec87cedd76290c8b7"
@@ -137,7 +137,7 @@ def heat_test(candidate, export, tmp, out):
                            cycle=f-a, decode_tps=256/(g-f), train_tps=1024/(c-b),
                            plan=m.engine.plan, elapsed=g-start,
                            cpu_C=max(temps.values())/1000, throttle_delta=trips()-initial if throttle else None,
-                           rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024, **steal)
+                           rss=peak_rss_bytes(), **steal)
                 print(json.dumps(row, allow_nan=False), file=log, flush=True)
                 rows.append(row)
                 require(row["rss"] < 2e9 and row["plan"]["autotune_s"] < 2, "RAM or tuning")
@@ -186,6 +186,29 @@ def acceptance(candidate, export, tmp, out, cpus):
     benchmark("verify_deep_adapt", reference, out / "deep-adapt.json")
 
 
+def worker_cpus():
+    """Keep one worker per physical core on Linux when topology is exposed."""
+    allowed = sorted(available_cpus())
+    if not sys.platform.startswith("linux"):
+        # No portable CPU-ID to physical-core map. Let the OS place threads
+        # within the inherited affinity mask instead of pinning SMT siblings.
+        try:
+            import psutil
+            count = psutil.cpu_count(logical=False) or len(allowed)
+        except (ImportError, OSError, NotImplementedError):
+            count = len(allowed)
+        return allowed[:min(count, 4)]
+    physical = {}
+    for cpu in allowed:
+        siblings = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+        try:
+            group = siblings.read_text().strip() or cpu
+        except OSError:
+            group = cpu
+        physical.setdefault(group, cpu)
+    return list(physical.values())[:4]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
@@ -193,16 +216,17 @@ def main():
     parser.add_argument("--check", action="store_true", help="only exercise both CLI modes locally")
     parser.add_argument("--out", type=Path, help="new receipt directory, default sr3-*")
     args = parser.parse_args()
+    if not args.check and not sys.platform.startswith("linux"):
+        parser.error("full acceptance requires Linux thermal sensors and CPU steal counters. "
+                     "Use --check for the portable offline test of both modes.")
     export = args.export.resolve(strict=True)
     p3b_inputs(export)
     os.environ.update(GIT_ALLOW_PROTOCOL="file", GIT_LFS_SKIP_SMUDGE="1", GIT_NO_LAZY_FETCH="1",
                       CUDA_VISIBLE_DEVICES="", OPENBLAS_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
-    physical = {}
-    for cpu in sorted(os.sched_getaffinity(0)):
-        siblings = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
-        physical.setdefault(siblings.read_text(), cpu)
-    cpus = list(physical.values())[:4]
-    os.sched_setaffinity(0, cpus)
+    cpus = worker_cpus()
+    if sys.platform.startswith("linux"):
+        pinned = set_affinity(cpus)
+        require(pinned or args.check, "full acceptance requires CPU affinity")
     os.environ.update(OMP_NUM_THREADS=str(len(cpus)), MKL_NUM_THREADS=str(len(cpus)))
     if args.out:
         out = args.out.resolve()
@@ -213,7 +237,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as scratch:
         tmp = Path(scratch)
         candidate = tree(args.commit, tmp / "candidate") if args.commit else ROOT
-        subprocess.run(["make", "-C", "bench/cpu", "standalone"], cwd=candidate, check=True)
+        ensure_standalone(candidate, require_engine=not args.check)
         cli_check(candidate, export, tmp, out)
         if not args.check:
             acceptance(candidate, export, tmp, out, cpus)
@@ -221,4 +245,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and not sys.stdout.isatty():
+        # Receipt paths may contain characters outside the system code page.
+        sys.stdout.reconfigure(encoding="utf-8")
     main()

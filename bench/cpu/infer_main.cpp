@@ -10,12 +10,12 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <omp.h>
+#include "native_platform.h"
+#include <filesystem>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <sys/resource.h>
 #include <thread>
 #include <vector>
 
@@ -42,12 +42,14 @@ struct CpuInfo {
     bool has_avx512_vpopcntdq = false;
 };
 
+#ifdef __linux__
 static std::string trim(const std::string& s) {
     const auto b = s.find_first_not_of(" \t\r\n");
     if (b == std::string::npos) return "";
     const auto e = s.find_last_not_of(" \t\r\n");
     return s.substr(b, e - b + 1);
 }
+#endif
 
 static std::string json_escape(const std::string& s) {
     std::ostringstream oss;
@@ -67,6 +69,7 @@ static CpuInfo read_cpu_info() {
     info.logical_cpus = std::max(1u, std::thread::hardware_concurrency());
     info.has_avx512_vpopcntdq = cpu_has_avx512_vpopcntdq();
 
+#ifdef __linux__
     std::ifstream f("/proc/cpuinfo");
     std::string line;
     bool got_model = false, got_flags = false;
@@ -96,10 +99,23 @@ static CpuInfo read_cpu_info() {
         }
         if (got_model && got_flags) break;
     }
+#else
+#ifdef _WIN32
+    if (const auto* name = std::getenv("PROCESSOR_IDENTIFIER")) info.model_name = name;
+#endif
+    if (info.has_avx512_vpopcntdq) info.avx512_flags = "avx512f avx512_vpopcntdq";
+    info.flags = info.avx512_flags;
+    if (backend_available(ExecBackend::AVX2)) info.flags += info.flags.empty() ? "avx2" : " avx2";
+    if (backend_available(ExecBackend::NEON)) info.flags = "neon";
+#endif
     return info;
 }
 
 static double peak_rss_mb() {
+#ifdef _WIN32
+    return working_set_bytes(true) / (1024.0 * 1024.0);
+#else
+#ifdef __linux__
     // Prefer Linux VmHWM (true peak physical RSS in KiB); fall back to getrusage ru_maxrss.
     std::ifstream f("/proc/self/status");
     std::string line;
@@ -111,11 +127,17 @@ static double peak_rss_mb() {
             if (kib > 0) return static_cast<double>(kib) / 1024.0;
         }
     }
+#endif
     struct rusage ru{};
     if (getrusage(RUSAGE_SELF, &ru) == 0) {
+#ifdef __APPLE__
+        return static_cast<double>(ru.ru_maxrss) / (1024.0 * 1024.0);
+#else
         return static_cast<double>(ru.ru_maxrss) / 1024.0;
+#endif
     }
     return 0.0;
+#endif
 }
 
 static Words reference_pack(const std::vector<std::uint8_t>& src, std::size_t rows,
@@ -352,7 +374,7 @@ static bool run_self_tests() {
 
 template <typename T>
 static std::vector<T> read_binary_file(const std::string& path, std::size_t count, bool exact = true) {
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    std::ifstream f(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
     if (!f) throw std::runtime_error("Cannot open file: " + path);
     const auto bytes = count * sizeof(T);
     if (f.tellg() < 0 || static_cast<std::size_t>(f.tellg()) < bytes ||
@@ -471,6 +493,7 @@ struct CpuTicks {
     bool valid = false;
 
     void read() {
+#ifdef __linux__
         std::ifstream stat("/proc/stat");
         std::string cpu;
         if (!(stat >> cpu) || cpu != "cpu") return;
@@ -479,6 +502,7 @@ struct CpuTicks {
             total += steal;
         }
         valid = true;
+#endif
     }
 
     friend std::ostream& operator<<(std::ostream& out, const CpuTicks& t) {
@@ -558,9 +582,19 @@ static double benchmark_prefill_tok_per_s(BinaryTransformerEngine& engine,
 
 } // namespace
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wide_argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     std::cout.setf(std::ios::unitbuf);
     try {
+#ifdef _WIN32
+        // Match the UTF-8 path convention at the Python ctypes boundary.
+        std::vector<std::string> argv;
+        for (int i = 0; i < argc; ++i)
+            argv.push_back(std::filesystem::path(wide_argv[i]).u8string());
+#endif
         std::string packed_path, scales_path, shared_path, expected_packed_sha256;
         std::string held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path, json_out_path;
         bool do_self_test = false;
@@ -706,7 +740,7 @@ int main(int argc, char** argv) {
         double held_total_nll = 0.0;
         double bpb_seconds = 0.0;
         if (do_bpb) {
-            std::ifstream held(held_path, std::ios::binary | std::ios::ate);
+            std::ifstream held(std::filesystem::u8path(held_path), std::ios::binary | std::ios::ate);
             if (!held || held.tellg() < 0) throw std::runtime_error("Cannot read held file");
             const auto available = static_cast<std::size_t>(held.tellg()) / 512;
             if (!bpb_blocks || bpb_offset > available || bpb_blocks > available - bpb_offset) {
@@ -779,7 +813,7 @@ int main(int argc, char** argv) {
         std::cout << std::setprecision(2) << "Peak RSS RAM: " << rss_mb << " MiB\n";
 
         if (!json_out_path.empty()) {
-            std::ofstream jf(json_out_path);
+            std::ofstream jf(std::filesystem::u8path(json_out_path));
             jf.exceptions(std::ios::failbit | std::ios::badbit);
             jf << std::fixed << std::setprecision(8);
             jf << "{\n";

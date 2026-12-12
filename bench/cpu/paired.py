@@ -6,14 +6,16 @@ import hashlib
 from itertools import permutations
 import json
 import math
-import os
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 import tempfile
 
+from benchmark_p3 import hardware
 from checkpoint_inputs import sha256_file
 from p3b_gate import BLOCKS, HASHES, REFERENCE, SHARD, prepare
+from portable import available_cpus, set_affinity
 
 HERE = Path(__file__).resolve().parent
 B = "d5fb8f17fb2947a2a4c5e7aac69cc67ef28b9106"
@@ -35,10 +37,11 @@ def build(label, sha, dest):
     dest.mkdir()
     names = ["Makefile", "engine.cpp", "engine.h", "kernel.cpp", "kernel.h", "kernel_scalar.cpp"]
     objects = ["engine.o", "kernel.o", "kernel_scalar.o"]
-    if "dispatch.cpp" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
+    files = git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines()
+    if "dispatch.cpp" in files:
         names.extend(["device_plan.h", "xnor_tiles.inc"])
-        if "native_workspace.h" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
-            names.append("native_workspace.h")
+        headers = ("native_workspace.h", "native_platform.h", "msvc_cpu.h", "engine_math.h")
+        names.extend(h for h in headers if h in files)
         for unit in ("dispatch", "device_plan", "kernel_avx2", "pack_avx2", "xnor16_avx2"):
             names.append(unit + ".cpp")
             objects.append(unit + ".o")
@@ -93,8 +96,9 @@ def permit(worker):
 
 def race(commands, cpu):
     trials = {k: [] for k in LABELS}
-    previous = os.sched_getaffinity(0)
-    os.sched_setaffinity(0, {cpu})
+    previous = available_cpus()
+    if not set_affinity({cpu}):
+        raise RuntimeError("Paired timing requires CPU affinity")
     try:
         for block, order in enumerate(ORDERS):
             with ExitStack() as stack:
@@ -118,7 +122,8 @@ def race(commands, cpu):
                     trials[k].append(row)
                 print("block", block, {k: stats([v[-1]]) for k, v in trials.items()}, flush=True)
     finally:
-        os.sched_setaffinity(0, previous)
+        if not set_affinity(previous):
+            raise RuntimeError("Could not restore CPU affinity")
     return dict(pinned_cpu=cpu, prompt_tokens=384, steps=STEPS, prefill_orders=ORDERS,
                 decode_order="Rotate each block's prefill order left by zero-based step modulo 3.",
                 protocol="One worker at a time. Whole warm prefill and step, reset, timed prefill, "
@@ -170,8 +175,7 @@ def score(commands, jobs):
 
 
 def metadata(refs, binaries):
-    model = next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
-                 if line.startswith("model name"))
+    model = hardware()["model"]
     return dict(refs=refs, worker_sha256=binaries, driver_sha256=sha256_file(HERE / "paired.cpp"),
                 inputs_sha256=HASHES, cpu=model, backend="avx512_vpopcntdq", bitplanes=16,
                 compiler=subprocess.check_output(["g++", "--version"], text=True).splitlines()[0],
@@ -184,10 +188,12 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--candidate", default="HEAD")
-    parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
+    parser.add_argument("--cpu", type=int, default=min(available_cpus()))
     parser.add_argument("--jobs", type=int, default=1, help="concurrent scoring workers only")
     parser.add_argument("--phase", choices=("race", "parity", "both"), default="both")
     args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        parser.error("The historical paired workers require Linux and GCC")
     refs = dict(b=B, w4=W4, w16=git("rev-parse", "--verify",
                                    args.candidate + "^{commit}").decode().strip())
     if git("merge-base", W4, refs["w16"]).decode().strip() != B or refs["w16"] == B:

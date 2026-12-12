@@ -13,7 +13,7 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
+import platform
 import statistics
 import subprocess
 import sys
@@ -22,6 +22,7 @@ import traceback
 
 from checkpoint_inputs import (LEGACY_P3_SHA256, directory_inputs, read_manifest,
                                resolve_packed_sha256, sha256_file)
+from portable import available_cpus, peak_rss_bytes
 
 PACKED_BYTES = 10_616_832
 STREAM_BYTES = 367_014_333
@@ -45,8 +46,11 @@ def write_json(path: Path, result: dict) -> None:
 
 
 def git_rev() -> str | None:
-    p = subprocess.run(["git", "-C", str(HERE), "rev-parse", "HEAD"],
-                       capture_output=True, text=True)
+    try:
+        p = subprocess.run(["git", "-C", str(HERE), "rev-parse", "HEAD"],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
     return p.stdout.strip() if p.returncode == 0 else None
 
 
@@ -58,25 +62,33 @@ def hosted_colab() -> bool:
     ))
 
 
+def _linux_text(path):
+    if sys.platform.startswith("linux"):
+        try:
+            return Path(path).read_text()
+        except OSError:
+            pass
+    return ""
+
+
 def hardware() -> dict:
     fields = {}
-    cpus = Path("/proc/cpuinfo").read_text().split("\n\n")
-    for line in cpus[0].splitlines():
+    cpu = _linux_text("/proc/cpuinfo").partition("\n\n")[0]
+    for line in cpu.splitlines():
         if ":" in line:
             k, v = line.split(":", 1)
             fields[k.strip()] = v.strip()
-    affinity = sorted(os.sched_getaffinity(0))
+    affinity = sorted(available_cpus())
     flags = fields.get("flags", "").split()
-    quota = Path("/sys/fs/cgroup/cpu.max")
     return {
-        "model": fields.get("model name"),
+        "model": fields.get("model name") or platform.processor() or platform.machine(),
         "flags": flags,
         "avx512f": "avx512f" in flags,
         "avx512_vpopcntdq": "avx512_vpopcntdq" in flags,
         "allowed_cpu_ids": affinity,
         "all_threads": len(affinity),
         "logical_cpu_count": os.cpu_count(),
-        "cgroup_cpu_max": quota.read_text().strip() if quota.exists() else None,
+        "cgroup_cpu_max": _linux_text("/sys/fs/cgroup/cpu.max").strip() or None,
     }
 
 
@@ -276,9 +288,8 @@ def worker(args):
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = traceback.format_exc()
     finally:
-        # Linux ru_maxrss is KiB. Isolated worker includes Python, PyTorch
-        # runtime, model, warmups and measured operations; no ref in throughput.
-        result["peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Include Python, PyTorch, model, warmups and measured operations.
+        result["peak_rss_kib"] = peak_rss_bytes() // 1024
         write_json(args.output, result)
     return 0 if result["status"] == "MEASURED" else 1
 

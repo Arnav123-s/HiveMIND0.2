@@ -17,6 +17,7 @@ import tempfile
 from time import perf_counter
 
 from cpu_steal import elapsed, snapshot
+from portable import available_cpus
 
 REFERENCE = "1c40544b8681adc867870562e3099a62fc75b064"
 CYCLES = 3
@@ -211,7 +212,7 @@ def run(args, root):
     initial = invoke("read")
     rows, rollbacks = [], []
     report = dict(revision=git_rev(), reference=REFERENCE, threads=THREADS,
-                  affinity=sorted(os.sched_getaffinity(0)), packed_sha256=manifest["packed_sha256"],
+                  affinity=sorted(available_cpus()), packed_sha256=manifest["packed_sha256"],
                   held_probe=dict(file=files["heldout"].name, offset=0, targets=511),
                   windows="S-W12b" if args.streams else "S-W12 README", local_targets=1024,
                   initial=initial, cycles=rows, rollbacks=rollbacks)

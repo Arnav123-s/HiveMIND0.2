@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "engine_math.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -6,7 +7,11 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
-#include <omp.h>
+#include "native_platform.h"
+#include <filesystem>
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <immintrin.h>
+#endif
 #include <sstream>
 #include <stdexcept>
 
@@ -340,7 +345,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
         throw std::runtime_error("Requested threads exceed the available CPU limit");
     if (cfg.bitplanes < 1 || cfg.bitplanes > MAX_BITPLANES)
         throw std::runtime_error("bitplanes must be between 1 and 24");
-    std::ifstream jf(scales_json_path, std::ios::binary | std::ios::ate);
+    std::ifstream jf(std::filesystem::u8path(scales_json_path), std::ios::binary | std::ios::ate);
     if (!jf || jf.tellg() < 0) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
     const auto json_bytes = static_cast<std::uint64_t>(jf.tellg());
     reserve_memory(json_bytes);
@@ -372,7 +377,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
 
     // 2. Load p3_packed_weights.bin, verify SHA-256, and stream-pack into NR=5 Words.
     {
-        std::ifstream bf(packed_weights_path, std::ios::binary | std::ios::ate);
+        std::ifstream bf(std::filesystem::u8path(packed_weights_path), std::ios::binary | std::ios::ate);
         if (!bf) throw std::runtime_error("Failed to open packed weights: " + packed_weights_path);
         const std::size_t fsize = static_cast<std::size_t>(bf.tellg());
         if (fsize != cfg_.layers * 12 * cfg_.dim * (cfg_.dim / 8))
@@ -417,7 +422,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
 
     // 3. Load shared non-binary FP32 parameters (tok embedding/tied head + 25 LayerNorms).
     {
-        std::ifstream sf(shared_fp32_path, std::ios::binary);
+        std::ifstream sf(std::filesystem::u8path(shared_fp32_path), std::ios::binary);
         if (!sf) throw std::runtime_error("Failed to open shared FP32 params: " + shared_fp32_path);
         char magic[8];
         sf.read(magic, 8);
@@ -457,8 +462,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
         const float inv = 1.0f / std::pow(10000.0f, static_cast<float>(k) / static_cast<float>(half));
         for (std::size_t t = 0; t < cfg_.ctx; ++t) {
             const float ang = static_cast<float>(t) * inv;
-            rope_cos_[t * half + k] = std::cos(ang);
-            rope_sin_[t * half + k] = std::sin(ang);
+            engine_math::sincos(ang, rope_sin_[t * half + k], rope_cos_[t * half + k]);
         }
     }
 
@@ -685,7 +689,11 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
     auto prefetch_head = [&](const float* row, std::size_t s, std::size_t ahead) {
         if (prefetch && pos - s >= ahead) {
             for (std::size_t j = 0; j < 64; j += 64 / sizeof(float)) {
+#if defined(_MSC_VER) && defined(_M_X64)
+                _mm_prefetch(reinterpret_cast<const char*>(row + ahead * d + j), _MM_HINT_T0);
+#else
                 __builtin_prefetch(row + ahead * d + j);
+#endif
             }
         }
     };
@@ -739,7 +747,7 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
             }
             double sum_exp = 0.0;
             for (std::size_t s = 0; s <= pos; ++s) {
-                scores[s] = std::exp(scores[s] - max_score);
+                scores[s] = engine_math::exp(scores[s] - max_score);
                 sum_exp += scores[s];
             }
             const float inv_sum = static_cast<float>(1.0 / sum_exp);
@@ -768,12 +776,12 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
             #pragma omp parallel for schedule(static) num_threads(cfg_.num_threads)
             for (std::size_t j = 0; j < mlp_d; ++j) {
                 const float xv = ws_mlp_[j];
-                ws_mlp_[j] = 0.5f * xv * (1.0f + std::erff(xv * INV_SQRT2));
+                ws_mlp_[j] = 0.5f * xv * (1.0f + engine_math::erff(xv * INV_SQRT2));
             }
         } else {
             for (std::size_t j = 0; j < mlp_d; ++j) {
                 const float xv = ws_mlp_[j];
-                ws_mlp_[j] = 0.5f * xv * (1.0f + std::erff(xv * INV_SQRT2));
+                ws_mlp_[j] = 0.5f * xv * (1.0f + engine_math::erff(xv * INV_SQRT2));
             }
         }
 
@@ -879,7 +887,7 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
             }
             double sum_exp = 0.0;
             for (std::size_t s = 0; s <= t; ++s) {
-                scores[s] = std::exp(scores[s] - max_score);
+                scores[s] = engine_math::exp(scores[s] - max_score);
                 sum_exp += scores[s];
             }
             const float inv_sum = static_cast<float>(1.0 / sum_exp);
@@ -913,12 +921,12 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
             #pragma omp parallel for schedule(static) num_threads(cfg_.num_threads)
             for (std::size_t j = 0; j < total_mlp; ++j) {
                 const float xv = ws_mlp_[j];
-                ws_mlp_[j] = 0.5f * xv * (1.0f + std::erff(xv * INV_SQRT2));
+                ws_mlp_[j] = 0.5f * xv * (1.0f + engine_math::erff(xv * INV_SQRT2));
             }
         } else {
             for (std::size_t j = 0; j < total_mlp; ++j) {
                 const float xv = ws_mlp_[j];
-                ws_mlp_[j] = 0.5f * xv * (1.0f + std::erff(xv * INV_SQRT2));
+                ws_mlp_[j] = 0.5f * xv * (1.0f + engine_math::erff(xv * INV_SQRT2));
             }
         }
 

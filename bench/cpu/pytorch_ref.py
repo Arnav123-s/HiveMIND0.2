@@ -11,6 +11,8 @@ import json
 import math
 import struct
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,6 +23,7 @@ import torch.nn.functional as F
 
 from checkpoint_inputs import (LEGACY_P3_SHA256, checked_sha256, directory_inputs,
                                read_manifest, resolve_packed_sha256, sha256_file)
+from portable import ensure_standalone, executable_path
 
 VOCAB = 256
 CTX = 512
@@ -251,7 +254,7 @@ def main():
     ap.add_argument("--expected-packed-sha256", "--expected-sha256",
                     help="Expected packed file digest (defaults to original P3)")
     ap.add_argument("--shared", type=Path, help="Exact trained shared state (.npz or .pt)")
-    ap.add_argument("--work-dir", type=Path, default=Path("/tmp/hivemind_w2b_work"))
+    ap.add_argument("--work-dir", type=Path, default=Path(tempfile.gettempdir()) / "hivemind_w2b_work")
     data = ap.add_mutually_exclusive_group()
     data.add_argument("--data-file", type=Path, default=None,
                       help="Optional pre-downloaded 367014333-byte FineWeb-Edu bytes.u8")
@@ -332,12 +335,14 @@ def main():
         print(f"PyTorch reference held-out BPB ({args.bpb_blocks} blocks): {pytorch_bpb:.6f} ({time.time()-t0:.1f}s)",
               flush=True)
 
-    here = Path(__file__).resolve().parent
-    subprocess.run(["make", "binary_engine"], cwd=here, check=True)
+    if sys.platform.startswith("linux"):
+        subprocess.run(["make", "binary_engine"], cwd=Path(__file__).resolve().parent, check=True)
+    else:
+        ensure_standalone(Path(__file__).resolve().parents[2], require_engine=True)
 
     json_out = args.json_out or (args.work_dir / "engine_results.json")
     cmd = [
-        str(here / "binary_engine"),
+        str(executable_path("binary_engine")),
         "--self-test",
         "--parity",
         "--eval-bpb",

@@ -5,18 +5,23 @@ import math
 import os
 from pathlib import Path
 from statistics import median
+import sys
 import tempfile
 
 from cpu_steal import elapsed, quiet, snapshot
 from p3b_gate import HASHES, prepare, BACKENDS, available
+from portable import available_cpus, executable_path
 
-ENGINE = Path(__file__).resolve().with_name("binary_engine")
+ENGINE = executable_path("binary_engine")
 MIB = 2**20
 GB = 10**9
 
 
 def launch(common, cpus, *extra, refusal=False):
     """A fresh process per trial. wait4 captures peak RSS even for early refusals."""
+    if not sys.platform.startswith("linux") or not hasattr(os, "wait4"):
+        raise RuntimeError("Pinned cloud timing needs Linux taskset and wait4. "
+                           "Use sr3-laptop.py --check for local qualification.")
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as log:
         dest = Path(tmp) / "run.json"
         cmd = ["taskset", "-c", ",".join(map(str, cpus)), *common, *extra, "--json-out", dest]
@@ -246,12 +251,12 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--suite", choices=["threads", "ram"], required=True)
-    parser.add_argument("--cpus", type=int, nargs="+", default=sorted(os.sched_getaffinity(0)))
+    parser.add_argument("--cpus", type=int, nargs="+", default=sorted(available_cpus()))
     parser.add_argument("--cores", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tokens", type=int, default=256)
     args = parser.parse_args()
-    if (len(set(args.cpus)) != len(args.cpus) or not set(args.cpus) <= os.sched_getaffinity(0)
+    if (len(set(args.cpus)) != len(args.cpus) or not set(args.cpus) <= available_cpus()
             or min(args.cores) < 1 or args.repeats < 1):
         parser.error("invalid CPU selection or repeat count")
     with tempfile.TemporaryDirectory() as tmp:

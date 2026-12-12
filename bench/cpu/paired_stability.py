@@ -6,7 +6,6 @@ processes on the same mask. Reverse their launch order on alternate passes.
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 from statistics import median
 import tempfile
@@ -15,6 +14,7 @@ from checkpoint_inputs import sha256_file
 from device_plan import (ENGINE, check_timing, configurations, eligible, launch,
                          paired_ratios, score_sweep)
 from p3b_gate import BACKENDS, HASHES, available, prepare
+from portable import available_cpus
 
 MODES = ("decode", "prefill")
 PAIRS = 4
@@ -95,7 +95,7 @@ def run(export, receipt):
     cpus = sweep["affinity"]
     if (startup["hashes"] != HASHES or startup["repeats"] < 5
             or startup["decode_tokens"] != 256 or startup["prefill_tokens"] != 512
-            or len(cpus) != 4 or len(set(cpus)) != 4 or not set(cpus) <= os.sched_getaffinity(0)):
+            or len(cpus) != 4 or len(set(cpus)) != 4 or not set(cpus) <= available_cpus()):
         raise ValueError("invalid startup receipt or unavailable four-core mask")
     with tempfile.TemporaryDirectory() as tmp:
         shared = Path(tmp) / "shared.bin"

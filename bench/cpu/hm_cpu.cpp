@@ -3,6 +3,7 @@
 // each FP32 row as 31 signed fixed-point bitplanes with a power-of-two unit.
 // Matching bits are accumulated in integers before one final float rounding.
 #include "hm_cpu.h"
+#include "hm_simd.h"
 #include "kernel.h"
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,11 @@
 #include <new>
 #include <stdexcept>
 #include <vector>
-#if defined(__x86_64__) || defined(__i386__)
+#if HM_X86
 #include <immintrin.h>
-#define HM_X86 1
-#else
-#define HM_X86 0
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #endif
 
 namespace {
@@ -85,12 +86,25 @@ void scalar_tile(const uint64_t* a, const uint64_t* b, float* y,
 }
 
 #if HM_X86
+HM_TARGET("avx512f")
+inline int64_t sum_lanes(__m512i v) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    // MSVC does not provide the non-instruction reduction helper.
+    int64_t lanes[8], sum = 0;
+    _mm512_storeu_si512(lanes, v);
+    for (auto lane : lanes) sum += lane;
+    return sum;
+#else
+    return int64_t(_mm512_reduce_add_epi64(v));
+#endif
+}
+
 // Same 4x5 column interleaving and twenty ZMM lane accumulators as PR36.
 // Keep each B vector resident while processing all signed bitplanes of A.
 // All AVX512 instructions live in a target-qualified function, never in the
 // dispatcher or scalar fallback, so merely loading the .so is ISA-safe.
 template<size_t R>
-__attribute__((target("avx512f,avx512vpopcntdq")))
+HM_TARGET("avx512f,avx512vpopcntdq")
 void avx_tile(const uint64_t* a, const uint64_t* b, float* y,
               const Row* rows, const Weight& w, size_t start_j, size_t nr,
               const float* w1, const float* w0) {
@@ -123,7 +137,7 @@ void avx_tile(const uint64_t* a, const uint64_t* b, float* y,
         }
     }
 #define STORE(I,J) if constexpr (R>I) { if (nr>J) finish( \
-    int64_t(_mm512_reduce_add_epi64(s##I##J)),rows[I],w,start_j+J, \
+    sum_lanes(s##I##J),rows[I],w,start_j+J, \
     y+I*w.n+J,w1,w0); }
     ALL(STORE)
 #undef STORE
@@ -135,7 +149,6 @@ void avx_tile(const uint64_t* a, const uint64_t* b, float* y,
 
 // The AVX2 and NEON kernels live in a separate object. Both produce the
 // same signed XNOR sum as scalar_tile, including zero-padded K blocks.
-#include "hm_simd.h"
 
 namespace {
 int linear_impl(const Weight& w, const float* x, float* y, size_t m,
@@ -178,7 +191,12 @@ int linear_impl(const Weight& w, const float* x, float* y, size_t m,
             auto* dst=a.data()+a_index(size_t(i)/MR,p/KB,size_t(i)%MR,0,w.blocks)+(p%KB)/64;
             const uint64_t bit=uint64_t{1}<<(p%64);
             while(u) {
+#if defined(_MSC_VER) && defined(_M_X64)
+                unsigned long s;
+                _BitScanForward64(&s, u);
+#else
                 const unsigned s=__builtin_ctzll(u);
+#endif
                 dst[s*8]|=bit;
                 u &= u-1;
             }

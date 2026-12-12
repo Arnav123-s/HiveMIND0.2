@@ -6,7 +6,6 @@ import json
 import math
 import operator
 from pathlib import Path
-import resource
 import sys
 import time
 
@@ -21,6 +20,7 @@ else:
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bench" / "cpu"))
 from checkpoint_inputs import P3B_HASHES
 from p3_engine import load_p3b
+from portable import peak_rss_bytes
 
 STEPS = 8
 WIDTH = 128
@@ -631,7 +631,7 @@ def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False
                 native_prefix=simd is not None and update.kernels.fast_prefix,
                 flips=update.flips, losses=losses, load_s=ready-start, updates_s=trained-ready,
                 save_s=end-trained, wall_s=end-start,
-                peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+                peak_rss_bytes=peak_rss_bytes())
 
 
 if __name__ == "__main__":

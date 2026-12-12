@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import json
 import math
-import resource
 import statistics
 import subprocess
 import sys
@@ -20,6 +19,7 @@ import torch.nn.functional as F
 from benchmark_p3 import git_rev, hardware, held_blocks, write_json
 from checkpoint_inputs import p3b_inputs, sha256_file
 from p3_engine import P3Model
+from portable import peak_rss_bytes as peak_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "training" / "experiments"))
@@ -29,10 +29,6 @@ WINDOWS = ((7, 4096), (8, 16384), (9, 32768))
 README_SHA = "e2f427828755f7c9e0c33bafefd546a794ecf84abb0b28ab39170a65edaf49d4"
 DOMAIN_LIMIT = 0.005
 RSS_LIMIT = 2_000_000_000
-
-
-def peak_bytes():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
 
 
 def inputs(directory):
@@ -280,7 +276,9 @@ def peak_summary(timings, prefix, validation_peak):
     arms = {f"{seed}_{arm}": max(p[arm]["peak_rss_bytes"] for p in row["pairs"])
             for seed, row in timings.items() for arm in ("w8", "control")}
     peak = max(validation_peak, prefix["peak_rss_bytes"], *arms.values())
-    return dict(unit="bytes", method="Linux ru_maxrss in KiB multiplied by 1024, maximum per process",
+    method = ("Linux ru_maxrss in KiB multiplied by 1024, maximum per process"
+              if sys.platform.startswith("linux") else "Maximum process RSS in bytes")
+    return dict(unit="bytes", method=method,
                 limit=RSS_LIMIT, worst_by_seed_and_arm=arms, packed_prefix=prefix["peak_rss_bytes"],
                 validation=validation_peak, peak_rss_bytes=peak, passed=peak < RSS_LIMIT)
 

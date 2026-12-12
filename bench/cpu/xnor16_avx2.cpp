@@ -79,7 +79,7 @@ void project(const Tables& t, const std::uint8_t* weights, const std::uint32_t* 
         for (int j = 0; j < 4; ++j) {
             const auto x = j % 2 ? _mm256_extracti128_si256(halves[j/2], 1)
                                  : _mm256_castsi256_si128(halves[j/2]);
-            acc[j] = _mm256_add_epi32(acc[j], _mm256_slli_epi32(_mm256_cvtepu16_epi32(x), 4*group));
+            acc[j] = _mm256_add_epi32(acc[j], _mm256_sll_epi32(_mm256_cvtepu16_epi32(x), _mm_cvtsi32_si128(4*group)));
         }
     }
     // 2 * dot(q,B) = weighted matches + sum(q) - 65535 * zeros(B).

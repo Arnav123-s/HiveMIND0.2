@@ -5,10 +5,10 @@
 #include "kernel.h"
 constexpr size_t PLANES = 31;
 
-#if defined(__x86_64__) || defined(__i386__)
+#if HM_X86
 #include <immintrin.h>
 
-__attribute__((target("avx2")))
+HM_TARGET("avx2")
 static inline __m256i count_bytes(__m256i x) {
     const __m256i table = _mm256_broadcastsi128_si256(
         _mm_setr_epi8(0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4));
@@ -18,7 +18,7 @@ static inline __m256i count_bytes(__m256i x) {
     return _mm256_add_epi8(_mm256_shuffle_epi8(table,lo),_mm256_shuffle_epi8(table,hi));
 }
 
-__attribute__((target("avx2")))
+HM_TARGET("avx2")
 int64_t hm_simd_xnor(const uint64_t* a, const uint64_t* b, size_t blocks) {
     __m256i sum = _mm256_setzero_si256();
     for (size_t block=0; block<blocks; ++block) {

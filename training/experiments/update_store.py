@@ -1,23 +1,22 @@
-"""Linux CPU persistence for the opt-in, bit-frozen S-W8b updater."""
+"""CPU persistence for the opt-in, bit-frozen S-W8b updater."""
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
-import fcntl
 import hashlib
 import io
 import os
 from pathlib import Path
 import re
-import tempfile
 
 import numpy as np
 import torch
 
 if __package__:
     from . import ondevice as device
+    from .store_io import locked, write_atomic
 else:
     import ondevice as device
+    from store_io import locked, write_atomic
 
 BASE = device.P3B_HASHES
 LEGACY = "sw9-1"
@@ -44,24 +43,13 @@ def _check_id(key):
 
 def _write(folder, name, payload, validate):
     """Make one name durable. Both the object and HEAD use this ordering."""
-    with tempfile.NamedTemporaryFile(dir=folder, prefix=".pending-sw9-", delete=False) as f:
-        tmp = Path(f.name)
-        try:
-            f.write(payload)
-            f.flush()
-            actual = tmp.read_bytes()
-            if actual != payload:
-                raise OSError("snapshot readback mismatch")
-            validate(actual)
-            os.fsync(f.fileno())
-            os.replace(tmp, folder / name)
-            fd = os.open(folder, os.O_DIRECTORY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        finally:
-            tmp.unlink(missing_ok=True)
+    def verify(path):
+        actual = path.read_bytes()
+        if actual != payload:
+            raise OSError("snapshot readback mismatch")
+        validate(actual)
+
+    write_atomic(folder / name, lambda f: f.write(payload), verify)
 
 
 class UpdateStore:
@@ -97,7 +85,7 @@ class UpdateStore:
         else:
             # Explicit recovery can bypass an unreadable active object. The
             # requested target still has to pass every check before publication.
-            with self._locked():
+            with locked(self.folder):
                 self._select(rollback_to)
 
     def _tensors(self):
@@ -117,18 +105,6 @@ class UpdateStore:
         for k in COUNTERS:
             result[k] = np.array(device.checked_u64(getattr(self, k)), dtype=np.uint64)
         return result
-
-    @contextmanager
-    def _locked(self):
-        # Lock the stable directory inode, never the replaced HEAD inode.
-        fd = os.open(self.folder, os.O_DIRECTORY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            for path in self.folder.glob(".pending-sw9-*"):
-                path.unlink()
-            yield
-        finally:
-            os.close(fd)
 
     def _current(self):
         path = self.folder / "HEAD"
@@ -224,7 +200,7 @@ class UpdateStore:
             self.engine.swap_last_block(None if self.head == BASE else device.overlay(self.update))
 
     def reload(self):
-        with self._locked():
+        with locked(self.folder):
             key = self._current()
             self._restore(key, self._read(key))
         return key
@@ -236,7 +212,7 @@ class UpdateStore:
 
     def rollback(self, target=BASE):
         """Select a retained version, validating it before replacing HEAD."""
-        with self._locked():
+        with locked(self.folder):
             if self._current() != self.head:
                 raise ValueError("stale parent")
             self._select(target)
@@ -255,7 +231,7 @@ class UpdateStore:
             np.savez(buf, parent=self.head, **self.state())
             data = buf.getvalue()
             key = _sha(data)
-            with self._locked():
+            with locked(self.folder):
                 if self._current() != self.head:
                     raise ValueError("stale parent")
                 if self._legacy:

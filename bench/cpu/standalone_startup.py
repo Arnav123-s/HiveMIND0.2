@@ -1,12 +1,12 @@
 """Run the W11 startup, fixed-thread and RAM gates together on the P3b export."""
 import argparse
 import json
-import os
 from pathlib import Path
 import tempfile
 
 from device_plan import ENGINE, check_memory, launch, sweep
 from p3b_gate import HASHES, prepare, available
+from portable import available_cpus
 
 CORES = (1, 2, 4)
 
@@ -14,7 +14,7 @@ CORES = (1, 2, 4)
 def run(export, cpus, repeats=5, tokens=256):
     """Time cold starts and compare every decision with independent fixed medians."""
     if (len(cpus) < max(CORES) or len(set(cpus)) != len(cpus)
-            or not set(cpus) <= os.sched_getaffinity(0)):
+            or not set(cpus) <= available_cpus()):
         raise ValueError("Need at least four distinct permitted CPUs")
     if repeats < 3 or not 1 <= tokens <= 512:
         raise ValueError("Use at least three trials and 1..512 decode tokens")
@@ -65,7 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--cpus", type=int, nargs="+", default=sorted(os.sched_getaffinity(0)))
+    parser.add_argument("--cpus", type=int, nargs="+", default=sorted(available_cpus()))
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tokens", type=int, default=256)
     args = parser.parse_args()

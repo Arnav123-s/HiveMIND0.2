@@ -1,5 +1,12 @@
 # Standalone P3b CPU engine
 
+For Windows x86-64, Linux and Apple silicon, start with the
+[laptop guide](../../LAPTOP.md). It covers the self-contained ZIP, setup,
+interactive chat, persistent learning, benchmarking and offline qualification.
+The original CLI below still accepts the same commands.
+
+## Linux reference build
+
 Use a Linux x86-64 host with Python 3.12 or 3.13, GCC 14, GNU Make and OpenMP.
 Build once at the repository root. The running model needs no network or GPU.
 
@@ -51,8 +58,9 @@ loading libraries. The hard limit lasts for that process.
 
 The native KV, activation, dot-product, score, packed-input and subset-sum
 buffers share a 512 MiB aligned mapping. Each slice starts on a page.
-The loader releases unused alignment gaps and checks page-rounded reservations
-against the blueprint's 512,116,535-byte concurrent payload ceiling. This
+On POSIX the loader releases unused alignment gaps and checks page-rounded reservations
+against the blueprint's 512,116,535-byte concurrent payload ceiling.
+Windows reserves the alignment gaps and commits only the same live slices. This
 ceiling limits native reservations. The release gate independently measures
 the entire worker's RSS including PyTorch against 600 MiB. The hard address
 space cap remains separate.

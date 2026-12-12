@@ -9,6 +9,12 @@
 #include <limits>
 #include <random>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 static void require(bool ok, const char* msg) {
     if (!ok) { std::cerr << "FAIL: " << msg << '\n'; std::exit(1); }
@@ -112,7 +118,26 @@ static void check_update(int k) {
     }
 }
 
+static void check_vote_mask() {
+    // Every lane crosses a threshold. Check both halves of the 16-bit mask,
+    // including the flip count returned by the compiler-specific popcount.
+    uint8_t bits[16];
+    int8_t evidence[16];
+    float vote[16], random[16] = {}, rms = 1;
+    for (int i=0; i<16; ++i) {
+        bits[i] = i%2;
+        evidence[i] = bits[i] ? -63 : 63;
+        vote[i] = bits[i] ? 1.f : -1.f;
+    }
+    const int flips = hm_vote_rows(bits,evidence,vote,&rms,random,1,16,1,1,1,1);
+    require(flips==(hm_has_avx512() ? 16 : -2), "vote dispatch and flip count");
+    if (flips==16)
+        for (int i=0; i<16; ++i)
+            require(bits[i]==1-i%2 && evidence[i]==(bits[i] ? 32 : -32), "vote reset");
+}
+
 int main() {
+    check_vote_mask();
     require(hm_resolve_backend(-1)==-1 && hm_resolve_backend(5)==-1,"bad ID");
     require(hm_resolve_backend(HM_SCALAR)==HM_SCALAR,"missing scalar");
     require(hm_has_avx512()==(hm_resolve_backend(HM_AVX512)==HM_AVX512),"legacy query");
@@ -133,4 +158,8 @@ int main() {
         check(shape[0],shape[1],shape[2],true);
         check(shape[0],shape[1],shape[2],false);
     }
+#ifdef _WIN32
+    require(SetEnvironmentVariableA("HM_CPU_DISABLE", "avx512,avx2,neon"), "set process mask");
+    require(hm_resolve_backend(HM_AUTO)==HM_SCALAR, "mask changed after DLL load");
+#endif
 }

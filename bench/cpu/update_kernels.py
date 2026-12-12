@@ -105,7 +105,7 @@ class UpdateKernels:
     def allocate_projections(layers):
         # A single private allocation keeps all 48 FP32 matrices contiguous.
         # Hint huge pages where available, before the parallel first touch.
-        if not hasattr(mmap, "MADV_HUGEPAGE"):
+        if not all(hasattr(mmap, attr) for attr in ("MADV_HUGEPAGE", "MAP_PRIVATE", "MAP_ANONYMOUS")):
             return
         count = sum(q.weight.numel() for q in layers)
         try:

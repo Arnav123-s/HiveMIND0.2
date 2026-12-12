@@ -78,6 +78,8 @@ def summarize(root):
     cycles = cycle_result(rows)
     drift = max(r["after"]["held_bpb"] - parity["base"]["held_bpb"] for r in rows)
     gain = rows[-1]["local_before_bpb"] - rows[-1]["local_after_bpb"]
+    if any(r["disk"]["allocated_bytes"] is None for r in rows):
+        raise ValueError("standalone release evidence requires filesystem allocation counts")
     size = max(max(r["disk"]["bytes"], r["disk"]["allocated_bytes"]) for r in rows)
     errors = [abs(r["bpb"] - REFERENCE) for r in reports]
     final = rows[-1]["after"]["held_bpb"] - parity["base"]["held_bpb"]

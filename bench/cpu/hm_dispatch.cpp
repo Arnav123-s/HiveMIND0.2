@@ -2,8 +2,13 @@
 #include "hm_cpu.h"
 #include <cstdlib>
 #include <string_view>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(_MSC_VER) && defined(_M_X64)
+#include "msvc_cpu.h"
+#elif defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
 #elif defined(__arm__) || defined(__aarch64__)
 #if defined(__linux__)
@@ -21,7 +26,10 @@ struct Features {
 
 Features probe() {
     Features caps;
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(_MSC_VER) && defined(_M_X64)
+    caps.avx512 = hm_msvc::avx512_available();
+    caps.avx2 = hm_msvc::avx2_available();
+#elif defined(__x86_64__) || defined(__i386__)
     unsigned a,b,c,d;
     if (!__get_cpuid(1,&a,&b,&c,&d) || !(c & bit_AVX) || !(c & bit_OSXSAVE))
         return caps;
@@ -51,7 +59,15 @@ extern "C" int hm_resolve_backend(int backend) {
     if (backend == HM_SCALAR) return HM_SCALAR;
     static const Features hardware = probe();
     Features caps = hardware;
+#ifdef _WIN32
+    // Python and this DLL may use separate C runtime environments. Read the
+    // process value so changes made after loading the DLL are visible.
+    char mask[32768];
+    const auto length = GetEnvironmentVariableA("HM_CPU_DISABLE", mask, sizeof(mask));
+    if (length && length < sizeof(mask)) {
+#else
     if (const char* mask = std::getenv("HM_CPU_DISABLE")) {
+#endif
         std::string_view list(mask);
         while (!list.empty()) {
             auto comma = list.find(',');

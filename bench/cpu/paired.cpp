@@ -7,7 +7,7 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
-#include <sys/resource.h>
+#include "native_platform.h"
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -17,10 +17,18 @@ double elapsed_ms(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-long peak_rss_bytes() {
+std::uint64_t peak_rss_bytes() {
+#ifdef _WIN32
+    return working_set_bytes(true);
+#else
     struct rusage usage{};
     if (getrusage(RUSAGE_SELF, &usage)) throw std::runtime_error("getrusage failed");
-    return usage.ru_maxrss * 1024L;  // Linux
+#ifdef __APPLE__
+    return usage.ru_maxrss;
+#else
+    return usage.ru_maxrss * 1024ULL;
+#endif
+#endif
 }
 
 std::string digest(const std::vector<float>& logits) {

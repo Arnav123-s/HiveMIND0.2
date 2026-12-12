@@ -1,4 +1,4 @@
-"""Serve and adapt one P3b checkpoint on a Linux CPU. No network or GPU required."""
+"""Serve and adapt one P3b checkpoint on a local CPU. No network or GPU required."""
 from __future__ import annotations
 
 import argparse
@@ -6,24 +6,18 @@ import gc
 import hashlib
 import json
 from pathlib import Path
-import resource
 import sys
+
+from portable import limit_memory, peak_rss_bytes
 
 DEFAULT_CAP = 9_500_000_000
 
 
 def limit_process(request=DEFAULT_CAP):
-    """Set a process-wide ceiling in dedicated workers, including the FP32 trainer."""
+    """Install the worker memory limit before loading tensor libraries."""
     if request <= 0:
         raise ValueError("RAM cap must be positive")
-    limits = resource.getrlimit(resource.RLIMIT_AS)
-    cap = min(request, DEFAULT_CAP, *(v for v in limits if v != resource.RLIM_INFINITY))
-    # Fail before importing tensor libraries if this process already exceeds the cap.
-    vm = next(int(line.split()[1]) * 1024 for line in Path("/proc/self/status").read_text().splitlines()
-              if line.startswith("VmSize:"))
-    if vm >= cap:
-        raise MemoryError("RAM cap exceeded by process")
-    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+    cap = limit_memory(min(request, DEFAULT_CAP))
     # Torch's import graph is long lived. On fresh CPython workers the
     # default nursery can trigger a full graph scan during the first learn.
     # Keep automatic collection and inherited generation ratios intact.
@@ -64,6 +58,11 @@ class Standalone:
         self.simd, self.trainer_factory = simd, trainer_factory
         self.engine = engine_factory(self.export, threads=threads, backend=backend, cap_bytes=cap_bytes)
         self.store = None
+        self.cap_bytes = cap_bytes
+
+    def _check_trainer_memory(self):
+        if sys.platform == "darwin" and peak_rss_bytes() >= self.cap_bytes:
+            raise MemoryError("RAM cap exceeded by process")
 
     def attach(self):
         """Load HEAD and install its overlay before the first inference or update."""
@@ -71,6 +70,7 @@ class Standalone:
             import torch
             torch.set_num_threads(self.engine.plan["prefill_threads"])
             self.store = self.trainer_factory(self.export, self.folder, engine=self.engine, simd=self.simd)
+        self._check_trainer_memory()
         return self.store
 
     def infer(self, data):
@@ -80,6 +80,7 @@ class Standalone:
     def learn(self, data, **options):
         store = self.attach()
         losses = store.advance(data, **options)
+        self._check_trainer_memory()
         store.save()
         return losses
 

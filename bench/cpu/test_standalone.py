@@ -10,20 +10,24 @@ import pytest
 
 from engine_b import EngineB
 from standalone import Standalone
+from portable import ensure_standalone
 
 HERE = Path(__file__).resolve().parent
 
 
 def test_worker_limit():
-    code = """import gc, json, resource
+    code = """import gc, json, sys
 from standalone import limit_process
 gc.set_threshold(700, 12, 13)
-limit_process(11_000_000_000)
+cap = limit_process(11_000_000_000)
 assert gc.isenabled() and gc.get_threshold() == (4096, 12, 13)
 gc.set_threshold(5000, 12, 13)
 limit_process()
 assert gc.get_threshold() == (5000, 12, 13)
-print(json.dumps(resource.getrlimit(resource.RLIMIT_AS)))
+if sys.platform.startswith("linux"):
+    import resource
+    assert resource.getrlimit(resource.RLIMIT_AS) == (cap, cap)
+print(json.dumps(cap))
 try:
     limit_process(1)
 except MemoryError:
@@ -31,15 +35,15 @@ except MemoryError:
 else:
     raise AssertionError('cap below process size accepted')
 """
-    soft, hard = json.loads(subprocess.check_output([sys.executable, "-c", code], cwd=HERE))
-    assert 0 < soft == hard <= 9_500_000_000
+    cap = json.loads(subprocess.check_output([sys.executable, "-c", code], cwd=HERE))
+    assert 0 < cap <= 9_500_000_000
 
 
 @pytest.fixture(scope="module")
 def export():
     if not os.environ.get("P3B"):
         pytest.skip("set P3B to the authenticated export")
-    subprocess.run(["make", "libengine_b.so", "libhm_cpu.so"], cwd=HERE, check=True)
+    ensure_standalone(HERE.parents[1])
     return Path(os.environ["P3B"])
 
 
