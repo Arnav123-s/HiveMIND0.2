@@ -19,7 +19,6 @@ class UpdateKernels:
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
         self.frozen = {}
         self.scratch = None
-        self.pack = None
         self.verified = set()
         self.disabled = set()
         self.fast_prefix = (self.backend == "avx512" and torch.backends.mkl.is_available()
@@ -88,15 +87,26 @@ class UpdateKernels:
 
     def frozen_mm(self, layer, x):
         n, k = layer.weight.shape
-        packed = self.frozen.get(layer.weight)
-        if packed is None or packed[0] != layer.weight._version:
-            return self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
-        _, raw, alpha, beta = packed
+        if layer.weight.is_meta:
+            raw, alpha, beta = layer.packed
+        else:
+            packed = self.frozen.get(layer.weight)
+            if packed is None or packed[0] != layer.weight._version:
+                return self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
+            _, raw, alpha, beta = packed
+        return self.packed_mm(x, raw, alpha, beta)
+
+    def packed_mm(self, x, raw, alpha, beta):
+        """1,024 independent rows, either 8×128 training or 2×512 offline."""
+        n, k = alpha.numel(), x.shape[-1]
+        if (x.shape[:-1] not in ((8, 128), (2, 512)) or raw.dtype != np.uint8
+                or raw.shape != (n, k//8) or not raw.flags.c_contiguous):
+            raise ValueError("invalid packed projection shape or storage")
         x = x.contiguous()
-        y = x.new_empty(8, 128, n)
+        y = x.new_empty(*x.shape[:-1], n)
         self._check(self.lib.hm_prefix_mm(
-            self._ptr(x, (8, 128, k)), raw.ctypes.data, self._ptr(alpha, (n,)),
-            self._ptr(beta, (n,)), self._ptr(y, (8, 128, n)), n, k, torch.get_num_threads()))
+            self._ptr(x, x.shape), raw.ctypes.data, self._ptr(alpha, (n,)),
+            self._ptr(beta, (n,)), self._ptr(y, (*x.shape[:-1], n)), n, k, torch.get_num_threads()))
         return y
 
     def masked_sum(self, bits, g):
@@ -116,9 +126,10 @@ class UpdateKernels:
         m, k = a.shape
         _, n = b.shape
         a = a.contiguous()
-        if self.pack is None:
-            self.pack = a.new_empty(768 * 3072)
-        w = self.pack[:k*n].view(n//48, k, 48)
+        # The packed RHS dies before the next product or masked reduction.
+        if self.scratch is None or self.scratch.numel() < k*n:
+            self.scratch = a.new_empty(768 * 3072)
+        w = self.scratch[:k*n].view(n//48, k, 48)
         w.copy_(b.detach().view(k, n//48, 48).transpose(0, 1))
         y = a.new_empty(m, n)
         self._check(self.lib.hm_update_mm(

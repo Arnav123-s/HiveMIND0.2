@@ -68,13 +68,14 @@ class UpdateStore:
     visible to other processes. Keep the store private (it contains raw bytes).
     """
 
-    def __init__(self, export, folder, *, engine=None, rollback_to=None, simd=None):
+    def __init__(self, export, folder, *, engine=None, rollback_to=None, simd=None, low_ram=True):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.engine = engine
         torch.manual_seed(7)
         self.model, self.update, manifest = device.load(
-            export, rescue=True, simd=simd, lazy_prefix=simd is not None)
+            export, rescue=True, simd=simd, low_ram=low_ram,
+            lazy_prefix=simd is not None and not low_ram)
         self.held = (Path(export) / "p3b_eval_slice.bin").read_bytes()
         self.packed = manifest["packed_sha256"]
         # Limit each projection's RMS change to 1/8 of its fan-in scale.

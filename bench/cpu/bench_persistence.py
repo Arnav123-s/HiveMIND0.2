@@ -76,46 +76,81 @@ def streams(heldout, root=ROOT):
 
 
 @torch.inference_mode()
-def prepare(directory, scratch, threads):
+def prepare(directory, scratch, threads, *, standalone=False):
     """One evaluation-only prefix for the 256 official P3b blocks."""
     t = now()
     torch.set_num_threads(threads)
     files, manifest, tokens, info = bench.inputs(directory)
     info["file"] = files["heldout"].name
-    model, _, _ = device.load(directory, rescue=True)
+    model, update, _ = device.load(directory, rescue=True, low_ram=True,
+                                   simd="auto" if standalone else None)
     rope = device.train.rotary_tables(512, model.d // model.heads, "cpu")
     prefix = scratch / "prefix.f32"
+    # The 1,024-row W10 projection keeps full 512-byte attention windows.
+    # Validate the first pair against independent, single-window FP32 forwards.
+    project = update.kernels.frozen_mm if standalone and update.kernels.fast_prefix else None
+
+    def forward(x, project):
+        h = model.tok(x)
+        for block in model.blocks[:-1]:
+            h = block(h, rope, project=project)
+        return h
+
     with prefix.open("xb") as f:
-        for x in tokens.split(1):
-            h = model.tok(x)
-            for block in model.blocks[:-1]:
-                h = block(h, rope)
+        for i, x in enumerate(tokens.split(2)):
+            h = forward(x, project)
+            if i == 0 and project:
+                reference = torch.cat([forward(row, None) for row in x.split(1)])
+                if not torch.equal(reference.view(torch.int32), h.view(torch.int32)):
+                    project = None
+                    h = reference
             if not h.isfinite().all():
                 raise ValueError("nonfinite frozen prefix")
             h.numpy().tofile(f)
     return dict(heldout=info, reference_bpb=manifest["held_bpb_final"],
                 packed_sha256=manifest["packed_sha256"], base=BASE,
                 prefix_sha256=sha256_file(prefix), prefix_bytes=prefix.stat().st_size,
-                seconds=now()-t, threads=threads, peak_rss_bytes=bench.peak_bytes())
+                seconds=now()-t, threads=threads, packed_prefix=project is not None,
+                peak_rss_bytes=bench.peak_bytes())
 
 
 @torch.inference_mode()
-def held_score(model, tokens, scratch):
+def held_score(model, tokens, scratch, *, update=None):
     """Score every target and hash all logits, including each block's final position."""
     rope = device.train.rotary_tables(512, model.d // model.heads, "cpu")
     digest = hashlib.sha256()
     nats = 0.
+    # Repack the live overlay for this call only, including after restore.
+    # Packed evaluation uses the same two FP32 levels and reduction order
+    # as the dense scorer, with an unsplit check on every evaluated state.
+    project = None
+    if update is not None and update.kernels is not None and update.kernels.fast_prefix:
+        packed = {q: (np.packbits(b.numpy(), axis=1), a, bias) for q, b, a, bias in
+                  zip(update.layers, update.bits, update.alpha, update.beta, strict=True)}
+
+        def project(layer, x):
+            return update.kernels.packed_mm(x, *packed[layer])
+
+    def score(h):
+        return F.linear(model.lnf(model.blocks[-1](h, rope, project=project)), model.tok.weight)
+
     with (scratch / "prefix.f32").open("rb") as f:
-        for i, x in enumerate(tokens.split(4)):
+        for i, x in enumerate(tokens.split(2)):
             size = len(x) * 512 * model.d
             h = torch.from_numpy(np.fromfile(f, np.float32, size)).reshape(len(x), 512, model.d)
-            logits = F.linear(model.lnf(model.blocks[-1](h, rope)), model.tok.weight)
-            if i == 0 and not torch.equal(model(x[:1]), logits[:1]):
-                raise ValueError("frozen prefix differs from full model")
+            logits = score(h)
+            if i == 0:
+                reference = model(x[:1]).view(torch.int32)
+                if project and not torch.equal(reference, logits[:1].view(torch.int32)):
+                    project = None
+                    logits = score(h)
+                if not torch.equal(reference, logits[:1].view(torch.int32)):
+                    raise ValueError("frozen prefix differs from full model")
             for z, row in zip(logits.split(1), x.split(1), strict=True):
                 nats += bench.score(z, row)
             digest.update(logits.numpy())
-    return dict(held_bpb=nats / (256 * 511 * math.log(2)), logits_sha256=digest.hexdigest())
+    return dict(held_bpb=nats / (256 * 511 * math.log(2)), logits_sha256=digest.hexdigest(),
+                packed_score=project is not None)
 
 
 def identity(store):
@@ -176,7 +211,7 @@ def session(directory, scratch, threads, row, *, machine=None):
         wall.update(update_backend=kernels.backend, native_prefix=kernels.fast_prefix,
                     engine=machine.engine.plan)
         after.update(engine_probe(machine.engine, tokens))
-    after.update(held_score(store.model, tokens, scratch))
+    after.update(held_score(store.model, tokens, scratch, update=store.update))
     local_after = bench.local_bpb(store.model, raw, 0)
     bench.restore(store.update, incoming)
     if before["installed_sha256"] != bench.digest(q.weight for q in store.update.layers):
@@ -186,7 +221,7 @@ def session(directory, scratch, threads, row, *, machine=None):
         # The next process independently reloads the published result.
         machine.engine.swap_last_block(None if before["key"] == BASE else incoming)
         before.update(engine_probe(machine.engine, tokens))
-    before.update(held_score(store.model, tokens, scratch))
+    before.update(held_score(store.model, tokens, scratch, update=store.update))
     local_before = bench.local_bpb(store.model, raw, 0)
     return dict(source=row, **wall, losses=losses, flips=store.update.flips,
                 before=before, after=after, local_before_bpb=local_before,
@@ -202,7 +237,7 @@ def checkout(directory, scratch, threads, target=None, *, machine=None):
         if target is not None:
             engine_probe(machine.engine, tokens)
             machine.rollback(target)
-        return dict(**identity(store), **held_score(store.model, tokens, scratch),
+        return dict(**identity(store), **held_score(store.model, tokens, scratch, update=store.update),
                     **engine_probe(machine.engine, tokens))
     with bench.packed(files, manifest, threads) as engine:
         store = UpdateStore(directory, scratch / "store", engine=engine)
@@ -211,7 +246,7 @@ def checkout(directory, scratch, threads, target=None, *, machine=None):
             engine(probe)  # warm the old engine before changing versions
             store.rollback(target)
         result = identity(store)
-        result.update(held_score(store.model, tokens, scratch))
+        result.update(held_score(store.model, tokens, scratch, update=store.update))
         actual = torch.from_numpy(engine(probe))
         with torch.no_grad():
             dense = store.model(probe)
@@ -432,6 +467,8 @@ def main():
                 result = fn(args.export, args.output, args.threads, *params, machine=machine)
             import resource
             result.update(address_space_limit=resource.getrlimit(resource.RLIMIT_AS)[1])
+        elif job == "prepare":
+            result = prepare(args.export, args.output, args.threads, standalone=args.standalone)
         else:
             result = fn(args.export, args.output, args.threads, *params)
         result.update(pid=os.getpid(), peak_rss_bytes=bench.peak_bytes())

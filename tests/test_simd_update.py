@@ -116,10 +116,15 @@ def test_packed_prefix_all_shapes():
         bits = torch.randint(2, (n, k), dtype=torch.uint8)
         a = torch.rand(n)
         bias = torch.randn(n)
-        kernels.install_frozen(layer, np.packbits(bits.numpy(), axis=1), a, bias)
+        raw = np.packbits(bits.numpy(), axis=1)
+        kernels.install_frozen(layer, raw, a, bias)
         x = torch.randn(8, 128, k)
         reference = kernels.mm(x.view(-1, k), layer.weight.T)
         assert bench.digest([kernels.frozen_mm(layer, x)]) == bench.digest([reference])
+        scored = kernels.packed_mm(x.view(2, 512, k), raw, a, bias)
+        assert scored.shape == (2, 512, n) and bench.digest([scored]) == bench.digest([reference])
+        with pytest.raises(ValueError):
+            kernels.packed_mm(x[:1], raw, a, bias)
         layer.weight.zero_()
         assert kernels.frozen_mm(layer, x).count_nonzero() == 0
 

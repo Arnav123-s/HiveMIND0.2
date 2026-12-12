@@ -149,21 +149,30 @@ def digest(tensors):
     return h.hexdigest()
 
 
-def replay(directory, seed, offset, control, scratch, *, rescue=False, simd=None):
+def replay(directory, seed, offset, control, scratch, *, rescue=False, simd=None, low_ram=False):
     """Untimed proof. Compare each step, including installed matrices and Adam counters."""
     options = {} if simd is None else {"simd": simd}
+    if low_ram:
+        options["low_ram"] = True
     model, u, manifest = device.load(directory, seed, control=control, rescue=rescue, **options)
     frozen = [p for p in model.parameters() if not p.requires_grad]
     # QKV still produces a gradient for the voting control in S-W8b.
     fixed_rows = [u.alpha[0], u.beta[0], u.layers[0].weight] if rescue else []
-    original = digest(frozen + fixed_rows + u.bits)
+    streamed = {q.weight: q for q in model.qlinears() if q.weight.is_meta}
+
+    def frozen_digest():
+        # Hash each borrowed matrix before the next one overwrites it.
+        return digest(streamed[p].materialize() if p in streamed else p
+                      for p in frozen + fixed_rows + u.bits)
+
+    original = frozen_digest()
     previous = digest(device.overlay(u).values())
     records, states = [], []
     raw = (ROOT / "README.md").read_bytes()[offset:offset+2049]
 
     def observe(model, u):
         nonlocal previous
-        if digest(frozen + fixed_rows + u.bits) != original or any(p.grad is not None for p in frozen):
+        if frozen_digest() != original or any(p.grad is not None for p in frozen):
             raise ValueError("frozen parameters or bits changed")
         active = [i for i, q in enumerate(model.qlinears()) if q.weight.grad is not None]
         if active != [44, 45, 46, 47] or u.flips:

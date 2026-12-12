@@ -18,13 +18,12 @@ OTHER = DATA[::-1]
 
 
 def _tiny_store(tmp_path, monkeypatch):
-    def load(directory, *, rescue, simd=None, lazy_prefix=False):
-        assert rescue
+    def load(directory, *, rescue, simd=None, lazy_prefix=False, low_ram=False):
+        assert rescue and low_ram and not lazy_prefix
         m = device.train.Tiny(layers=2, dim=32)
         kernels = None
         if simd is not None:
             from update_kernels import UpdateKernels
-            assert lazy_prefix
             kernels = UpdateKernels(simd)
         u = device.AnchoredLastBlock(m, 7, kernels=kernels)
         with torch.no_grad():
