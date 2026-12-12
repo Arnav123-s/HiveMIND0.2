@@ -1,6 +1,7 @@
 """Pair c558b5c and tiled forwards on one Linux CPU mask, with a fresh worker per mode."""
 import argparse
 from contextlib import contextmanager, ExitStack
+import hashlib
 import json
 import math
 import os
@@ -12,6 +13,7 @@ import sys
 from checkpoint_inputs import checked_sha256
 from cpu_steal import quiet
 from device_plan import check_timing
+from w23_parity import BASE
 
 ARMS = ("base", "candidate")
 CASES = {"prefill": (1, 4, 7, 8, 16, 17, 32, 63, 128, 256, 512),
@@ -96,7 +98,16 @@ def main():
     roots = {arm: getattr(args, arm).resolve() for arm in ARMS}
     commits = {arm: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
                for arm, tree in roots.items()}
-    report = dict(commits=commits, cpus=args.cpus, threads=args.threads, requested_pairs=args.pairs,
+    if commits["base"] != BASE or roots["candidate"] != Path(__file__).resolve().parents[2]:
+        parser.error("expected c558b5c and the checkout containing this runner")
+    for tree in roots.values():
+        subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "bench/cpu",
+                        "training/experiments", "README.md"], cwd=tree, check=True)
+    data = {(tree / "README.md").read_bytes()[4096:5121] for tree in roots.values()}
+    if len(data) != 1 or len(next(iter(data))) != 1025:
+        parser.error("training bytes differ or are incomplete")
+    report = dict(commits=commits, training_sha256=hashlib.sha256(data.pop()).hexdigest(),
+                  cpus=args.cpus, threads=args.threads, requested_pairs=args.pairs,
                   min_seconds=args.min_seconds, mkl_cbwr=os.getenv("MKL_CBWR"), cases=[])
     for mode, lengths in CASES.items():
         with ExitStack() as stack:

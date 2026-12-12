@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 
 namespace {
@@ -80,14 +81,41 @@ void check_prefill_chunk(const BinaryLinearLayer& layer, const float* x, std::si
     checked += m*n;
 }
 
+// FP32 learning itself has no integer dot. Feed its real projection inputs
+// to the checked integer kernels in isolation, without altering gradients.
+struct PrefillReplay {
+    static void run(BinaryTransformerEngine& engine, const char* path) {
+        std::ifstream stream(path, std::ios::binary);
+        std::vector<float> x(128*3072), y(128*3072);
+        for (int window = 0; window < 8; ++window) {
+            checked = 0;
+            for (const auto& b : engine.blocks_) {
+                for (const auto* layer : {&b.qkv, &b.proj, &b.fc1, &b.fc2}) {
+                    const auto bytes = 128*layer->in_features*sizeof(float);
+                    if (!stream.read(reinterpret_cast<char*>(x.data()), bytes))
+                        throw std::runtime_error("missing training activation");
+                    engine.qlinear_forward(*layer, x.data(), 128, y.data());
+                }
+            }
+            if (checked != 128*12*9*768) throw std::runtime_error("missing training dots");
+            std::cout << checked << std::endl;
+        }
+        if (stream.peek() != EOF) throw std::runtime_error("trailing activations");
+    }
+};
+
 int main(int argc, char** argv) {
-    if (argc != 5) throw std::runtime_error("expected packed, scales, shared, threads");
+    if (argc != 5 && argc != 6) throw std::runtime_error("expected packed, scales, shared, threads");
     BinaryTransformerEngine engine;
     EngineConfig config;
     config.num_threads = std::stoi(argv[4]);
     if (config.num_threads <= 0) throw std::runtime_error("explicit thread count required");
     config.backend = ExecBackend::AVX512;
     engine.load(argv[1], argv[2], argv[3], config);
+    if (argc == 6) {
+        PrefillReplay::run(engine, argv[5]);
+        return 0;
+    }
     std::size_t m;
     while (std::cin >> m) {
         if (!m || m > config.ctx || std::cin.get() != '\n') throw std::runtime_error("bad length");

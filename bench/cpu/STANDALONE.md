@@ -214,3 +214,59 @@ uint64 for the latter comparison. The original digest remains in the
 receipt. Deep cycles include engine creation, verified checkpoint save,
 full restore and overlay refresh. Independent cold reopen, rollback and
 offline scoring are separate. The 14.3 s deep limit applies to all cycles.
+
+## W23 tiled prefill
+
+For 16 planes and K up to 32,768, prefill stores the rounded unsigned
+activations centered at 32,768 in the existing bitplane scratch. It reads
+the same five-row packed weight panels as the base. AVX2 reuses each group
+of 16 expanded bits for two tokens. AVX-512BW handles 32 bits and four
+tokens. Both accumulate signed pair products in int32 and add back
+32,768 times the row popcount. The largest corrected value fits in int32.
+Scalar uses four-token tables of four-bit subset sums. The final partial
+tile computes only its live tokens. Other precisions, unsupported shapes,
+other ISAs and cached decode keep their prior paths.
+
+The trainers at c558b5c use FP32. Single 128-target windows can reuse
+192 by 48 panels of frozen packed weights or transpose a panel from a
+live FP32 layer. The BLAS order checks and fallback remain in effect.
+A complete default session already batches its frozen prefix across
+eight windows. Measure that case separately from a single window.
+
+Use the same CPU environment and a clean worktree for each revision.
+The three-path replay requires AVX2, AVX-512BW and VPOPCNTDQ. On a
+machine with CPUs 0, 1, 2 and 4 available, run these commands from the
+candidate repository root.
+
+```sh
+R=$(mktemp -d)
+B="$R/base"
+C=bench/cpu
+export MKL_CBWR=AVX2 OPENBLAS_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
+git worktree add --detach "$B" c558b5c4bd7e6889a369e48f90d2afcf904586b4
+make -C "$B/$C" -j4 standalone
+make -C "$C" -j4 standalone prefill-check replay_prefill
+python "$C/w23_parity.py" "$B" "$P3B" "$R/counts.json"
+python "$C/w23_inputs.py" "$B" "$P3B" "$R/activations.json"
+# Wait for unrelated CPU work to finish before timing.
+python "$C/w23_pairs.py" "$B" "$PWD" "$P3B" "$R/pairs.json" --cpus 0 1 2 4 --pairs 7
+```
+
+The instrumented executable compares every raw dot to the original
+scalar, AVX2 and AVX-512 kernels and a separate int64 dot before row
+scaling. The first replay checks full prompts and the training bytes.
+The second compares real training activations, logits and loss digests,
+then feeds the FP32 projection inputs through the integer check in
+isolation. The training graph never sees the quantized results. Use
+the 32 eight-block P3b shard hashes from the cloud verification above
+as a separate held-out check.
+
+Each timing pair uses the same input and repetition count in two warmed
+workers, alternating which arm runs first. Workers share a CPU mask
+and run one at a time. Only pairs with measurable steal below 5% in
+both arms count. Speed is the median of base time divided by candidate
+time within each pair. Short latency uses the inverse ratio in each
+pair. Peak RSS is the Linux high-water mark of each worker, including
+load, warmup and rejected samples. Training includes the forward graph
+and margin loss, with fixed weights and no backward or optimizer step.

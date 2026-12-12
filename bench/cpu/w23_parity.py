@@ -61,7 +61,8 @@ def main():
             proc.stdin.close()
             if proc.wait():
                 raise RuntimeError("replay failed")
-    report = dict(base=BASE, hashes=HASHES, paths=["scalar", "avx2", "avx512"],
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    report = dict(base=BASE, candidate=head, hashes=HASHES, paths=["scalar", "avx2", "avx512"],
                   dots_per_path=sum(r["dots"] for r in rows), cases=rows)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 

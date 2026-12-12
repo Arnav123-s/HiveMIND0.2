@@ -35,11 +35,16 @@ def build(label, sha, dest):
     dest.mkdir()
     names = ["Makefile", "engine.cpp", "engine.h", "kernel.cpp", "kernel.h", "kernel_scalar.cpp"]
     objects = ["engine.o", "kernel.o", "kernel_scalar.o"]
-    if "dispatch.cpp" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
+    files = set(git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines())
+    if "dispatch.cpp" in files:
         names.extend(["device_plan.h", "xnor_tiles.inc"])
-        if "native_workspace.h" in git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines():
+        if "native_workspace.h" in files:
             names.append("native_workspace.h")
-        for unit in ("dispatch", "device_plan", "kernel_avx2", "pack_avx2", "xnor16_avx2"):
+        units = ["dispatch", "device_plan", "kernel_avx2", "pack_avx2", "xnor16_avx2"]
+        if "prefill.cpp" in files:
+            names.append("prefill_simd.inc")
+            units.extend(["prefill", "prefill_avx2", "prefill_avx512"])
+        for unit in units:
             names.append(unit + ".cpp")
             objects.append(unit + ".o")
     for name in names:
