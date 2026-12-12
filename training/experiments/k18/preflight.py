@@ -5,11 +5,13 @@ import json
 import math
 import time
 import os
+from statistics import median
 import subprocess
 import sys
 
 import decision as d
 import engines
+import lanes
 from decision import check
 from sources import HERE
 
@@ -28,10 +30,11 @@ def widths(core):
             workers.append(p)
         for p in workers:
             check(p.stdout.readline().strip() == "ready", "full-size worker failed")
-        for i in range(6):
+        total = d.FULL_WARMUP + d.FULL_STEPS
+        for i in range(total):
             for j in (i%2, 1-i%2):
                 p = workers[j]
-                print(f"full width step {i+1}/6, treatment={j}", file=sys.stderr, flush=True)
+                print(f"full width step {i+1}/{total}, treatment={j}", file=sys.stderr, flush=True)
                 print("step", file=p.stdin, flush=True)
                 check(p.stdout.readline().strip() == "done", "full-size step failed")
         rows = []
@@ -40,7 +43,7 @@ def widths(core):
             rows.append(json.loads(p.stdout.readline()))
         a, b = rows
         check(all(p.wait() == 0 for p in workers), "full-size worker exit")
-    return dict(control=a, treatment=b, ratios={k: sum(b[k])/sum(a[k])
+    return dict(control=a, treatment=b, ratios={k: median(b[k])/median(a[k])
                                                  for k in ("step_seconds", "forward_seconds")},
                 ram_increment=b["peak_bytes"]-a["peak_bytes"],
                 allocator_increment=b["allocator_sample_peak"]-a["allocator_sample_peak"])
@@ -55,6 +58,15 @@ def check_memory(a, b):
 def check_pilots(pilots, jobs):
     a, b = pilots
     check_memory(a, b)
+    for i, row in enumerate(pilots):
+        check(row["lane"] == i % jobs and row["affinity"] == [row["core"]]
+              and 0 < row["loop_s"] <= row["ready_s"]-row["start_s"]
+              and 0 < row["forward_s"] <= row["end_s"]-row["forward_start_s"], "pilot lane")
+    check((a["core"] != b["core"]) == (jobs == 2), "pilot pinning")
+    if jobs == 1:
+        check(a["end_s"] <= b["start_s"], "overlapping single-lane pilots")
+    for i in range(0, 2, jobs):
+        d.check_phase(pilots[i:i+jobs])
     check(a["treatment"] is False and b["treatment"] is True and
           a["initial"] == b["initial"] and a["batches"] == b["batches"] ==
           "6ebca48ffe9ec74ffe529cf6e7fc11321346aaf7e48474f1946ac568b29b9e5a" and
@@ -69,12 +81,14 @@ def check_full(full):
     check(full["ram_increment"] == b["peak_bytes"]-a["peak_bytes"], "full RSS")
     for i, row in enumerate((a, b)):
         check(row["treatment"] is bool(i) and row["ctx"] == 512 and row["batch"] == 2
-              and row["warmup"] == 2 and row["causal"] and row["exact_readout"], "full probe")
+              and row["warmup"] == d.FULL_WARMUP and row["causal"] and row["exact_readout"]
+              and row["allocator_sample_peak"] > 0, "full probe")
         for key in ("step_seconds", "forward_seconds"):
-            check(len(row[key]) == 4 and all(math.isfinite(v) and v > 0 for v in row[key]),
+            check(len(row[key]) == d.FULL_STEPS >= 8 and all(math.isfinite(v) and v > 0 for v in row[key]),
                   "full timing samples")
-            check(0 < full["ratios"][key] == sum(b[key])/sum(a[key]) <= d.RATIO_CAP,
-                  "full " + key)
+    for key in ("step_seconds", "forward_seconds"):
+        check(0 < full["ratios"][key] == median(b[key])/median(a[key]) <= d.RATIO_CAP,
+              "full " + key)
     check(full["allocator_increment"] == b["allocator_sample_peak"]-a["allocator_sample_peak"]
           <= d.EXTRA, "full allocator increment")
 
@@ -84,7 +98,7 @@ def validate(result, jobs):
                       for n in ast.walk(ast.parse((HERE/file).read_text()))
                       if isinstance(n, ast.FunctionDef) and n.name.startswith("test_"))
     unit = result["unit"]
-    check(len(expected) == 21 and unit["tests"] == expected and unit["on_step30"] != unit["off_step30"],
+    check(len(expected) == 29 and unit["tests"] == expected and unit["on_step30"] != unit["off_step30"],
           "missing tests or inactive treatment")
     d.memory_ok(unit["small"])
     for name in ("text", "forward"):
@@ -101,17 +115,18 @@ def validate(result, jobs):
     return result
 
 
-def run(root, core, jobs):
+def run(root, cores):
+    core, jobs = cores[0], len(cores)
+
     def command(*args):
         return ["taskset", "-c", str(core), sys.executable, *args]
 
     unit = json.loads(subprocess.check_output(command(HERE / "checks.py")))
     pilots = []
-    for side in (0, 1):
-        before = time.perf_counter()
-        row = json.loads(subprocess.check_output(command(HERE/"pilot.py", str(side)),
-                                                 timeout=d.WORKER_TIMEOUT_S))
-        pilots.append(dict(row, wall_s=time.perf_counter()-before))
+    start = time.perf_counter()
+    for base in range(0, 2, jobs):
+        commands = [[HERE/"pilot.py", str(side)] for side in range(base, base+jobs)]
+        pilots.extend(lanes.phase(cores, commands, start, math.inf))
     projection = check_pilots(pilots, jobs)
     print("screen projection", projection, file=sys.stderr, flush=True)
     subprocess.run(command(HERE/"probes.py", "compile"), check=True)

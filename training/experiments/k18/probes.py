@@ -6,12 +6,12 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-import threading
 import time
 
 import numpy as np
 import torch
 
+from decision import FULL_STEPS, FULL_WARMUP
 from model import memory, require, start, stock, update, verified_data
 from sources import HERE, sha
 
@@ -56,27 +56,17 @@ def full(root, treatment):
     raw = np.frombuffer(verified_data().streams["A"], np.uint8)
     train = stock.SequentialBatches(raw, 408005, 2, 512)
     m, tr = start(977, treatment, full=True)
-    # Sample glibc live heap + mmaps separately from the OS high-water mark.
+    # Sample only at step boundaries, outside both timers. The idle worker
+    # blocks on input and never polls glibc while its peer is being measured.
     info = ctypes.CDLL(None).mallinfo2
     info.restype = MallInfo
-    stop = threading.Event()
     peak = 0
-
-    def sample():
-        nonlocal peak
-        while not stop.is_set():
-            a = info()
-            peak = max(peak, a.uordblks + a.hblkhd)
-            stop.wait(.005)
-
-    observer = threading.Thread(target=sample, daemon=True)
-    observer.start()
     print("ready", flush=True)
     steps, forwards = [], []
-    for i in range(6):
+    for i in range(FULL_WARMUP + FULL_STEPS):
+        require(input() == "step", "out-of-order benchmark")
         w = train.next()
         x, y = w[:, :-1], w[:, 1:]
-        require(input() == "step", "out-of-order benchmark")
         before = time.perf_counter()
         update(m, tr, x, y, i / 768)
         steps.append(time.perf_counter() - before)
@@ -85,11 +75,11 @@ def full(root, treatment):
             for _ in range(4):
                 m(x[:1])
             forwards.append(time.perf_counter() - before)
+        a = info()
+        peak = max(peak, a.uordblks + a.hblkhd)
         print("done", flush=True)
     # Neither worker exports or runs further probes while the other is timed.
     require(input() == "export", "missing export barrier")
-    stop.set()
-    observer.join()
     with torch.no_grad():
         logits = m(x)
         hidden = m.hidden(x)
@@ -107,8 +97,8 @@ def full(root, treatment):
     dest = root / str(int(treatment))
     dest.mkdir()
     digest = export(m, tr, dest)
-    return dict(treatment=treatment, ctx=x.size(1), batch=x.size(0), warmup=2,
-                step_seconds=steps[2:], forward_seconds=forwards[2:],
+    return dict(treatment=treatment, ctx=x.size(1), batch=x.size(0), warmup=FULL_WARMUP,
+                step_seconds=steps[FULL_WARMUP:], forward_seconds=forwards[FULL_WARMUP:],
                 checkpoint_sha256=digest, exact_readout=True, causal=True,
                 head_sha256=sha(m.tok.weight.detach().numpy().tobytes()),
                 allocator_sample_peak=peak, **memory())

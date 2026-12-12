@@ -1,68 +1,77 @@
-# K18 design verification
+# K18 review patch verification
 
-[Protocol](../../docs/k18-capability-v3.md) · [Source and tests](../../training/experiments/k18/)
+[Protocol](../../docs/k18-capability-v3.md) · [Source and tests](../../training/experiments/k18/) · [Plan](sizing.json) · [Preflight](preflight.json)
 
-**Unscored.** All 21 preflight tests, the full-width probe and both packed
-decoders passed. The command sequence PLAN, PREFLIGHT, VERIFY exited 0.
-No record SCREEN ran. These checks establish feasibility only.
+PLAN, PREFLIGHT and VERIFY exited 0. All **29/29 tests** passed.
+The full-width probe and both packed decoders passed. SCREEN remains unscored.
+No held-out quality verdict was produced.
 
-The tested source commit is `2230f8db1ed4dbc53e45aa0f75551eaabd9254a0`. The receipts lock
-the same code, upstream blobs, CPU and library versions by digest.
-Use a fresh directory to reproduce them on the intended host.
-
-On AMD EPYC 9V45 96-Core Processor, the two-lane SCREEN projects **2,526 CPU seconds
-(0.7017 CPU-hours), 1,278 s wall, 891,764,736 bytes
-(850.45 MiB) aggregate peak and zero GPU**. The slower of two seed-977
-pilots gives 39 seconds per arm after extrapolation and 50% padding.
-Preflight itself took 486.03 CPU seconds and 493.61 s wall.
-Full-width peak RSS was 1,998,852,096 bytes for the larger worker.
-
-| Matched cost | Time relative to control | Extra peak RSS (MiB) |
+| Projected SCREEN | Estimate | Limit |
 |---|---:|---:|
-| 3 × 64, train | 1.02425× | +0.383 |
-| 3 × 64, forward | 0.99609× | same pilot pair |
-| 12 × 768, context 512, train | 0.93073× | +3.059 |
-| 12 × 768, context 512, forward | 0.95581× | same full-width pair |
-| Packed A, 512 steps | 1.01583× | -1.246 |
-| Packed B scalar, 512 steps | 1.00595× | +0.750 |
+| Aggregate CPU | 2,270 s (0.6306 CPU-h) | 1.5 CPU-h |
+| Wall | 1,150 s | 4,200 s |
+| Aggregate peak RAM | 891,723,776 bytes (850.41 MiB) | <10 decimal GB |
+| GPU | 0 | 0 |
 
-Full-width sampled live allocation difference was +3.025 MiB.
-A control update took 26.76 s versus
-20.43 s for its fastest. Treat timing as a budget
-check. These few observations cannot establish a speedup.
-The small timing comparison alternates warmed blocks. Small RSS comes from
-separate pilot workers. Each decoder charged the extra head load twice,
-once per run. Engine A's memory reading precedes the independent dense
-reconstruction.
+On AMD EPYC 9V45 96-Core Processor, the two seed-977 pilots ran concurrently
+on CPUs 0 and 1. The last worker reached the barrier at 4.963879 s.
+The first forward warmup began no earlier than 4.963964 s. Scaling just the
+128-update loop by six and padding the slower total by 50% gives
+35 seconds per arm after rounding up. Preflight itself used
+615.35 CPU seconds and 610.67 s wall.
 
-Control matched stock and K18 matched an independent stock lookup hook.
-Both checks required exact state and logits through 30 steps with reload at 15. All 63 and 511 future cuts,
-row isolation and future-gradient checks passed. The six-update full-width
-exports passed exact dense reconstruction, A incremental logit and KV replay,
-B independent readout and full versus incremental equality. Native FP32
-reductions differ. Maximum absolute differences were
-4.2915344e-06 for A full versus incremental (limit 1e−5),
-4.7683716e-06 for A versus trainer and 6.1988831e-06
-for B versus trainer (limit 1e−4 each).
+| Matched cost | K18/control time | Extra peak RSS |
+|---|---:|---:|
+| 3 × 64 train | 0.99822× | +0.293 MiB (pilot pair) |
+| 3 × 64 forward | 1.00545× | same pilots |
+| 12 × 768 train, context 512 | 1.00509× | +2.957 MiB |
+| 12 × 768 forward, context 512 | 1.00386× | same workers |
+| Packed A, 512 tokens | 1.00887× | -3.523 MiB |
+| Packed B scalar, 512 tokens | 0.98686× | +0.746 MiB |
+
+Tiny timing alternates warmed blocks on one core. Both full-width ratios use
+eight measured steps per arm after two warmups. The full-width peak RSS was
+1,998,876,672 bytes for the larger worker. The difference in live
+allocation peaks sampled at step boundaries was +3.027 MiB. These
+samples can miss transient allocations. Linux high-water RSS covers the
+whole worker lifetime. The timing checks test compliance with the cap.
+
+Control matched stock and K18 matched an independent stock lookup hook
+through 30 updates, including reload at 15. All 63 and 511 future cuts,
+row isolation and future-gradient checks passed. The zeroed scores
+matched a direct lookup, final normalization and output projection on
+training bytes for both arms. The model and trainer fingerprints stayed
+unchanged.
+
+Both ten-update exports passed the exact readout and causality checks,
+A dense reconstruction, A incremental logit and KV replay, B independent
+readout and B full versus incremental equality. The largest native FP32
+absolute differences were 3.3378601e-06 for A full versus incremental
+(limit 1e−5), 3.8146973e-06 for A versus trainer and
+1.1444092e-05 for B versus trainer (limit 1e−4 each).
 
 ## Regression checks
 
-The repository's lean suite exited 0 with 1050 passed, 21 skipped, 80 deselected, 45 warnings in 365.39s (0:06:05).
-Unfiltered pytest exited 2 at four collection errors. With
-`--continue-on-collection-errors` it exited 1 with 80 failed, 1050 passed, 21 skipped, 45 warnings, 4 errors in 376.10s (0:06:16).
-The exclusion audit exited 1 on K18 and the clean parent `95ad061`.
-Both audits and the continued run have identical failed/error IDs, exactly the
-84 entries in the unchanged `tests/LEAN-DESELECT.tsv` (68 workflow, 12 data,
-four pre-existing). The sorted status and node-ID lines, LF terminated,
-hash to `71c3dfa4631506a12008149b9035c8ff2ef5d74b8f18f43d841bf1acef3cc1b9`.
+- `python scripts/lean_tests.py` exited 0 with 1050 passed, 21 skipped, 80 deselected, 45 warnings in 331.13s (0:05:31).
+- `python -m pytest -q tests --continue-on-collection-errors -p no:cacheprovider`
+  exited 1 with 80 failed, 1050 passed, 21 skipped, 45 warnings, 4 errors in 337.52s (0:05:37).
 
-Commands were `python -m pytest -q tests`, the continued version with
-`-p no:cacheprovider`, `python scripts/lean_tests.py` and
-`python scripts/lean_tests.py --audit`. The legacy generation exam is outside
-this experiment. The VERIFY and lean outputs follow.
+All 84 failure and error IDs matched the unchanged `tests/LEAN-DESELECT.tsv`
+and the clean-base audit recorded at `a578149` (68 workflow, 12 data, four
+pre-existing). Sorted status and node-ID lines with LF endings have SHA-256
+`71c3dfa4631506a12008149b9035c8ff2ef5d74b8f18f43d841bf1acef3cc1b9`. No new failures.
+
+## Reproduction
+
+The receipts bind the runner in this commit and the pinned upstream blobs
+to source SHA-256 `c45e8736c3d3a03fa1feb0ce6d1bce94b83e52fbf2add75227beff5b712cb94d`.
+Use the protocol's commands in a fresh directory on the intended host.
+The original design receipts remain in Git at `a578149`.
+
+VERIFY and lean suite output follow.
 
 ```text
-verified {"preflight": "b13ca494da0a862c99570ea212021bda24ebfdf7d070a270ce5aa6be1cc6b4e0", "sizing": "8b6e0d77f60b286b8ba8b04a61b79a05d091ee41622c7edca2718d9895cf71ec", "projection": {"cpu_h": 0.7016666666666667, "cpu_s": 2526, "gpu": 0, "jobs": 2, "peak_bytes": 891764736, "per_arm_s": 39, "wall_s": 1278}}
+verified {"preflight": "a01354eb25c5ebe273b310ce246685c8f2149d6b3ca95798d053a53199f969d4", "sizing": "9ee5b61e30d9d05b9139f6623c0b01955cbd0ebe85f1409d2610b271ff6e6ca4", "projection": {"cpu_h": 0.6305555555555555, "cpu_s": 2270, "gpu": 0, "jobs": 2, "peak_bytes": 891723776, "per_arm_s": 35, "wall_s": 1150}}
 
 ..............................................................s......... [  6%]
 ........................................................................ [ 13%]
@@ -81,10 +90,10 @@ verified {"preflight": "b13ca494da0a862c99570ea212021bda24ebfdf7d070a270ce5aa6be
 .....................s.....s...................................          [100%]
 =============================== warnings summary ===============================
 tests/test_talk_exam.py: 45 warnings
-  /usr/lib/python3.13/multiprocessing/popen_fork.py:67: DeprecationWarning: This process (pid=10331) is multi-threaded, use of fork() may lead to deadlocks in the child.
+  /usr/lib/python3.13/multiprocessing/popen_fork.py:67: DeprecationWarning: This process (pid=4106) is multi-threaded, use of fork() may lead to deadlocks in the child.
     self.pid = os.fork()
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-1050 passed, 21 skipped, 80 deselected, 45 warnings in 365.39s (0:06:05)
+1050 passed, 21 skipped, 80 deselected, 45 warnings in 331.13s (0:05:31)
 lean suite: full suite minus 4 files and 80 tests listed in tests/LEAN-DESELECT.tsv
 ```

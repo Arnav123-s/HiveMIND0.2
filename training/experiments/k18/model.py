@@ -10,6 +10,7 @@ import torch
 import train as stock
 from k13 import verified_data
 from k13.data import require
+from lanes import rendezvous
 
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
@@ -127,6 +128,16 @@ def bpb(m, panel):
                      for w in panel.split(16)) / (16 * math.log(2))
 
 
+def blocks_zeroed_bpb(m, panel):
+    """Zero residual updates by skipping the blocks. Keep lookup, final LN and head."""
+    blocks = m.blocks
+    try:
+        m.blocks = torch.nn.ModuleList()
+        return bpb(m, panel)
+    finally:
+        m.blocks = blocks
+
+
 @torch.no_grad()
 def forward_time(m, x, count=200):
     for _ in range(20):
@@ -144,7 +155,7 @@ def memory():
             "swap_bytes": swap * 1024}
 
 
-def arm(seed, treatment):
+def arm(seed, treatment, fd):
     train, panels = data()
     m, tr = start(seed, treatment)
     receipt = dict(seed=seed, init=seed, treatment=treatment,
@@ -166,6 +177,8 @@ def arm(seed, treatment):
         scores["A_after_" + role] = bpb(m, panels["A"])
     require(tr.step_n == 768, "incomplete schedule")
     scores["B_after_B"] = bpb(m, panels["B"])
+    scores["B_after_B_zeroed"] = blocks_zeroed_bpb(m, panels["B"])
+    receipt.update(rendezvous(fd))
     elapsed["forward"] = forward_time(m, panels["B"][:1, :-1])
     return dict(receipt, scores=scores, seconds=elapsed, batches=hashes, steps=tr.step_n,
                 **memory())

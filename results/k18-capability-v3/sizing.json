@@ -1,12 +1,16 @@
 {
-  "aggregate_cpu_s": 0.046014,
+  "aggregate_cpu_s": 0.043576,
   "context": {
+    "cores": [
+      0,
+      1
+    ],
     "cpu": "AMD EPYC 9V45 96-Core Processor",
     "gpu": 0,
     "protocol": "K18/text-v3",
     "python": "3.13.5",
     "reference": "876f661e2803e453afc3a9707820493f206f304e",
-    "source_sha256": "5a23785e000671afac083ecc195ff4933755bb022f244f81ddcaf4261ad6c269",
+    "source_sha256": "c45e8736c3d3a03fa1feb0ce6d1bce94b83e52fbf2add75227beff5b712cb94d",
     "threads": 1,
     "upstream": [
       "d2504bd18a9e3daea19390fd52615a4c3f104c80",
@@ -26,18 +30,25 @@
       "B": "6ff7a158ff73b0edc0a88cda5a5dc4ac45cfa19d6db1b653bc72ba399c133c82"
     },
     "cpu_limit_s": 5400,
+    "diagnostic": "B after B with zero residual block contributions, both arms",
     "extra_bytes_lte": 16777216,
+    "extra_rss": "mean paired peak increment",
+    "full_steps": 8,
+    "full_timing": "ratio of medians",
+    "full_warmup": 2,
     "gpu": 0,
-    "guard": "T-C Emma after B and T-C Emma change from A-end to B-end",
+    "guard": "P = T-C Emma after B. Test F = P - (T-C Emma after A) only if mean P > 0.",
     "guard_kill_lower_gt": 0.02,
     "guard_upper_lte": 0.02,
-    "kill_upper_lt": 0.015,
+    "jobs": 2,
+    "kill_upper_lt": 0.03,
     "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
     "pass_lower_gte": 0.03,
     "peak_bytes_lt": 10000000000,
     "planning_half_width": 0.0056948359366448655,
     "planning_sd": 0.019,
     "primary": "B_after_B control minus treatment",
+    "promotion": "Tiny PASS is a filter only. Replicate at width >=256 on non-Austen text. KILL is decisive.",
     "ratios_lte": 1.08,
     "schedule": [
       {
@@ -271,8 +282,8 @@
     "timeout_s": 120,
     "wall_limit_s": 4200
   },
-  "sha256": "8b6e0d77f60b286b8ba8b04a61b79a05d091ee41622c7edca2718d9895cf71ec",
-  "started": "2026-12-12T04:03:50.454973+00:00",
+  "sha256": "9ee5b61e30d9d05b9139f6623c0b01955cbd0ebe85f1409d2610b271ff6e6ca4",
+  "started": "2026-12-12T04:48:00.203230+00:00",
   "status": "PASS",
-  "wall_s": 0.04739840500002401
+  "wall_s": 0.043969155000013416
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """K18 CPU-only paired text screen. SCREEN is always an explicit, one-shot action."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from importlib.metadata import version
 import json
@@ -9,12 +8,12 @@ import os
 from pathlib import Path
 import platform
 import resource
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 
 import decision as d
+import lanes
 from sources import HERE, PINS, prepare, sha
 
 
@@ -63,47 +62,34 @@ def validate_locks(folder, ctx, jobs):
     import preflight
     pre, pre_hash = read(folder/"preflight.json", "PREFLIGHT", ctx)
     preflight.validate(pre, jobs)
+    d.check([r["core"] for r in pre["pilots"][:jobs]] == ctx["cores"], "changed pilot cores")
     lock, plan_hash = read(folder/"sizing.json", "PLAN", ctx)
-    d.check(lock == d.plan(), "changed sizing receipt")
+    d.check(lock == d.plan(jobs), "changed sizing receipt")
     return dict(preflight=pre_hash, sizing=plan_hash, projection=pre["projection"])
 
 
 def pairs(folder, cores, start, cpu_start):
     """A phase runs opposite sides on the two cores. Join both before advancing."""
-    d.check(len(cores) == len(set(cores)) == d.LANES, "need two distinct CPU lanes")
+    jobs = len(cores)
+    d.check(jobs in (1, d.LANES) and jobs == len(set(cores)), "bad CPU lanes")
     results = [None] * (2 * len(d.SEEDS))
     deadline = start + d.WALL_LIMIT_S - 2
-
-    def launch(i, order):
-        slot = i % d.LANES
-        core, seed, side = cores[slot], d.SEEDS[i], d.first_side(i) ^ order
-        cmd = ["taskset", "-c", str(core), sys.executable, HERE/"run.py",
-               "_worker", str(seed), str(side)]
-        before = time.perf_counter()
-        timeout = min(d.WORKER_TIMEOUT_S, deadline-before)
-        d.check(timeout > 0, "screen wall budget exhausted")
-        row = json.loads(subprocess.check_output(cmd, timeout=timeout))
-        end_s = time.perf_counter()-start
-        row.update(order=order, core=core, lane=slot, round=i//d.LANES,
-                   start_s=before-start, end_s=end_s, wall_s=end_s-(before-start))
-        write(folder/f"arm-{seed}-{side}.json", row)
-        d.memory_ok(row)
-        d.check(row["affinity"] == [core], "worker left pinned core")
-        results[2*i+side] = row
-
-    with ThreadPoolExecutor(max_workers=d.LANES) as pool:
-        for base in range(0, len(d.SEEDS), d.LANES):
-            indices = range(base, base + d.LANES)
-            for order in (0, 1):
-                # At a phase boundary RUSAGE_CHILDREN includes every prior arm.
-                # Reserve both hard CPU limits plus a margin for the parent.
-                d.check(cpu_seconds()-cpu_start + d.LANES*d.WORKER_TIMEOUT_S + 2
-                        <= d.CPU_LIMIT_S, "screen CPU budget exhausted")
-                futures = [pool.submit(launch, i, order) for i in indices]
-                for future in futures:
-                    future.result()
-            for i in indices:
-                d.check_pair(i, results[2*i:2*i+2])
+    for base in range(0, len(d.SEEDS), jobs):
+        indices = range(base, base + jobs)
+        for order in (0, 1):
+            # At phase boundaries RUSAGE_CHILDREN includes every prior arm.
+            d.check(cpu_seconds()-cpu_start + jobs*d.WORKER_TIMEOUT_S + 2
+                    <= d.CPU_LIMIT_S, "screen CPU budget exhausted")
+            sides = [d.first_side(i, jobs) ^ order for i in indices]
+            commands = [[HERE/"run.py", "_worker", str(d.SEEDS[i]), str(side)]
+                        for i, side in zip(indices, sides)]
+            rows = lanes.phase(cores, commands, start, deadline)
+            for i, side, row in zip(indices, sides, rows, strict=True):
+                row.update(order=order, round=i//jobs)
+                write(folder/f"arm-{d.SEEDS[i]}-{side}.json", row)
+                results[2*i+side] = row
+        for i in indices:
+            d.check_pair(i, results[2*i:2*i+2], jobs)
     return results
 
 
@@ -116,33 +102,33 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    cores = sorted(os.sched_getaffinity(0))[:args.jobs]
-    d.check(len(cores) == args.jobs, "insufficient CPU lanes")
+    cores = lanes.physical_cores()[:args.jobs]
+    jobs = len(cores)
     mode = args.mode
     with TemporaryDirectory(prefix="k18-") as tmp:
         root = Path(tmp)
-        ctx = context(root)
+        ctx = dict(context(root), cores=cores)
         report = dict(context=ctx, mode=mode, started=datetime.now(timezone.utc).isoformat())
         if mode == "PLAN":
             dest = out/"sizing.json"
-            report["result"] = d.plan()
+            report["result"] = d.plan(jobs)
         elif mode == "PREFLIGHT":
             import preflight
             dest = out/"preflight.json"
             d.check(not dest.exists(), "use a fresh receipt directory")
-            report["result"] = preflight.run(root, cores[0], args.jobs)
+            report["result"] = preflight.run(root, cores)
         else:
-            hashes = validate_locks(out, ctx, args.jobs)
+            hashes = validate_locks(out, ctx, jobs)
             print("verified", json.dumps(hashes), flush=True)
             if mode == "VERIFY":
                 return
             dest = out/"screen.json"
             d.check(not dest.exists(), "screen already complete")
-            report.update(inputs=hashes, lock=d.plan(), cores=cores)
+            report.update(inputs=hashes, lock=d.plan(jobs), cores=cores)
             write(out/"screen-plan.json", report)
             arms = pairs(out, cores, start, cpu_start)
             report["arms"] = arms
-            report["result"] = d.screen(arms)
+            report["result"] = d.screen(arms, jobs)
             # Sum of per-lane high water marks conservatively bounds concurrent RSS.
             report["peak_bound_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024 + sum(
                 max(r["peak_bytes"] for r in arms if r["core"] == core) for core in cores)
@@ -162,10 +148,10 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["_worker"] and os.environ.get("K18_TEMP"):
         resource.setrlimit(resource.RLIMIT_CPU, (d.WORKER_TIMEOUT_S, d.WORKER_TIMEOUT_S))
         from model import arm
-        seed, side = map(int, sys.argv[2:])
+        seed, side, fd = map(int, sys.argv[2:])
         affinity = sorted(os.sched_getaffinity(0))
         d.check(len(affinity) == 1 and seed in d.SEEDS and side in (0, 1), "worker arguments")
-        result = arm(seed, bool(side))
+        result = arm(seed, bool(side), fd)
         d.check(sorted(os.sched_getaffinity(0)) == affinity, "worker affinity changed")
         print(encoded(dict(result, affinity=affinity)).decode())
     else:

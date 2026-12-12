@@ -364,3 +364,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-12 03:58 UTC, K: claim K18. Test an independently trainable byte readout against matched stock text controls with a first-book retention veto and CPU preflight.
 - 2026-12-12 04:12 UTC, K: done K18 design. Untied classifier passed 21/21 preflight tests and both 512-token packed probes. Lean suite 1050 passed. Screen projected at 0.7017 CPU-hours and 1278 s wall, unscored.
+- 2026-12-12 04:44 UTC, K: claim K18 review patch. Check the Emma counterexample, decision boundaries, synchronized timing and direct readout in the unscored CPU preflight.
+- 2026-12-12 05:09 UTC, K: done K18 review patch. 29/29 preflight tests, full width and both packed probes passed. Lean suite 1050 passed, unfiltered failures match the 84 exclusions. Unscored screen projects 0.6306 CPU-hours and 1150 s wall.

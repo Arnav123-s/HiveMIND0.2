@@ -13,7 +13,7 @@ import torch
 from torch.nn import functional as F
 
 import decision as d
-from model import (END, STOP, bpb, data, fingerprint, forward_time, memory,
+from model import (END, STOP, blocks_zeroed_bpb, bpb, data, fingerprint, forward_time, memory,
                    initial_hash, restore, start, state, stock, update, verified_data)
 from sources import sha
 from test_protocol import Protocol
@@ -194,6 +194,24 @@ class Checks(unittest.TestCase):
         self.assertEqual(bpb(m, panel), expected)
         self.assertEqual(before, fingerprint(state(m, tr)))
 
+    def test_blocks_zeroed_bpb(self):
+        stream = data()[0]["A"]
+        panel = torch.cat([stream.next() for _ in range(16)])
+        for side in (False, True):
+            m, tr = start(977, side)
+            update(m, tr, panel[:16, :-1], panel[:16, 1:], 0.)
+            before = fingerprint(state(m, tr))
+            lookup = m.input_tok if side else m.tok
+            with torch.no_grad():
+                expected = math.fsum(F.cross_entropy(
+                    (m.lnf(lookup(w[:, :-1])) @ m.tok.weight.T).flatten(0, 1),
+                    w[:, 1:].reshape(-1)).item() for w in panel.split(16)) / (16 * math.log(2))
+            blocks = m.blocks
+            self.assertEqual(blocks_zeroed_bpb(m, panel), expected)
+            self.assertIs(m.blocks, blocks)
+            self.assertEqual(before, fingerprint(state(m, tr)))
+            self.assertNotEqual(bpb(m, panel), expected)
+
     def test_schedule(self):
         # Trace the real arm loop and tape without training on a screen seed or
         # touching panel scores. Numeric updates are exercised separately.
@@ -208,18 +226,18 @@ class Checks(unittest.TestCase):
             tr.step_n += 1
 
         def score(m, panel):
-            events.append((len(batches), fingerprint(panel)))
+            events.append((len(batches), fingerprint(panel), len(m.blocks)))
             return 3.
 
         with patch.object(model, "update", trace), patch.object(model, "bpb", score), \
                 patch.object(model, "forward_time", return_value=.2):
-            row = model.arm(977, True)
+            row = model.arm(977, True, -1)
         self.assertEqual(row["batches"], d.BATCHES)
         self.assertEqual(row["panels"], d.PANELS)
         self.assertEqual(batches, list(range(768)))
         panels = data()[1]
-        self.assertEqual(events, [(n, fingerprint(panels[k]))
-                                  for n, k in ((384, "A"), (768, "A"), (768, "B"))])
+        self.assertEqual(events, [(n, fingerprint(panels[k]), blocks) for n, k, blocks in
+                                  ((384, "A", 3), (768, "A", 3), (768, "B", 3), (768, "B", 0))])
 
     def test_small_costs(self):
         self.assertEqual(os.environ["CUDA_VISIBLE_DEVICES"], "")
