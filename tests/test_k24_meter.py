@@ -69,8 +69,8 @@ def test_live_budget_stop(job, monkeypatch):
         job.run([sys.executable, "-c", "import time; end = time.time()+2\nwhile time.time() < end: pass"])
 
 
-@pytest.mark.parametrize("bad", [(3540, 1, 0), (0, 10**10, 0), (0, 1, 1), (0, 0, 0)])
+@pytest.mark.parametrize("bad", [(6195, 1, 0), (0, 10**10, 0), (0, 1, 1), (0, 0, 0)])
 def test_hard_limits(bad):
-    meter._check(3539, 10**10 - 1, 0)
+    meter._check(6194, 10**10 - 1, 0)
     with pytest.raises(RuntimeError):
         meter._check(*bad)

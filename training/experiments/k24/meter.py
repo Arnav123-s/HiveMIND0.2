@@ -10,7 +10,7 @@ import tempfile
 import time
 
 
-CPU_LIMIT = 3540  # reserve the final 60 CPU seconds for shutdown
+CPU_LIMIT = 6195  # reserve the final 105 CPU seconds for shutdown
 BYTE_LIMIT = 10_000_000_000
 ONE_CPU = {
     "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",

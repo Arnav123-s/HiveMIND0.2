@@ -67,8 +67,8 @@ def project(row, arms, seed_cpu, incurred):
         require(0 < first < updates <= cpu, "invalid CPU timing")
         # Extend the audit's 6.5 blocks to seven to include all 32 relearning steps.
         arm_budget[c] = 1.35 * (cpu - updates + 7 * first)
-        if arm_budget[c] > 65:
-            blocked.append(f"arm {c} exceeds 65 CPU seconds")
+        if arm_budget[c] > 90:
+            blocked.append(f"arm {c} exceeds 90 CPU seconds")
     projection = incurred + 1.10 * len(SEEDS) * seed_cpu + 1
     if incurred > 420 or projection > CPU_LIMIT:
         blocked.append("setup or projected job exceeds CPU budget")
