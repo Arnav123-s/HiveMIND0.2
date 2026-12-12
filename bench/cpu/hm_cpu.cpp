@@ -106,7 +106,7 @@ void avx_tile(const uint64_t* a, const uint64_t* b, float* y,
         const uint64_t* bp=b+block*NR*8;
         const __m512i ones=_mm512_set1_epi64(-1);
         for (size_t p=0; p<P; ++p) {
-            const __m128i shift=_mm_cvtsi64_si128(p);
+            const __m128i shift=_mm_cvtsi32_si128(int(p));
             const __m512i a0=_mm512_loadu_si512(ap+(0*P+p)*8);
             const __m512i a1=R>1?_mm512_loadu_si512(ap+(1*P+p)*8):_mm512_setzero_si512();
             const __m512i a2=R>2?_mm512_loadu_si512(ap+(2*P+p)*8):_mm512_setzero_si512();
@@ -131,12 +131,18 @@ void avx_tile(const uint64_t* a, const uint64_t* b, float* y,
 #undef COLS
 }
 #endif
+} // namespace
 
+// The AVX2 and NEON kernels live in a separate object. Both produce the
+// same signed XNOR sum as scalar_tile, including zero-padded K blocks.
+#include "hm_simd.h"
+
+namespace {
 int linear_impl(const Weight& w, const float* x, float* y, size_t m,
                 int threads, int backend, const float* w1,const float* w0) {
-    const bool avx = backend!=1 && hm_has_avx512();
-    if (backend==2 && !avx) return -2;
-    if (!x || !y || !m || threads<1 || backend<0 || backend>2) return -1;
+    if (!x || !y || !m || threads<1) return -1;
+    backend = hm_resolve_backend(backend);
+    if (backend < 0) return backend;
     if (w1)
         for (size_t j=0;j<w.n;++j)
             if (!std::isfinite(w1[j]) || !std::isfinite(w0[j])) return -3;
@@ -188,11 +194,21 @@ int linear_impl(const Weight& w, const float* x, float* y, size_t m,
         const auto* bp=w.packed.data()+(j/NR)*w.blocks*NR*8;
         float* dst=y+i*w.n+j;
 #if HM_X86
-        if (avx) {
+        if (backend == HM_AVX512) {
             if (mr==4) avx_tile<4>(ap,bp,dst,rows.data()+i,w,j,nr,w1,w0);
             else if (mr==3) avx_tile<3>(ap,bp,dst,rows.data()+i,w,j,nr,w1,w0);
             else if (mr==2) avx_tile<2>(ap,bp,dst,rows.data()+i,w,j,nr,w1,w0);
             else avx_tile<1>(ap,bp,dst,rows.data()+i,w,j,nr,w1,w0);
+            continue;
+        }
+#endif
+#if HM_X86 || defined(__arm__) || defined(__aarch64__)
+        if (backend == HM_AVX2 || backend == HM_NEON) {
+            for (size_t r=0; r<mr; ++r)
+                for (size_t c=0; c<nr; ++c) {
+                    int64_t sum = hm_simd_xnor(ap+r*P*8, bp+c*8, w.blocks);
+                    finish(sum,rows[i+r],w,j+c,dst+r*w.n+c,w1,w0);
+                }
             continue;
         }
 #endif
@@ -202,13 +218,6 @@ int linear_impl(const Weight& w, const float* x, float* y, size_t m,
 }
 } // namespace
 
-extern "C" int hm_has_avx512(void) {
-#if HM_X86
-    return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vpopcntdq");
-#else
-    return 0;
-#endif
-}
 extern "C" void* hm_create(const uint8_t* bits,size_t n,size_t k) {
     if (!bits || !n || !k || k>LIM_K) return nullptr;
     try {

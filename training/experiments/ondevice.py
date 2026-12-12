@@ -115,6 +115,14 @@ class AnchoredLastBlock(LastBlock):
     # steps on the residual outputs. Use half that rate upstream of GELU.
     rate_scale = math.sqrt(STEPS / (STEPS - warmup))
 
+    def __init__(self, model, seed, *, control=False, kernels=None):
+        self.kernels = kernels
+        # The verified loader restores every layer right after construction.
+        # Avoid installing a second, temporary copy of all four projections.
+        self._restoring = kernels is not None
+        super().__init__(model, seed, control=control)
+        self._restoring = False
+
     def _optimizer(self, groups):
         # Keep the QKV weight gradient for the four-layer voting proof.
         # Its row parameters and both norms stay exactly at the checkpoint.
@@ -146,7 +154,18 @@ class AnchoredLastBlock(LastBlock):
             return
         density, _, _ = self.anchors[i-1]
         # dW/dα = B - density. Center before Adam normalizes the gradients.
-        self.alpha[i].grad = (g * self.bits[i]).sum(1) - density * g.sum(1)
+        masked = ((g * self.bits[i]).sum(1) if self.kernels is None
+                  else self.kernels.masked_sum(self.bits[i], g))
+        self.alpha[i].grad = masked - density * g.sum(1)
+
+    @torch.no_grad()
+    def install(self):
+        if self._restoring:
+            return
+        if self.kernels is None:
+            return super().install()
+        for i, layer in enumerate(self.layers):
+            self.kernels.install(self.bits[i], self.alpha[i], self.beta[i], layer.weight)
 
     @torch.no_grad()
     def _adam_install(self):
@@ -178,15 +197,35 @@ class AnchoredLastBlock(LastBlock):
         self.install()
 
 
+def load(directory, seed=7, *, control=False, rescue=False, simd=None):
+    """Return a fully restored model for inspection, replay or adaptation."""
+    return _load(directory, seed, control=control, rescue=rescue, simd=simd, lazy_prefix=False)
+
+
 @torch.no_grad()
-def load(directory, seed=7, *, control=False, rescue=False):
-    layers, shared, manifest = load_p3b(directory)
-    # All 99 parameter tensors are restored below. Avoid sampling 85M unused
-    # random weights, allocating frozen gradients or retaining unpacked bits.
+def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
+    if simd is not None and (not rescue or control):
+        raise ValueError("SIMD requires the anchored S-W8b update without voting")
+    if simd is not None:
+        from update_kernels import UpdateKernels
+        kernels = UpdateKernels(simd)
+    layers, shared, manifest = load_p3b(
+        directory, simd=simd is not None and kernels.backend == "avx512")
+    # Avoid sampling 85M unused random weights, allocating frozen gradients
+    # or retaining unpacked bits.
     model = train.Tiny(init_projections=False)
-    update = (AnchoredLastBlock if rescue else LastBlock)(model, seed, control=control)
+    if simd is not None:
+        kernels.allocate_projections(model.qlinears())
+        update = AnchoredLastBlock(model, seed, kernels=kernels)
+    else:
+        update = (AnchoredLastBlock if rescue else LastBlock)(model, seed, control=control)
     model.load_state_dict(shared, strict=False)
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
+        if i < 44 and simd is not None:
+            # Block zero supplies the dense oracle for every projection shape.
+            # Only the private one-shot run may keep blocks 1..10 packed.
+            kernels.install_frozen(layer, raw, alpha, beta, defer=lazy_prefix and i >= 4)
+            continue
         bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
         if i < 44:
             layer.weight.copy_(bits).mul_(alpha[:, None]).add_(beta[:, None])
@@ -206,8 +245,12 @@ def windows(data):
     return ids[:-1].view(STEPS, WIDTH), ids[1:].view(STEPS, WIDTH)
 
 
-def adapt_window(model, update, x, y):
-    loss, _, update.margin_scale = train.chunked_margin_gated_loss(model, x, y)
+def adapt_window(model, update, x, y, *, prefix=None, rope=None):
+    if prefix is None:
+        loss, _, update.margin_scale = train.chunked_margin_gated_loss(model, x, y)
+    else:
+        hidden = model.lnf(model.blocks[-1](prefix, rope, project=update.kernels.project))
+        loss, _, update.margin_scale = train.margin_loss_from_hidden(model, hidden, y)
     value = loss.item()
     if not math.isfinite(value):
         raise FloatingPointError("nonfinite S-W8 loss")
@@ -215,14 +258,42 @@ def adapt_window(model, update, x, y):
     return value
 
 
-def adapt(model, update, data, *, observe=None):
-    x, y = windows(data)
+@torch.no_grad()
+def _prefix(model, x, kernels):
+    # All eight windows are independent up to block 11. Do this work once
+    # per session, inside the clock. Never cache inputs between sessions.
+    rope = train.rotary_tables(WIDTH, model.d // model.heads, x.device)
+    h = model.tok(x)
+    for i, block in enumerate(model.blocks[:-1]):
+        out = block(h, rope, project=kernels.project)
+        if not kernels.fast_prefix or (i == 0 and not torch.equal(
+                block(h[:1], rope).view(torch.int32), out[:1].view(torch.int32))):
+            # A different BLAS panel order or attention implementation.
+            # Discard all tentative work before computing even the first loss.
+            kernels.fast_prefix = False
+            return None, None
+        h = out
+    return h, rope
+
+
+def adapt_windows(model, update, x, y, *, observe=None):
+    """Use W10's batched frozen prefix only for complete sessions."""
+    kernels = getattr(update, "kernels", None)
+    prefix, rope = None, None
+    if (len(x) == STEPS and kernels is not None and kernels.fast_prefix
+            and model.d == 768 and model.heads == 12):
+        prefix, rope = _prefix(model, x, kernels)
     losses = []
-    for i in range(STEPS):
-        losses.append(adapt_window(model, update, x[i:i+1], y[i:i+1]))
+    for i in range(len(x)):
+        h = None if prefix is None else prefix[i:i+1]
+        losses.append(adapt_window(model, update, x[i:i+1], y[i:i+1], prefix=h, rope=rope))
         if observe is not None:
             observe(model, update)
     return losses
+
+
+def adapt(model, update, data, *, observe=None):
+    return adapt_windows(model, update, *windows(data), observe=observe)
 
 
 def overlay(update):
@@ -245,7 +316,7 @@ def save(path, update, manifest):
                  **{key: t.detach().numpy() for key, t in state.items()})
 
 
-def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False, rescue=False):
+def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False, rescue=False, simd=None):
     """Wall includes verification, input, model and optimizer load, steps and save."""
     start = time.perf_counter()
     torch.set_num_threads(threads)
@@ -259,13 +330,16 @@ def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False
         raise ValueError("short training stream")
     if data in (Path(directory) / "p3b_eval_slice.bin").read_bytes():
         raise ValueError("cannot train on the P3b holdout")
-    model, update, manifest = load(directory, seed, control=control, rescue=rescue)
+    model, update, manifest = _load(directory, seed, control=control, rescue=rescue,
+                                    simd=simd, lazy_prefix=True)
     ready = time.perf_counter()
     losses = adapt(model, update, data)
     trained = time.perf_counter()
     save(output, update, manifest)
     end = time.perf_counter()
     return dict(seed=seed, offset=offset, threads=threads, control=control, rescue=rescue, steps=STEPS,
+                backend=update.kernels.backend if simd is not None else None,
+                native_prefix=simd is not None and update.kernels.fast_prefix,
                 flips=update.flips, losses=losses, load_s=ready-start, updates_s=trained-ready,
                 save_s=end-trained, wall_s=end-start,
                 peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
@@ -281,8 +355,10 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--control", action="store_true", help="run full last-block voting")
     parser.add_argument("--rescue", action="store_true", help="use the S-W8b anchored update")
+    parser.add_argument("--simd", choices=["auto", "scalar", "avx512", "avx2", "neon"],
+                        help="S-W10 FP32 update backend (requires --rescue)")
     args = parser.parse_args()
     print(json.dumps(run(args.export, args.stream, args.output, seed=args.seed,
                          offset=args.offset, threads=args.threads, control=args.control,
-                         rescue=args.rescue),
+                         rescue=args.rescue, simd=args.simd),
                      allow_nan=False))
