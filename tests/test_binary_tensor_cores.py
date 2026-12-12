@@ -108,6 +108,42 @@ def test_candidate_training_and_fp32_eval(emulate_half_gemm):
     assert not tr.precision_audit.pending
 
 
+def test_fp16_fusion_preserves_every_update_and_rng(emulate_half_gemm):
+    torch.manual_seed(1)
+    model = CH.Tiny(layers=2, dim=32)
+    a, b = [CH.BiVote(copy.deepcopy(model), device_stats=True, tensor_cores=True,
+                      bivote_fuse=fuse) for fuse in (False, True)]
+    assert not hasattr(a, "_fused_vote") and not a.fast_ns3 and not b.fast_ns3
+    for step in range(12):
+        data = torch.randint(0, 256, (2, 17))
+        for tr in (a, b):
+            loss, _, scale = CH.chunked_margin_gated_loss(
+                tr.model, data[:, :-1], data[:, 1:], device_stats=True)
+            tr.margin_scale = scale if step % 2 else scale.new_tensor(.350000012817)
+            tr.step(loss, step/12)
+            assert not tr.precision_audit.pending
+        assert a.flips == b.flips and torch.equal(a.eta_mult, b.eta_mult)
+        assert torch.equal(a.rng.get_state(), b.rng.get_state())
+        for key in ("evid", "bits", "alpha", "beta"):
+            assert all(torch.equal(x, y) for x, y in zip(getattr(a, key), getattr(b, key)))
+        assert all(torch.equal(x, y) for x, y in zip(a.model.parameters(), b.model.parameters()))
+    assert b.flips > 0
+
+
+@pytest.mark.parametrize("fuse", [False, True])
+def test_vote_overflow_is_fatal_before_int8_hides_it(emulate_half_gemm, fuse):
+    tr = CH.BiVote(CH.Tiny(layers=1, dim=32), device_stats=True,
+                   tensor_cores=True, bivote_fuse=fuse)
+    # Opposite ends of the layer loop must both contribute to the same alarm.
+    tr.eta_mult[0] = float("nan")
+    tr.eta_mult[-1] = 1e40  # finite in FP64, outside FP32
+    x = torch.randint(0, 256, (2, 10))
+    with pytest.raises(fp16.NonFiniteStep) as exc:
+        tr.step(CH.chunked_ce_loss(tr.model, x[:, :-1], x[:, 1:]))
+    assert exc.value.events["vote_before_int8"] == {"nan": True, "inf": True}
+    assert tr.precision_audit.poisoned
+
+
 def test_fp16_matmul_requires_cuda():
     with pytest.raises(ValueError, match="requires CUDA"):
         fp16.enable_fp16_matmul(torch.device("cpu"))

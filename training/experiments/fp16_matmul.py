@@ -84,6 +84,13 @@ class StepAudit:
             nans.append(value.isnan().any())
             infs.append(value.isinf().any())
 
+    def record_flags(self, stage, flags):
+        """Accept an already reduced [NaN, Inf] pair without a host transfer."""
+        nan, inf = flags.bool().unbind()
+        nans, infs = self.pending.setdefault(stage, ([], []))
+        nans.append(nan)
+        infs.append(inf)
+
     def check(self):
         if not self.pending:
             return

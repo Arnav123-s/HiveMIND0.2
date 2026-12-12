@@ -48,6 +48,7 @@ ap.add_argument("--fast", action="store_true", help="enable all three BiVote spe
 ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-count host transfers")
 ap.add_argument("--device-stats", action="store_true", help="keep BiVote scalar control on device")
 ap.add_argument("--tensor-cores", action="store_true", help="S-W3 FP16 operands with FP32 GEMM outputs and checked FP32 vote updates")
+ap.add_argument("--bivote-fuse", action="store_true", help="fuse BiVote evidence, bits and flip count")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
@@ -59,6 +60,8 @@ if (a.fast or a.fast_sync or a.fast_fp16 or a.fast_ns3) and a.arm != "bivote":
 a.fast_sync = a.fast or a.fast_sync
 a.fast_fp16 = a.fast or a.fast_fp16
 a.fast_ns3 = a.fast or a.fast_ns3
+if a.bivote_fuse and a.arm != "bivote":
+    ap.error("--bivote-fuse requires --arm bivote")
 if a.device_stats and (a.fast_sync or a.arm != "bivote"):
     ap.error("--device-stats requires BiVote and is a separate arm from --fast-sync")
 if a.tensor_cores and (a.arm != "bivote" or a.fast_fp16 or a.fast_ns3):
@@ -110,7 +113,8 @@ elif a.arm == "binary":  # [BIN]
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
                         route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
-                        device_stats=a.device_stats, tensor_cores=a.tensor_cores)
+                        device_stats=a.device_stats, tensor_cores=a.tensor_cores,
+                        bivote_fuse=a.bivote_fuse)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -230,6 +234,8 @@ try:
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
     if a.tensor_cores:
         final["tensor_cores"] = True
+    if a.bivote_fuse:
+        final["bivote_fuse"] = True
     if a.device_stats:
         final["device_stats"] = True
     if a.margin_gate:

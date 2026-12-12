@@ -269,13 +269,21 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False):
+                 fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False,
+                 bivote_fuse=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
         self.fast_sync = fast or fast_sync
         self.fast_ns3 = fast or fast_ns3
         self.device_stats = device_stats
+        self.bivote_fuse = bivote_fuse  # independent of --fast and --tensor-cores
+        if bivote_fuse:
+            if __package__:
+                from .bivote_fuse import fused_vote
+            else:
+                from bivote_fuse import fused_vote
+            self._fused_vote = fused_vote
         if device_stats and self.fast_sync:
             raise ValueError("device_stats and fast_sync select different governors")
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
@@ -377,8 +385,12 @@ class BiVote:
                 # Scalar products round in binary64 before entering FP32 tensor math.
                 eta_by_layer = eta * self.eta_mult
             scale = self.margin_scale
-            if scale is not None:
-                gamma_t = 1 - scale * (1 - self.gamma)
+            gamma_t = self.gamma if scale is None else 1 - scale * (1 - self.gamma)
+            # All projections OR their pre-conversion NaN/Inf flags into this
+            # step's buffer. The normal W3 audit reads them at the same boundary.
+            alarms = None
+            if self.bivote_fuse and self.precision_audit is not None and self.layers:
+                alarms = torch.zeros(2, dtype=torch.int32, device=self.layers[0].weight.device)
             for i, m in enumerate(self.layers):
                 g = m.weight.grad
                 if g is None:
@@ -395,40 +407,52 @@ class BiVote:
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 gt = (-gv / rms).clamp(-3, 3)
                 eta_i = eta_by_layer[i] if self.device_stats else eta * self.eta_mult[i]
-                if scale is None:
-                    val = self.gamma * self.evid[i].float() + eta_i * gt
+                if self.bivote_fuse:
+                    # Preserve the original draw, shape, generator and layer order.
+                    rnd = torch.rand(gt.shape, generator=self.rng, device=gt.device)
+                    self.bits[i], self.evid[i], flip_count = self._fused_vote(
+                        st, self.evid[i], gt, rnd, gamma_t, eta_i, scale, self.tau, R, alarms)
                 else:
-                    # After NS-3 and clipping, slow the leak and scale the vote together.
-                    val = gamma_t * self.evid[i].float() + eta_i * (gt * scale)
-                if self.precision_audit is not None:
-                    self.precision_audit.record("vote_before_int8", val)
-                fl = torch.floor(val)
-                sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
-                           < (val - fl)).float()
-                e = sr.clamp(-127, 127).to(torch.int8)
-                up = (st == 0) & (e >= self.tau)
-                dn = (st == 1) & (e <= -self.tau)
-                self.bits[i] = torch.where(up, torch.ones_like(st),
-                                           torch.where(dn, torch.zeros_like(st), st))
-                e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
-                self.evid[i] = e
+                    if scale is None:
+                        val = self.gamma * self.evid[i].float() + eta_i * gt
+                    else:
+                        # After NS-3 and clipping, slow the leak and scale the vote together.
+                        val = gamma_t * self.evid[i].float() + eta_i * (gt * scale)
+                    if self.precision_audit is not None:
+                        self.precision_audit.record("vote_before_int8", val)
+                    fl = torch.floor(val)
+                    sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
+                               < (val - fl)).float()
+                    e = sr.clamp(-127, 127).to(torch.int8)
+                    up = (st == 0) & (e >= self.tau)
+                    dn = (st == 1) & (e <= -self.tau)
+                    self.bits[i] = torch.where(up, torch.ones_like(st),
+                                               torch.where(dn, torch.zeros_like(st), st))
+                    e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
+                    self.evid[i] = e
+                    flip_count = (up | dn).sum()
                 if self.fast_sync or self.device_stats:
-                    counts.append((up | dn).sum())
+                    counts.append(flip_count)
                     active.append(i)
                     continue
-                nf = int((up | dn).sum())
+                nf = int(flip_count)
                 self._flips += nf
                 rho = nf / st.numel()
                 if rho > 0.015:
                     self.eta_mult[i] *= 0.85
                 elif rho < 1e-5 and done > 0.2:
                     self.eta_mult[i] *= 1.05
+            if alarms is not None:
+                self.precision_audit.record_flags("vote_before_int8", alarms)
             if self.device_stats and counts:
                 # A missing gradient skips both flips and governor updates, even
                 # after the low-rate branch is enabled. Avoid CUDA advanced indexing.
                 present = dict(zip(active, counts))
                 missing = self._flips.new_full((), -1) if len(active) < len(self.layers) else None
                 n = torch.stack([present.get(i, missing) for i in range(len(self.layers))])
+                # W7 reduces into int32. Widen once before n * 100000 below.
+                if self.bivote_fuse:
+                    n = n.to(torch.int64)
                 self._flips += n.clamp_min(0).sum()
                 mult = self.eta_mult
                 down = n * 1000 > self._sizes * 15
