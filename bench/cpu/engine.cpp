@@ -490,6 +490,42 @@ void BinaryTransformerEngine::layout_workspace() {
     workspace_.place(ws_tables_, {tables ? 4 * d : 0, 4});
 }
 
+void BinaryTransformerEngine::swap_full(const std::uint8_t* packed, std::size_t bytes,
+                                        const float* levels, std::size_t count) {
+    if (!packed || !levels || blocks_.empty())
+        throw std::invalid_argument("Missing full-model overlay or unloaded engine");
+    // The engine reservation bounds a second set of blocks and repacking
+    // scratch. Stage all layouts before changing either live weights or KV.
+    budget_.check(budget_.reserved());
+    auto next = blocks_;
+    for (auto& b : next) {
+        for (auto* layer : {&b.qkv, &b.proj, &b.fc1, &b.fc2}) {
+            const auto n = layer->out_features, k = layer->in_features;
+            const auto size = n * k / 8;
+            if (bytes < size || count < 2*n)
+                throw std::invalid_argument("Truncated full-model overlay");
+            for (std::size_t i = 0; i < n; ++i) {
+                const float a = levels[i], bias = levels[n+i];
+                if (a <= 0 || bias < -2*a || bias > a || !std::isfinite(a + bias))
+                    throw std::invalid_argument("Invalid full-model scales");
+            }
+            std::copy_n(levels, n, layer->alpha.begin());
+            std::copy_n(levels+n, n, layer->beta.begin());
+            pack_weight_layer_from_p3_bytes(packed, n, k, *layer, !layer->decode_words.empty());
+            if (!layer->xnor16_weights.empty())
+                layer->xnor16_weights = pack_xnor16_weights(layer->packed_b, n, k);
+            packed += size;
+            bytes -= size;
+            levels += 2*n;
+            count -= 2*n;
+        }
+    }
+    if (bytes || count) throw std::invalid_argument("Trailing full-model overlay data");
+    budget_.check();
+    blocks_.swap(next);
+    reset_kv_cache();
+}
+
 void BinaryTransformerEngine::reset_kv_cache() {
     std::fill(k_cache_.begin(), k_cache_.end(), 0.0f);
     std::fill(v_cache_.begin(), v_cache_.end(), 0.0f);

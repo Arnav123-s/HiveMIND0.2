@@ -1,4 +1,4 @@
-"""Single-owner Engine B with W11 dispatch and an in-place W9b snapshot bridge."""
+"""Single-owner Engine B with W11 dispatch and durable snapshot bridges."""
 import ctypes as C
 import os
 from pathlib import Path
@@ -29,9 +29,10 @@ def _library():
     lib.hmb_open.argtypes = [C.POINTER(handle), path, path, path, C.c_int, C.c_int,
                              C.c_uint64, C.POINTER(_Plan)]
     lib.hmb_swap.argtypes = [handle, floats, C.c_size_t]
+    lib.hmb_swap_full.argtypes = [handle, C.POINTER(C.c_uint8), C.c_size_t, floats, C.c_size_t]
     lib.hmb_forward.argtypes = [handle, path, C.c_size_t, floats]
     lib.hmb_step.argtypes = [handle, C.c_uint8, C.c_size_t, floats]
-    for fn in (lib.hmb_open, lib.hmb_swap, lib.hmb_forward, lib.hmb_step):
+    for fn in (lib.hmb_open, lib.hmb_swap, lib.hmb_swap_full, lib.hmb_forward, lib.hmb_step):
         fn.restype = C.c_char_p
         fn.errcheck = _check
     lib.hmb_close.argtypes = [handle]
@@ -102,6 +103,29 @@ class EngineB:
                 fields.append(array)
             values = np.concatenate(fields)
             self._lib.hmb_swap(self._engine, _floats(values), values.size)
+        self._cached = 0
+
+    def swap_full(self, bits, alpha, beta):
+        """Install a verified S-W12b boundary, including all cached weight layouts."""
+        from p3_engine import P3
+
+        def array(t):
+            return t.detach().numpy() if hasattr(t, "detach") else np.asarray(t)
+
+        packed, levels = [], []
+        for shape, raw, scale, bias in zip(P3.shapes, bits, alpha, beta, strict=True):
+            matrix = array(raw)
+            if matrix.shape != shape or matrix.dtype != np.uint8 or matrix.max() > 1:
+                raise ValueError("invalid full-model bits")
+            packed.append(np.packbits(matrix, bitorder="big"))
+            for item in (scale, bias):
+                values = array(item)
+                if values.shape != (shape[0],) or values.dtype != np.float32:
+                    raise ValueError("invalid full-model scale layout")
+                levels.append(values)
+        raw, values = np.concatenate(packed), np.concatenate(levels)
+        self._lib.hmb_swap_full(self._engine, raw.ctypes.data_as(C.POINTER(C.c_uint8)),
+                                raw.size, _floats(values), values.size)
         self._cached = 0
 
     def forward(self, data: bytes):

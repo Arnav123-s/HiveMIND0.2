@@ -57,6 +57,11 @@ public:
 
     void set_runtime(ExecBackend backend, int num_threads, int bitplanes);
 
+    // Replace every projection from a verified full-model boundary. Packed
+    // bits use export order, with alpha then beta per projection in levels.
+    void swap_full(const std::uint8_t* packed, std::size_t bytes,
+                   const float* levels, std::size_t count);
+
     void reset_kv_cache();
 
     // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).

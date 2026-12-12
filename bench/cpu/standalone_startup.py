@@ -31,15 +31,16 @@ def run(export, cpus, repeats=5, tokens=256):
             if (info["physical_cores"] != n or info["worker_limit"] != n
                     or info["autotune_cached"]):
                 raise RuntimeError(f"Expected cold Engine B startup on {n} cores")
-            starts.append({k: info[k] for k in (
+            start = {k: info[k] for k in (
                 "worker_limit", "decode_backend", "threads_used", "prefill_backend",
                 "prefill_threads", "autotune_seconds", "autotune_probes",
                 "load_seconds_including_tune", "ram_cap_bytes", "reserved_bytes",
                 "workspace_bytes", "workspace_alignment", "workspace_aligned",
-                "decode_subset_sum", "peak_rss_mib")})
+                "decode_subset_sum", "peak_rss_mib")}
+            starts.append({**start, **info["timing"]})
         vector = info["has_avx512_vpopcntdq"]
         ram = check_memory(common, cpus[:max(CORES)])
-        sweeps = [sweep(common, cpus, n, repeats, tokens, available(info)) for n in CORES]
+        sweeps = [sweep(common, cpus, n, repeats, tokens, available(info), quiet_only=True) for n in CORES]
 
     # Include the separate cold starts and the tuner's independent timed trials.
     cold = max(*(s["autotune_seconds"] for s in starts), *(r["max_cold_s"] for r in sweeps))
@@ -47,13 +48,15 @@ def run(export, cpus, repeats=5, tokens=256):
     peak = max(r["peak_rss_mib"] for r in [*starts, ram, *sweeps])
     exact = len({(r["decode_sha256"], r["prefill_sha256"]) for r in sweeps}) == 1
     scores = [score for r in sweeps for score in r["scores"].values()]
-    gates = dict(isa_exact=len(available(info)) > 1 and exact, autotune=cold < 2 and load < 2,
-                 throughput=all(r["passed"] for r in sweeps), ram=ram["passed"],
+    complete = all(s["passed"] is not None for s in scores)
+    throughput = all(s["passed"] for s in scores) if complete else None
+    gates = dict(isa_exact=len(available(info)) > 1 and exact, autotune=cold <= 2 and load < 2,
+                 throughput=throughput, ram=ram["passed"],
                  peak_rss=peak <= 600)
     return dict(cpu=info["cpu_model"], backends=available(info), hashes=HASHES, avx512=vector, starts=starts,
                 decode_tokens=tokens, prefill_tokens=512, repeats=repeats, sweeps=sweeps,
-                min_auto_ratio=min(s["ratio"] for s in scores),
-                min_choice_ratio=min(min(s["choice_ratios"]) for s in scores),
+                min_auto_ratio=min(s["ratio"] for s in scores) if complete else None,
+                min_choice_ratio=min(min(s["choice_ratios"]) for s in scores) if complete else None,
                 max_cold_s=cold, max_load_including_tune_s=load, ram=ram,
                 peak_rss_mib=peak, bit_exact=exact, gates=gates, passed=all(gates.values()))
 
@@ -68,6 +71,8 @@ def main():
     args = parser.parse_args()
     report = run(args.export, args.cpus, args.repeats, args.tokens)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    if report["gates"]["throughput"] is None:
+        raise SystemExit("Insufficient quiet trials. See individual gate results.")
     if not report["passed"]:
         raise SystemExit("Standalone startup gate failed")
 

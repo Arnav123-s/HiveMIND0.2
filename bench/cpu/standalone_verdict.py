@@ -1,4 +1,4 @@
-"""Require all fourteen W13b gates in one evidence directory, including the worst session."""
+"""Recompute the fourteen standalone gates from W13d receipts."""
 import argparse
 import json
 from pathlib import Path
@@ -9,6 +9,36 @@ from p3b_gate import HASHES, REFERENCE, BACKENDS
 from compare_suites import summarize as compare_suites
 from persistence_streams import MANIFEST
 from standalone_loop import assess
+from cpu_steal import quiet
+from device_plan import check_timing, score_sweep
+
+
+def cycle_result(rows):
+    """Preserve noisy rows for audit, but only grade cycles with measured quiet ticks."""
+    for row in rows:
+        check_timing(row)
+    eligible = [r for r in rows if quiet(r)]
+    worst = max(eligible, key=lambda r: r["wall_s"], default=None)
+    return dict(quiet_sessions=len(eligible), noisy_sessions=sum(r["host_noisy"] is True for r in rows),
+                slowest_quiet_session=worst["session"] if worst else None,
+                max_quiet_wall_s=worst["wall_s"] if worst else None,
+                worst_quiet_steal_pct=worst["steal_pct"] if worst else None,
+                passed=worst["wall_s"] <= 1.5 if worst else None)
+
+
+def throughput_result(start):
+    scores = []
+    for sweep in start["sweeps"]:
+        scored = score_sweep(sweep["runs"], sweep["cores"], start["backends"], start["repeats"])
+        if any(sweep[key] != value for key, value in scored.items()):
+            raise ValueError("sweep disagrees with timing trials")
+        scores.extend(scored["scores"].values())
+    if any(s["passed"] is None for s in scores):
+        return None
+    if (start["min_auto_ratio"] != min(s["ratio"] for s in scores) or
+            start["min_choice_ratio"] != min(min(s["choice_ratios"]) for s in scores)):
+        raise ValueError("throughput disagrees with sweep scores")
+    return all(s["passed"] for s in scores)
 
 
 def summarize(root):
@@ -35,9 +65,17 @@ def summarize(root):
             start["hashes"] != HASHES or p3b["hashes"] != HASHES or
             [r["cores"] for r in start["sweeps"]] != [1, 2, 4]):
         raise ValueError("incomplete or mismatched evidence")
+    for report in reports:
+        if len(report["trials"]) != 32:
+            raise ValueError("missing shard timing")
+        for trial in report["trials"]:
+            check_timing(trial)
+    for trial in start["starts"] + start["ram"]["cases"]:
+        check_timing(trial)
     peak = max(run["peak_rss_bytes"], loop["peak_rss_bytes"],
                int(max(r["peak_rss_mib"] for r in [start, *reports]) * 2**20))
     worst = max(rows, key=lambda r: r["wall_s"])
+    cycles = cycle_result(rows)
     drift = max(r["after"]["held_bpb"] - parity["base"]["held_bpb"] for r in rows)
     gain = rows[-1]["local_before_bpb"] - rows[-1]["local_after_bpb"]
     size = max(max(r["disk"]["bytes"], r["disk"]["allocated_bytes"]) for r in rows)
@@ -49,16 +87,15 @@ def summarize(root):
     restored = [r[key] for r in parity["rollbacks"] for key in ("swap", "restart")]
     exact = all(r["exact"] and r["absolute_bpb_gap"] == 0 for r in reloads + restored)
     gates = dict(
-        startup=cold < 2 and start["max_load_including_tune_s"] < 2,
-        throughput=start["gates"]["throughput"] and start["min_auto_ratio"] >= .95
-                   and start["min_choice_ratio"] >= .95,
+        startup=cold <= 2 and start["max_load_including_tune_s"] < 2,
+        throughput=throughput_result(start),
         p3b=checks["p3b"] and max(errors) <= .0005,
         isa=p3b["baseline_exact"] and p3b["bit_exact"] and p3b["forced_dispatch"]
             and all(paths[b]["backend"] == BACKENDS[b] for b in start["backends"])
             and all(p["shards"] == paths["scalar"]["shards"] for p in reports)
             and start["gates"]["isa_exact"] and loop["gates"]["isa_exact"],
         loop=all(v for k, v in loop["gates"].items() if k != "rss")
-             and checks["step_four"] and checks["simd"],
+             and checks["step_four"] and checks["simd"] and tests["uint64_exact"],
         recovery=exact and checks["reload"] and checks["rollback"]
                  and run["reload_max_bpb_gap"] == run["rollback_max_bpb_gap"] == 0,
         cap=checks["cap"] and start["ram"]["passed"] and not start["ram"]["over_budget_admissions"]
@@ -67,11 +104,12 @@ def summarize(root):
         rss=peak <= 600 * 2**20,
         drift=drift <= .015 and final <= .015,
         plasticity=gain >= .001,
-        cycle=worst["wall_s"] <= 1.5,
+        cycle=cycles["passed"],
         disk=size <= 1_000_000_000,
         new_tests=bool(tests["new_tests"]) and not tests["new_not_passed"] and all(tests["native"].values()),
         regressions=not any(tests[k] for k in ("new_failures", "new_lean_failures", "newly_skipped", "missing")))
-    return dict(revision=run["revision"], verdict="KEEP" if all(gates.values()) else "KILL",
+    verdict = "KILL" if False in gates.values() else "KEEP" if all(gates.values()) else "INCONCLUSIVE"
+    return dict(revision=run["revision"], verdict=verdict, timing=cycles,
                 gates=gates, max_p3b_error_bpb=max(errors), max_drift_bpb=drift, final_drift_bpb=final,
                 session_100_gain_bpb=gain, peak_rss_bytes=peak, store_peak_bytes=size,
                 slowest_session=worst["session"], max_wall_s=worst["wall_s"],

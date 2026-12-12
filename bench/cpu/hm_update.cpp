@@ -193,7 +193,7 @@ extern "C" int hm_update_mm(const float* x, const float* w, float* y,
     if (!x || !w || !y || threads < 1 ||
         (m != 128 && m != 1024 && m != 768 && m != 2304 && m != 3072) ||
         (n != 768 && n != 2304 && n != 3072) ||
-        (k != 128 && k != 768 && k != 3072)) return -1;
+        (k != 128 && k != 768 && k != 2304 && k != 3072)) return -1;
 #ifdef HM_AVX_TARGET
     if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
     if (k == 128) project<128>(x, w, y, m, n, k, threads);

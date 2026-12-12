@@ -9,8 +9,7 @@
 
 using Engine = BinaryTransformerEngine;
 
-// Keep the immutable fallback outside the engine. Only this adapter can
-// mutate the live parameters, and a swap always invalidates the KV cache.
+// The default last-block bridge keeps its immutable fallback outside the engine.
 class LastBlockOverlay {
     std::vector<float> original_overlay_;
 public:
@@ -115,6 +114,11 @@ void hmb_close(Handle* handle) { delete handle; }
 
 const char* hmb_swap(Handle* handle, const float* data, std::size_t count) {
     return guarded([&] { handle->overlay.swap(handle->engine, data, count); });
+}
+
+const char* hmb_swap_full(Handle* handle, const std::uint8_t* packed, std::size_t bytes,
+                          const float* levels, std::size_t count) {
+    return guarded([&] { handle->engine.swap_full(packed, bytes, levels, count); });
 }
 
 const char* hmb_forward(Handle* handle, const std::uint8_t* data, std::size_t count, float* out) {

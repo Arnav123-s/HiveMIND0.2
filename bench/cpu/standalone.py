@@ -44,11 +44,22 @@ def open_trainer(export, folder, **options):
     return UpdateStore(export, folder, **options)
 
 
+def open_deep_trainer(export, folder, **options):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "training" / "experiments"))
+    from full48 import FullStore
+    return FullStore(export, folder, **options)
+
+
 class Standalone:
     """One owner per live model. Only durable publications change inference."""
 
     def __init__(self, export, folder, *, threads=0, backend="auto", simd="auto",
-                 cap_bytes=DEFAULT_CAP, engine_factory=open_engine, trainer_factory=open_trainer):
+                 cap_bytes=DEFAULT_CAP, engine_factory=open_engine, trainer_factory=open_trainer,
+                 deep_adapt=False):
+        if deep_adapt:
+            if trainer_factory is not open_trainer:
+                raise ValueError("deep adaptation requires the guarded full-48 trainer")
+            trainer_factory = open_deep_trainer
         self.export, self.folder = Path(export), Path(folder)
         self.simd, self.trainer_factory = simd, trainer_factory
         self.engine = engine_factory(self.export, threads=threads, backend=backend, cap_bytes=cap_bytes)
@@ -91,17 +102,22 @@ def main():
     parser.add_argument("--ram-cap-bytes", type=int, default=DEFAULT_CAP)
     parser.add_argument("--backend", choices=("auto", "scalar", "avx512", "avx2", "neon"), default="auto")
     parser.add_argument("--simd", choices=("auto", "scalar", "avx512", "avx2", "neon"), default="auto")
+    parser.add_argument("--deep-adapt", action="store_true",
+                        help="use guarded full-48 learning and its separate STORE/.deep-adapt history")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--infer", type=Path, help="prompt of 1..512 bytes")
     action.add_argument("--learn", type=Path, help="read 1,025 bytes for eight updates")
     action.add_argument("--rollback", help="P3b or a retained snapshot digest")
     parser.add_argument("--offset", type=int, default=0)
     args = parser.parse_args()
+    # Preserve existing argparse shortcuts, but require an explicit mode switch.
+    if args.deep_adapt and "--deep-adapt" not in sys.argv[1:]:
+        parser.error("spell out --deep-adapt to opt in to full-48 learning")
     if args.offset < 0:
         parser.error("negative offset")
     cap = limit_process(args.ram_cap_bytes)
     with Standalone(args.export, args.store, threads=args.threads, backend=args.backend,
-                    simd=args.simd, cap_bytes=cap) as machine:
+                    simd=args.simd, cap_bytes=cap, deep_adapt=args.deep_adapt) as machine:
         result = dict(plan=machine.engine.plan)
         if args.rollback is not None:
             machine.rollback(None if args.rollback == "P3b" else args.rollback)

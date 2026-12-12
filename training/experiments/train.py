@@ -355,7 +355,7 @@ class BiVote:
                 st = self.bits[i]
                 self._row_gradients(i, g)
                 count = self._cast_votes(
-                    i, votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"]), eta)
+                    i, votes.pop(i) if self.fast_ns3 else self._orthogonalize(i, g), eta)
                 if self.fast_sync:
                     counts.append(count)
                     active.append(i)
@@ -405,6 +405,9 @@ class BiVote:
         e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
         self.evid[i] = e
         return (up | dn).sum()
+
+    def _orthogonalize(self, i, g):
+        return ns3(g, LOCKED["ns_steps"])
 
     def _row_gradients(self, i, g):
         # Always use the raw gradient and the bits from this step's forward.

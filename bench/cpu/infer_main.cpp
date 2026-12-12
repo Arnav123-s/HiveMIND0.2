@@ -463,12 +463,43 @@ static ParityMetrics run_parity_suite(BinaryTransformerEngine& engine,
     return pm;
 }
 
+// Match cpu_steal.snapshot. Keep /proc/stat reads outside the stopwatch.
+// The Python runner computes deltas, percentages and eligibility for both
+// these exact phase windows and the complete cold-process trial.
+struct CpuTicks {
+    std::uint64_t total = 0, steal = 0;
+    bool valid = false;
+
+    void read() {
+        std::ifstream stat("/proc/stat");
+        std::string cpu;
+        if (!(stat >> cpu) || cpu != "cpu") return;
+        for (int i = 0; i < 8; ++i) {
+            if (!(stat >> steal)) return;
+            total += steal;
+        }
+        valid = true;
+    }
+
+    friend std::ostream& operator<<(std::ostream& out, const CpuTicks& t) {
+        if (!t.valid) return out << "null";
+        return out << '[' << t.total << ',' << t.steal << ']';
+    }
+};
+
+struct Trial {
+    CpuTicks before, after;
+    friend std::ostream& operator<<(std::ostream& out, const Trial& t) {
+        return out << '[' << t.before << ',' << t.after << ']';
+    }
+};
+
 static double benchmark_decode_tok_per_s(BinaryTransformerEngine& engine,
                                          ExecBackend backend,
                                          int threads,
                                          int bitplanes,
                                          std::size_t gen_tokens,
-                                         int warmup_tokens, std::string* hash = nullptr) {
+                                         int warmup_tokens, std::string* hash = nullptr, Trial* trial = nullptr) {
     if (threads) engine.set_runtime(backend, threads, bitplanes);
     std::vector<float> logits(256 * gen_tokens);
 
@@ -483,6 +514,7 @@ static double benchmark_decode_tok_per_s(BinaryTransformerEngine& engine,
     // Timed KV-cached autoregressive token generation
     engine.reset_kv_cache();
     tok = 84; // 'T'
+    if (trial) trial->before.read();
     const auto t0 = std::chrono::steady_clock::now();
     for (std::size_t i = 0; i < gen_tokens; ++i) {
         float* row = logits.data() + i * 256;
@@ -490,6 +522,7 @@ static double benchmark_decode_tok_per_s(BinaryTransformerEngine& engine,
         tok = argmax256(row);
     }
     const auto t1 = std::chrono::steady_clock::now();
+    if (trial) trial->after.read();
     const double secs = std::chrono::duration<double>(t1 - t0).count();
     if (hash) *hash = sha256_bytes(reinterpret_cast<const std::uint8_t*>(logits.data()),
                                    logits.size() * sizeof(float));
@@ -501,7 +534,7 @@ static double benchmark_prefill_tok_per_s(BinaryTransformerEngine& engine,
                                           int threads,
                                           int bitplanes,
                                           std::size_t seq_len,
-                                          int runs, std::string* hash = nullptr) {
+                                          int runs, std::string* hash = nullptr, Trial* trial = nullptr) {
     if (threads) engine.set_runtime(backend, threads, bitplanes);
     std::vector<std::uint8_t> seq(seq_len);
     for (std::size_t i = 0; i < seq_len; ++i) seq[i] = static_cast<std::uint8_t>((i * 31 + 17) & 0xFF);
@@ -510,11 +543,13 @@ static double benchmark_prefill_tok_per_s(BinaryTransformerEngine& engine,
     // 1 warmup pass
     engine.forward_sequence(seq.data(), seq_len, logits.data());
 
+    if (trial) trial->before.read();
     const auto t0 = std::chrono::steady_clock::now();
     for (int r = 0; r < runs; ++r) {
         engine.forward_sequence(seq.data(), seq_len, logits.data());
     }
     const auto t1 = std::chrono::steady_clock::now();
+    if (trial) trial->after.read();
     const double secs = std::chrono::duration<double>(t1 - t0).count();
     if (hash) *hash = sha256_bytes(reinterpret_cast<const std::uint8_t*>(logits.data()),
                                    logits.size() * sizeof(float));
@@ -627,6 +662,8 @@ int main(int argc, char** argv) {
         cfg.backend = eval_backend;
         cfg.subset_sum = subset_sum;
 
+        Trial load, decode, prefill;
+        if (selected) load.before.read();
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
         engine.load(packed_path, scales_path, shared_path, cfg);
@@ -635,6 +672,7 @@ int main(int argc, char** argv) {
                                      ", expected " + expected_packed_sha256);
         }
         const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
+        if (selected) load.after.read();
         std::cout << std::fixed << std::setprecision(4);
         std::cout << "Loaded packed weights (SHA-256 " << engine.packed_sha256()
                   << ") in " << load_s << " s | bitplanes=" << bitplanes
@@ -698,9 +736,9 @@ int main(int argc, char** argv) {
         std::string decode_hash, prefill_hash;
         if (selected) {
             selected_decode = benchmark_decode_tok_per_s(engine, eval_backend, 0, bitplanes,
-                                                          bench_tokens, 8, &decode_hash);
+                                                          bench_tokens, 8, &decode_hash, &decode);
             selected_prefill = benchmark_prefill_tok_per_s(engine, eval_backend, 0, bitplanes,
-                                                           512, 1, &prefill_hash);
+                                                           512, 1, &prefill_hash, &prefill);
             std::cout << "Selected decode " << selected_decode << " tok/s, prefill "
                       << selected_prefill << " tok/s\n";
         }
@@ -744,8 +782,13 @@ int main(int argc, char** argv) {
             std::ofstream jf(json_out_path);
             jf.exceptions(std::ios::failbit | std::ios::badbit);
             jf << std::fixed << std::setprecision(8);
-            jf << "{\n"
-               << "  \"cpu_model\": \"" << json_escape(cpu.model_name) << "\",\n"
+            jf << "{\n";
+            if (selected) {
+                jf << "  \"load_ticks\": " << load << ",\n"
+                   << "  \"decode_ticks\": " << decode << ",\n"
+                   << "  \"prefill_ticks\": " << prefill << ",\n";
+            }
+            jf << "  \"cpu_model\": \"" << json_escape(cpu.model_name) << "\",\n"
                << "  \"logical_cpus\": " << cpu.logical_cpus << ",\n"
                << "  \"physical_cores\": " << engine.cpu().physical << ",\n"
                << "  \"worker_limit\": " << engine.cpu().workers << ",\n"

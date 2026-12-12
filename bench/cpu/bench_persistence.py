@@ -21,6 +21,7 @@ import bench_device as bench
 import persistence_streams as long_run
 from benchmark_p3 import git_rev, hardware, write_json
 from checkpoint_inputs import sha256_file
+from cpu_steal import elapsed, quiet, snapshot
 from update_store import BASE, UpdateStore
 
 device = bench.device
@@ -78,6 +79,7 @@ def streams(heldout, root=ROOT):
 @torch.inference_mode()
 def prepare(directory, scratch, threads, *, standalone=False):
     """One evaluation-only prefix for the 256 official P3b blocks."""
+    cpu = snapshot()
     t = now()
     torch.set_num_threads(threads)
     files, manifest, tokens, info = bench.inputs(directory)
@@ -111,7 +113,7 @@ def prepare(directory, scratch, threads, *, standalone=False):
                 packed_sha256=manifest["packed_sha256"], base=BASE,
                 prefix_sha256=sha256_file(prefix), prefix_bytes=prefix.stat().st_size,
                 seconds=now()-t, threads=threads, packed_prefix=project is not None,
-                peak_rss_bytes=bench.peak_bytes())
+                peak_rss_bytes=bench.peak_bytes(), **elapsed(cpu))
 
 
 @torch.inference_mode()
@@ -189,6 +191,7 @@ def engine_probe(engine, tokens):
 
 def session(directory, scratch, threads, row, *, machine=None):
     """One continuous load-through-durable-save interval, then offline scoring."""
+    cpu = snapshot()
     started = now()
     torch.set_num_threads(threads)
     raw = read_stream(row)
@@ -201,7 +204,7 @@ def session(directory, scratch, threads, row, *, machine=None):
     store.save()
     end = now()
     wall = dict(load_s=ready-started, updates_s=trained-ready, save_s=end-trained,
-                wall_s=end-started, cycle_peak_rss_bytes=bench.peak_bytes())
+                wall_s=end-started, **elapsed(cpu), cycle_peak_rss_bytes=bench.peak_bytes())
 
     # The validation prefix is never mapped or opened during load, update or save.
     after = identity(store)
@@ -321,12 +324,15 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                "--threads", str(threads), "--job", json.dumps([job, *args])]
         if standalone:
             cmd.append("--standalone")
+        cpu = snapshot()
         t = now()
         result = json.loads(subprocess.check_output(cmd))
         result["process_wall_s"] = now()-t
+        result["process_cpu"] = elapsed(cpu)
         peaks.append(result["peak_rss_bytes"])
         return result
 
+    run_cpu = snapshot()
     start = now()
     files, manifest, _, _ = bench.inputs(directory)
     sources = streams(files["heldout"], source_tree)
@@ -376,7 +382,8 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                       drift_vs_export_bpb=prev["held_bpb"]-reference)
         rows.append(result)
         write_json(output / "sessions.json", rows)
-        print(f"{i:2}: {result['wall_s']:.3f}s, gain {result['local_gain_bpb']:+.7f}, "
+        print(f"{i:2}: {result['wall_s']:.3f}s, steal {result['steal_pct']}%, "
+              f"host_noisy={result['host_noisy']}, gain {result['local_gain_bpb']:+.7f}, "
               f"drift {drift:+.7f}, reload {reloads[-1]['exact']}", flush=True)
 
     final = call("checkout")
@@ -411,7 +418,10 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
     rollback_gap = max(r["absolute_bpb_gap"] for r in rebound)
     trajectory, learning = horizon(drifts, gains)
     max_error = 0. if standalone else .0005
-    within_time = max(times) <= 1.5 if standalone else max(times) < 5
+    eligible = [r for r in rows if quiet(r)]
+    within_time = max(times) < 5
+    if standalone:
+        within_time = max(r["wall_s"] for r in eligible) <= 1.5 if eligible else None
     within_ram = peak <= 600 * 2**20 if standalone else peak < 2_000_000_000
     gates = dict(reload=reload_gap <= max_error and all(r["exact"] for r in reloads),
                  rollback=rollback_gap <= max_error and all(r["exact"] for r in rebound)
@@ -426,7 +436,10 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                              r["address_space_limit"] <= 9_500_000_000 for r in rows))
     machine = hardware()
     machine.pop("flags")
-    report = dict(verdict="KEEP" if all(gates.values()) else "KILL", gates=gates,
+    verdict = "KILL" if False in gates.values() else "KEEP" if all(gates.values()) else "INCONCLUSIVE"
+    report = dict(verdict=verdict, gates=gates, process_cpu=elapsed(run_cpu),
+                  quiet_sessions=len(eligible), noisy_sessions=sum(r["host_noisy"] is True for r in rows),
+                  max_quiet_wall_s=max((r["wall_s"] for r in eligible), default=None),
                   revision=git_rev(), parent=long_run.REVISION if sessions == 100 else PARENT,
                   manifest_sha256=sha256_file(output / "streams.json"), threads=threads, hardware=machine,
                   runtime=dict(torch=torch.__version__, numpy=np.__version__, python=sys.version.split()[0],

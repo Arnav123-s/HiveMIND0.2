@@ -1,4 +1,4 @@
-"""Compare W13c and the W13b tip JUnit results by test identity, including collection errors."""
+"""Compare against the pinned W13c suites by test identity, including collection errors."""
 from collections import Counter
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-BASE = "a49daf49014a3f252e6ce09da876cb08a22a12be"
+BASE = "73a692ae007c14fb0b73bbde11adb60e51136fdc"
 
 
 def results(folder):
@@ -41,7 +41,12 @@ def summarize(root):
     base, final = root / "base", root / "final"
     if (base / "commit").read_text().strip() != BASE:
         raise ValueError("wrong suite base")
-    report = compare(results(base), results(final))
+    cases = results(final)
+    report = compare(results(base), cases)
+    clock = "::test_uint64_clocks_exact_through_boundary_and_resume"
+    report["uint64_exact"] = all(any(name.endswith(f"{clock}[{boundary}]") and status == "pass"
+                                     for name, status in cases.items())
+                                 for boundary in (2**24, 2**56))
     report.update(base_commit=BASE, revision=(final / "commit").read_text().strip())
     lean = []
     for folder in (base, final):

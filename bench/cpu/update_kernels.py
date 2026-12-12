@@ -91,6 +91,7 @@ class UpdateKernels:
         self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
+        self.check_forward = False
         self.frozen = {}
         self.scratch = None
         self.vote_tiles = None
@@ -283,7 +284,9 @@ class _Projection(torch.autograd.Function):
     def forward(ctx, x, weight, kernels):
         ctx.kernels = kernels
         ctx.save_for_backward(x, weight)
-        return kernels.mm(x[0], weight.T).unsqueeze(0)
+        # Full-model training has no frozen prefix to probe for exact BLAS order.
+        mm = kernels.backward_mm if kernels.check_forward else kernels.mm
+        return mm(x[0], weight.T).unsqueeze(0)
 
     @staticmethod
     def backward(ctx, grad):

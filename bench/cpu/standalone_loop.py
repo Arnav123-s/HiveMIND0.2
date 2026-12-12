@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from standalone import Standalone, limit_process
+from cpu_steal import elapsed, snapshot
 
 
 def probe(machine, data):
@@ -99,7 +100,9 @@ def main():
             for stage in ("learn", "restart", "reopen"):
                 cmd = [sys.executable, __file__, args.export, Path(tmp)/arm, "--worker", arm, stage,
                        "--threads", str(args.threads)]
+                cpu = snapshot()
                 arms[arm][stage] = json.loads(subprocess.check_output(cmd))
+                arms[arm][stage].update(elapsed(cpu))
                 print(arm, stage, arms[arm][stage]["pid"], flush=True)
         result = assess(arms)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
