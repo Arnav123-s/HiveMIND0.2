@@ -65,12 +65,13 @@ KernelSet select_backend(ExecBackend backend) {
 #if defined(HM_SCALAR_ONLY)
     // Portable build omits all vector objects.
 #elif defined(__x86_64__) || defined(__i386__)
-    case ExecBackend::AVX512: return {backend, pack_activations_avx512, gemm_avx512};
-    case ExecBackend::AVX2: return {backend, pack_activations_avx2, gemm_avx2, xnor16_avx2};
+    case ExecBackend::AVX512: return {backend, pack_activations_avx512, gemm_avx512, nullptr,
+        __builtin_cpu_supports("avx512bw") ? prefill16_avx512 : nullptr};
+    case ExecBackend::AVX2: return {backend, pack_activations_avx2, gemm_avx2, xnor16_avx2, prefill16_avx2};
 #elif defined(__aarch64__) || defined(__arm__)
     case ExecBackend::NEON: return {backend, pack_activations_scalar, gemm_neon};
 #endif
-    default: return {ExecBackend::Scalar, pack_activations_scalar, gemm_scalar};
+    default: return {ExecBackend::Scalar, pack_activations_scalar, gemm_scalar, nullptr, prefill16_scalar};
     }
 }
 

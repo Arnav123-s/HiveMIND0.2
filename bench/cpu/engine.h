@@ -95,7 +95,7 @@ private:
                            double* total_nll_out, std::string* logits_sha);
     void qlinear_decode(const BinaryLinearLayer& layer, const float* x, float* y);
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,
-                         std::size_t m, float* y);
+                         std::size_t m, float* y, bool prefill = true);
     void layernorm_forward(const LayerNormParams& ln, const float* x,
                            std::size_t m, float* y) const;
 

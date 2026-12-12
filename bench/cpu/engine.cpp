@@ -10,6 +10,11 @@
 #include <sstream>
 #include <stdexcept>
 
+#ifdef HM_CHECK_PREFILL
+void check_prefill_chunk(const BinaryLinearLayer&, const float*, std::size_t,
+                         const TokenQuantMeta*, const std::uint32_t*, int);
+#endif
+
 namespace {
 
 // Compact self-contained SHA-256 implementation for verifying p3_packed_weights.bin.
@@ -568,7 +573,7 @@ bool BinaryTransformerEngine::using_subset_sum() const {
 void BinaryTransformerEngine::qlinear_decode(const BinaryLinearLayer& layer,
                                               const float* x, float* y) {
     if (!using_subset_sum()) {
-        qlinear_forward(layer, x, 1, y);
+        qlinear_forward(layer, x, 1, y, false);
         return;
     }
     // Reuse the GEMM output scratch for a single exact integer dot per row.
@@ -585,11 +590,12 @@ void BinaryTransformerEngine::qlinear_decode(const BinaryLinearLayer& layer,
 
 void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
                                               const float* x, std::size_t m,
-                                              float* y) {
+                                              float* y, bool prefill) {
     const std::size_t n = layer.out_features;
     const std::size_t k = layer.in_features;
     const int P = cfg_.bitplanes;
 
+    const bool tiled = prefill && P == 16 && k <= 32768 && kernels_.prefill16;
     const bool fused = P == 16 && kernels_.xnor16 && !layer.xnor16_weights.empty();
 
     for (std::size_t m0 = 0; m0 < m; m0 += MAX_CHUNK_M) {
@@ -598,20 +604,31 @@ void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
         float* yc = y + m0 * n;
         const std::size_t rows_bp = mc * static_cast<std::size_t>(P);
 
-        kernels_.pack(xc, mc, k, P, ws_packed_a_.data(), ws_meta_.data(), cfg_.num_threads);
-        if (fused) {
-            kernels_.xnor16(ws_packed_a_.data(), layer.xnor16_weights.data(), layer.row_popcnt.data(),
-                            ws_gemm_c_.data(), mc, n, k, cfg_.num_threads);
+        if (tiled) {
+            // Borrow the bit-plane buffers. One centered value consumes the
+            // same 16 bits as its planes, and each result needs only one word.
+            pack_prefill16(xc, mc, k, ws_packed_a_.data(), ws_meta_.data(), cfg_.num_threads);
+            kernels_.prefill16(ws_packed_a_.data(), layer.packed_b.data(), layer.row_popcnt.data(),
+                               ws_gemm_c_.data(), mc, n, k, cfg_.num_threads);
+#ifdef HM_CHECK_PREFILL
+            check_prefill_chunk(layer, xc, mc, ws_meta_.data(), ws_gemm_c_.data(), cfg_.num_threads);
+#endif
         } else {
-            kernels_.gemm(ws_packed_a_.data(), layer.packed_b.data(), ws_gemm_c_.data(),
-                          rows_bp, n, k, cfg_.num_threads);
+            kernels_.pack(xc, mc, k, P, ws_packed_a_.data(), ws_meta_.data(), cfg_.num_threads);
+            if (fused) {
+                kernels_.xnor16(ws_packed_a_.data(), layer.xnor16_weights.data(), layer.row_popcnt.data(),
+                                ws_gemm_c_.data(), mc, n, k, cfg_.num_threads);
+            } else {
+                kernels_.gemm(ws_packed_a_.data(), layer.packed_b.data(), ws_gemm_c_.data(),
+                              rows_bp, n, k, cfg_.num_threads);
+            }
         }
 
         auto reconstruct_range = [&](std::size_t tok, std::size_t r_begin, std::size_t r_end) {
             const double xmin = ws_meta_[tok].xmin;
             const double delta = ws_meta_[tok].delta;
             const double s_tilde = ws_meta_[tok].s_tilde;
-            const auto planes = fused ? 1 : P;
+            const auto planes = tiled || fused ? 1 : P;
             const std::uint32_t* c_base = ws_gemm_c_.data() + tok * planes * n;
             float* yt = yc + tok * n;
 

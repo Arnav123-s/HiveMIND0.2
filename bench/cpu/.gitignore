@@ -6,3 +6,5 @@
 /check_hm_cpu
 /libengine_b.so
 /check_subset
+/check_prefill
+/replay_prefill

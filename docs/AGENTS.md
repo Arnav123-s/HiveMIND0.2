@@ -383,3 +383,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 09:47 S: claim S-W13c. Fix standalone autotuner probing and choice, rerun the P3b gates against a49daf4.
 
 - 2026-12-12 17:40 S: claim S-W13d. Integrate opt-in guarded full-48, wire the local laptop runner and qualify P3b with measured steal against 73a692a.
+
+- 2026-12-12 21:55 S: claim S-W23. Tile fixed-point prefill from c558b5c and check raw counts, both training modes and paired quiet trials.

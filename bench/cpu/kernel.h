@@ -66,11 +66,17 @@ void xnor16_avx2(const std::uint64_t* a, const std::uint8_t* weights,
                  std::size_t m, std::size_t n, std::size_t k, int threads);
 std::vector<std::uint8_t> pack_xnor16_weights(const Words& b, std::size_t n, std::size_t k);
 
+using Prefill16 = void(const std::uint64_t* a, const std::uint64_t* packed_b,
+                       const std::uint32_t* row_popcnt, std::uint32_t* out,
+                       std::size_t m, std::size_t n, std::size_t k, int threads);
+Prefill16 prefill16_scalar, prefill16_avx2, prefill16_avx512;
+
 struct KernelSet {
     ExecBackend backend;
     decltype(&pack_activations_scalar) pack;
     decltype(&gemm_scalar) gemm;
     decltype(&xnor16_avx2) xnor16 = nullptr;
+    Prefill16* prefill16 = nullptr;
 };
 
 bool backend_available(ExecBackend backend);
@@ -84,3 +90,9 @@ constexpr std::size_t LUT_ROWS = 128;
 TokenQuantMeta subset_sum_avx512(const float* x, const std::uint32_t* weights,
                                  std::size_t k, std::size_t n, int bitplanes,
                                  std::uint32_t* tables, std::uint32_t* sums, int threads);
+
+// 16-plane prefill only. Four centered int16 activations per word, no
+// padding. Read the existing NR x KB weights and emit a single raw dot per
+// token/output. K is a positive multiple of 64, at most 32768.
+void pack_prefill16(const float* x, std::size_t m, std::size_t k, std::uint64_t* a,
+                    TokenQuantMeta* meta, int threads);

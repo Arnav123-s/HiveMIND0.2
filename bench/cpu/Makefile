@@ -10,13 +10,16 @@ else
 OMPFLAGS ?= -fopenmp
 endif
 
-KERNELS = dispatch.o kernel_scalar.o
+KERNELS = dispatch.o kernel_scalar.o prefill.o
 # AVX512=0 retains W11's portable, vector-free test build.
 ifeq ($(AVX512),0)
 dispatch.o: ISA = -DHM_SCALAR_ONLY
 else
 ifneq (,$(filter x86_64 i386 i486 i586 i686,$(ARCH)))
-KERNELS += kernel.o kernel_avx2.o pack_avx2.o xnor16_avx2.o
+KERNELS += kernel.o kernel_avx2.o pack_avx2.o xnor16_avx2.o prefill_avx2.o prefill_avx512.o
+prefill_avx2.o prefill_avx512.o: prefill_simd.inc
+prefill_avx2.o: ISA = -mavx2
+prefill_avx512.o: ISA = -mavx512f -mavx512bw
 kernel.o: ISA = -mavx512f -mavx512vpopcntdq
 kernel_avx2.o pack_avx2.o xnor16_avx2.o: ISA = -mavx2
 else ifneq (,$(filter aarch64 arm%,$(ARCH)))
@@ -66,7 +69,7 @@ check-device: test_device_plan binary_engine
 	python3 -m pytest -q test_device_plan.py
 
 clean:
-	rm -f check_subset engine_abi.o $(KERNELS) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
+	rm -f replay_prefill engine_checked.o check_prefill check_subset engine_abi.o $(KERNELS) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
 
 # S-W10 updater with runtime ISA dispatch.
 MACHINE := $(shell $(CXX) -dumpmachine)
@@ -104,3 +107,17 @@ check_subset: check_subset.cpp $(ENGINE_B)
 
 subset-check check-subset: check_subset
 	OMP_WAIT_POLICY=PASSIVE python3 check_subset.py
+
+
+.PHONY: prefill-check
+check_prefill: check_prefill.cpp $(KERNELS)
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -ffp-contract=off $^ -o $@
+
+prefill-check: check_prefill
+	./check_prefill
+
+engine_checked.o: engine.cpp engine.h device_plan.h native_workspace.h kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -ffp-contract=off -DHM_CHECK_PREFILL -c $< -o $@
+
+replay_prefill: replay_prefill.cpp engine_checked.o device_plan.o $(KERNELS)
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -ffp-contract=off $^ -o $@
