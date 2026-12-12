@@ -1,0 +1,26 @@
+{
+  "book": "Emma",
+  "groups": {
+    "both": {
+      "count": 103976,
+      "sum_alpha_sq": 4919.650329990671,
+      "sum_relative_sq": 103649.94333869332
+    },
+    "control_only": {
+      "count": 2494,
+      "sum_alpha_sq": 153.49835835015824,
+      "sum_relative_sq": 3182.293840914659
+    },
+    "k21_only": {
+      "count": 2750,
+      "sum_alpha_sq": 99.34327008641708,
+      "sum_relative_sq": 2034.329152193262
+    }
+  },
+  "scored": false,
+  "seed": 977,
+  "source_sha256": "24382d46526db303e3a4a3773e21cf1bfa009d713a00636066be94f908254f96",
+  "steps": 128,
+  "stock_flips": 106470,
+  "stock_switches": "74b6d4002517bdfc5a7e986ab3515d43e12fc8f45aefb99e758eb0e80f8e752a"
+}

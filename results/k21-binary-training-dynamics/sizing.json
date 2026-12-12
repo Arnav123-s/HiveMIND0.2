@@ -1,0 +1,260 @@
+{
+  "aggregate_cpu_s": 0.055799000000000015,
+  "context": {
+    "core": 0,
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "files": {
+      "adapted.py": "c86f585845af598d4ae50981b62cac631abe3f7536fcdd2ee436aa9114b58f3e",
+      "checks.py": "b7167846a1a385be4b5e219fb24640641cf581ede1527bbb0089d6957619c0e3",
+      "core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+      "decision.py": "4e37cb821ed7e5099cbdbfd1e72ccf817890d85d6f1a4b39194443a583751761",
+      "dynamics.py": "414d4e4c5d6cd96b1951350b061f093b7873e36fa2d96b6c8934a8919fab06fb",
+      "k13/__init__.py": "7b918e6a404ac22b2c102bd5e52bdfb171b7eacdd45f49fdd732ee3d5b175e72",
+      "k13/config.py": "6061bb6ded54920211c950d9d6eddf8c2e47f9e32daceffe1fefda91986ceab3",
+      "k13/data.py": "0d03bcdaba8a47a1f4899832c0c2e51199b01a819acba24dee9b36673dbeeb99",
+      "k13/verdict.py": "9866c930e331bef2dff81c3bbfa573ffa80cfb7fd44c579696128d6d2c87dd3e",
+      "k21-binary-training-dynamics.md": "67d4b3592126deeaa20cc17a92dfbb499fa0236c68fa1ec27832fc185b5911a7",
+      "model.py": "267ac662e5de22afd917373004dc1e48b2cdf934f940370cd6e72084e559f659",
+      "oracle.py": "f44ff016577e6a369d9082ef9e89f32137e6bc11c9a28c2977b3f614c6ac17f6",
+      "pairs.py": "a827a07cd63e72425c67fc9a5f799bf1942f221b3b8931db06e1ef2e27d0a9ee",
+      "preflight.py": "0839aced2305d15bdbf47478e1a4c6a3f42f4e01c0e799534d07d3b345c38486",
+      "protocol.py": "fdc9922f1a3cf7172726eafcfabd08c15b7d60e30b81b7a270ad260003824f34",
+      "run.py": "1d5b589178378c5b61a140997885577a811e3f8b759aa3c1bd8099c4f00f7c10",
+      "sources.py": "a89c391cddaa4ac04a8062d0de2c50b1277a6722e78f4c775b9141da74d9654b",
+      "test_decision.py": "4de36bb4eab546ddef4ef492db7edb0e754df8e9554e442c4649ef1cd4c96f73",
+      "test_protocol.py": "7fb9ab7fc30e765f4a727bcd4be92a5f45ec7d3f1ba1cd4b2d8b368eb2e5ec45",
+      "train.py": "7a82aa16e3a8aed1ef8e97e6f13e59964b951975c3108f457108390b037e4521",
+      "width.py": "ea383e9c1260163bc29ed9e954e1d3c89b87aab86fa99e722d55756e526b624a",
+      "worker.py": "a37b0c7cb87a5e4c14989b33e484370144962f6aaf55d7fd7cc4f16976d53683"
+    },
+    "gpu": 0,
+    "protocol": "K21/64",
+    "python": "3.13.5",
+    "source_sha256": "24382d46526db303e3a4a3773e21cf1bfa009d713a00636066be94f908254f96",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PLAN",
+  "result": {
+    "arm_cpu_limit_s": 100,
+    "batch": 16,
+    "batches": {
+      "A": "9c560f0934484fab785a989a87db44de161b7192df29f5ed6576aadf3b244e04",
+      "B": "6ff7a158ff73b0edc0a88cda5a5dc4ac45cfa19d6db1b653bc72ba399c133c82"
+    },
+    "context": 64,
+    "cpu_limit_s": 5400,
+    "extra_bytes_lte": 16777216,
+    "gpu": 0,
+    "ordering": "ABBA by pair and within pair for training and forward blocks",
+    "pair_wall_limit_s": 170,
+    "panel_rows": 256,
+    "panel_start": 408005,
+    "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+    "peak_bytes_lt": 10000000000,
+    "power": {
+      "a_upper_lte": 0.02,
+      "boundary_probability": 0.050000000000000024,
+      "df": 23,
+      "each_guard_at_zero": 0.9996008186389511,
+      "excess_enforced_if": "mean final A penalty > 0",
+      "half_width": 0.006647008652135505,
+      "joint_pass_lower_at_040_zero_a": 0.8033497706742839,
+      "kill_at_000": 0.9823766342539746,
+      "kill_at_005": 0.8041481333963815,
+      "kill_upper_lt": 0.015,
+      "n": 24,
+      "paired_sd": 0.019,
+      "pass_at_040": 0.8041481333963817,
+      "pass_at_045": 0.9823766342539746,
+      "pass_lower_gte": 0.03,
+      "t95": 1.713871527747048
+    },
+    "primary": "B after B, control minus K21 bpb",
+    "ratios_lte": 1.08,
+    "schedule": [
+      [
+        2101,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2102,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2103,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2104,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2105,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2106,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2107,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2108,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2109,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2110,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2111,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2112,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2113,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2114,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2115,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2116,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2117,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2118,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2119,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2120,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2121,
+        [
+          "control",
+          "k21"
+        ]
+      ],
+      [
+        2122,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2123,
+        [
+          "k21",
+          "control"
+        ]
+      ],
+      [
+        2124,
+        [
+          "control",
+          "k21"
+        ]
+      ]
+    ],
+    "steps_per_book": 384,
+    "targets_per_row": 64,
+    "wall_limit_s": 4200
+  },
+  "sha256": "66d5fc790c64be647edd43934423b9b7ad4499353385a962210bc104e4f1c931",
+  "started": "2026-12-12T05:20:17.745038+00:00",
+  "status": "PASS",
+  "wall_s": 0.055239739999990434
+}
