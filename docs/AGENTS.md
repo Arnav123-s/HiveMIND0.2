@@ -374,3 +374,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 22:49 S: S-W11 KEEP on Engine B at c6a3542. On 1, 2 and 4 cloud CPU cores every choice reached at least 95.32% of the fastest fixed median. All 32 P3b hashes matched on every path. Peak RSS was 79.95 MiB and tuning took at most 1.5161 s. See results/speed/w11/verdict.md.
 
 - 2026-12-12 03:00 S: claim S-W13 standalone. Verify the combined W2b, W11, W9b and W10 paths on cloud CPU, including 100 fresh sessions.
+
+- 2026-12-12 21:04 UTC K: claim K26. Wire opt-in K20c and K24 to standalone from 1e560f9 and verify exact recovery, clock boundaries, CPU memory and unchanged L3 controls.
