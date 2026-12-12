@@ -5,6 +5,7 @@ from time import process_time
 import torch
 from torch.nn import functional as F
 
+from .. import train
 from .attribution import FarShuffle, reach
 from .data import BATCH, BURN, CTX, load_data
 from .measure import Timer, digest, identity
@@ -15,15 +16,18 @@ SEEDS = tuple(range(22001, 22321, 10))
 UPDATES = 128  # per book, first third of each pinned K20 stream
 
 
+def late_losses(logits, w):
+    y = w[:, BURN + 1:]
+    loss = F.cross_entropy(logits[:, BURN:].double().transpose(1, 2), y, reduction="none")
+    return (loss.mean(1) / math.log(2.)).tolist()
+
+
 @torch.no_grad()
 def score(model, rows):
     """Unweighted late conditional next-byte CE in bits; preserve row scores."""
     scores = []
     for w in rows.split(BATCH):
-        logits = model(w[:, :-1])[:, BURN:]
-        y = w[:, BURN + 1:]
-        losses = F.cross_entropy(logits.double().transpose(1, 2), y, reduction="none")
-        scores.extend((losses.mean(1) / math.log(2.)).tolist())
+        scores.extend(late_losses(model(w[:, :-1]), w))
     if len(scores) != len(rows) or any(not 0 < b < math.inf for b in scores):
         raise ValueError("invalid panel")
     return scores
@@ -36,23 +40,38 @@ def intervene(model, tr, initial, panel, intact):
     if model.span is not None:
         raise ValueError("diagnostics started from a modified model")
     out = dict(changes=[int(b.sum()) for b in (bits != initial).chunk(2)])
+    # No intervention precedes the last block. Reuse only the invariant
+    # prefix of this single row pair, discarding it before the next pair.
+    def record(label, h, read=None):
+        if read is not None:
+            h = h + 3. * torch.cat((read, read), dim=-1)
+        logits = F.linear(model.lnf(model.blocks[-1](h, rope)), model.tok.weight)
+        out.setdefault(label, []).extend(late_losses(logits, w))
+
+    weights = [(name, tr.alpha[-1][:, None] * state.float() + tr.beta[-1][:, None])
+               for name, state in (("trained", bits), ("reset", initial),
+                                   ("rotated", bits.roll(1, dims=1)))]
     try:
-        for name, state in (("trained", bits), ("reset", initial),
-                            ("rotated", bits.roll(1, dims=1))):
-            tr.bits[-1] = state
-            tr.install()
-            model.span = None
-            out[name] = intact if name == "trained" else score(model, panel)
-            if name != "rotated":
-                out[name + "_far_shuffle"] = score(FarShuffle(model), panel)
-            model.span = 128
-            out[name + "_near"] = score(model, panel)
-        model.span = 0
-        out["off"] = score(model, panel)
+        for w in panel.split(BATCH):
+            x = w[:, :-1]
+            h = model.tok(x)
+            rope = train.rotary_tables(x.size(1), model.d // model.heads, x.device)
+            for layer in model.blocks[:-1]:
+                h = layer(h, rope)
+            record("off", h)
+            for name, weight in weights:
+                model.memory.weight.copy_(weight)
+                model.span = None
+                record(name, h, model.read(x))
+                if name != "rotated":
+                    record(name + "_far_shuffle", h, FarShuffle(model).read(x))
+                model.span = 128
+                record(name + "_near", h, model.read(x))
     finally:
         model.span = None
-        tr.bits[-1] = bits
         tr.install()
+    if out["trained"] != intact:
+        raise RuntimeError("cached diagnostic differs from intact primary")
     if score(model, panel[:BATCH]) != intact[:BATCH]:
         raise RuntimeError("diagnostic failed to restore the trained state")
     return out

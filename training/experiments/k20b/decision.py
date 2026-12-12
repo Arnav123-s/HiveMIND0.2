@@ -40,6 +40,7 @@ def validate(pair, cpus, index, *, pilot=False, scale=False):
           r["peak_bytes"] == r["parent_peak_bytes"] + sum(r[k]["peak_bytes"] for k in ARMS)
           and r["swap_bytes"] == 0 and all(positive(r[x]) for x in ("wall_s", "cpu_s", "polls")),
           "resource accounting")
+    check(sum(r[k]["cpu_s"] for k in ARMS) <= r["cpu_s"] + 1e-6, "worker CPU exceeds total")
     for side, key in enumerate(ARMS):
         a, meta = pair[key], r[key]
         lane = (side + index) % 2
@@ -77,7 +78,8 @@ def validate(pair, cpus, index, *, pilot=False, scale=False):
             diag = a["ablation"]
             vector(diag["changes"], 2)
             check(diag["trained"] == a["b_c"], "wrong intact reference")
-            for label in ("trained_near", "trained_far_shuffle", "reset_far_shuffle", "reset", "reset_near", "rotated", "rotated_near", "off"):
+            for label in ("trained_near", "trained_far_shuffle", "reset_far_shuffle",
+                          "reset", "reset_near", "rotated", "rotated_near", "off"):
                 vector(diag[label], 2*n)
     for field in ("initial", "rng"):
         check(pair["control"][field] == pair["treatment"][field], "unmatched " + field)

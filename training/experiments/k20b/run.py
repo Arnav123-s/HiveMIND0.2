@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import platform
 import subprocess
-import sys
+import resource
+import time
 
 import numpy as np
 import torch
@@ -66,6 +67,10 @@ def get(folder, name, plan_hash):
 
 def verify_scale(pair, native, cpus):
     decision.validate(pair, cpus, 0, scale=True)
+    check(set(native["hashes"]) == set(packed.FILES)
+          and all(decision.sha(x) for x in native["hashes"].values())
+          and native["gap_bpb"] == abs(native["scalar_bpb"] - native["dense_bpb"]),
+          "native hash manifest or bpb mismatch")
     check(native["backend"] == "Engine B scalar" and native["bitplanes"] == 16 and
           native["threads"] == 1 and native["hashes"] == pair["treatment"]["files"]
           and native["bit_exact_rows"] == 512 and 0 < native["peak_bytes"] < 2_000_000_000
@@ -73,6 +78,19 @@ def verify_scale(pair, native, cpus):
           "packed scalability check")
     return dict(step=decision.costs([pair], "step_ns"), forward=decision.costs([pair], "forward_ns"),
                 peak_bytes=pair["resources"]["peak_bytes"])
+
+
+def admit(prior):
+    check(prior["pilot"]["pilot_cost_and_loss"] and
+          max(prior["scale"]["step"][k] for k in ("mean_ratio", "mean_of_ratios")) <= decision.COST,
+          "failed pilot or scale")
+    projected = prior["projected"]
+    check(projected["cpu_s"] <= LIMIT_CPU and projected["wall_s"] <= LIMIT_WALL, "projection")
+
+
+def totals():
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time() + children.ru_utime + children.ru_stime, time.monotonic()
 
 
 def verify(folder, config, *, include_screen=False):
@@ -88,10 +106,14 @@ def verify(folder, config, *, include_screen=False):
     projected = {k: 60 + 32 * 1.25 * (local[k] + extra) for k in ("cpu_s", "wall_s")}
     result = dict(plan=p, scale=scales, pilot=local, projected=projected)
     if include_screen:
+        admit(result)
         pairs = [get(folder, f"pair-{s}", p) for s in pilot.SEEDS]
         result["screen"] = decision.summarize(pairs, cpus)
-        check(result["screen"]["cpu_s"] < LIMIT_CPU and result["screen"]["wall_s"] < LIMIT_WALL,
-              "screen budget exceeded")
+        total = get(folder, "totals", p)
+        for field, limit in (("cpu_s", LIMIT_CPU), ("wall_s", LIMIT_WALL)):
+            check(result["screen"][field] <= total[field] + 1e-4 and total[field] <= limit,
+                  "screen budget exceeded or incomplete clock")
+        result["totals"] = total
     return result
 
 
@@ -129,21 +151,18 @@ def main():
         put(folder, "pilot", pair, p)
         print(json.dumps(decision.summarize([pair], cpus, pilot=True), indent=2))
     else:
-        prior = verify(folder, config)
-        check(prior["pilot"]["pilot_cost_and_loss"] and
-              max(prior["scale"]["step"][k] for k in ("mean_ratio", "mean_of_ratios")) <= decision.COST,
-              "failed pilot or scale")
-        projected = prior["projected"]
-        check(projected["cpu_s"] <= LIMIT_CPU and projected["wall_s"] <= LIMIT_WALL, "projection")
+        admit(verify(folder, config))
         check(not list(folder.glob("pair-*.json")), "screen already started")
-        cpu, wall = LIMIT_CPU, LIMIT_WALL
+        cpu0, wall0 = totals()
         for index, seed in enumerate(pilot.SEEDS):
+            cpu, wall = totals()
             pair = lanes.run_pair(pilot.worker, seed, index, cpus, dict(common, pilot=False),
-                                  timeout=min(wall, 600), cpu_budget=cpu)
+                                  timeout=min(LIMIT_WALL - (wall-wall0), 600),
+                                  cpu_budget=LIMIT_CPU - (cpu-cpu0))
             put(folder, f"pair-{seed}", pair, p)
             decision.validate(pair, cpus, index)
-            cpu -= pair["resources"]["cpu_s"]
-            wall -= pair["resources"]["wall_s"]
+        cpu, wall = totals()
+        put(folder, "totals", dict(cpu_s=cpu-cpu0, wall_s=wall-wall0), p)
         print(json.dumps(verify(folder, config, include_screen=True), indent=2))
 
 

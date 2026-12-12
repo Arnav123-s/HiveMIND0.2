@@ -34,3 +34,23 @@ def test_intervention_restores_every_tensor():
     d = intervene(m, t, 1 - t.bits[-1], w, intact)
     assert d["trained"] == score(m, w) and d["reset"] != d["trained"]
     assert m.span is None and all(torch.equal(a, b) for a, b in zip(state, m.parameters(), strict=True))
+
+
+@torch.no_grad()
+def test_cached_interventions_match_every_uncached_score():
+    m, tr = start(81, True)
+    rows = torch.randint(256, (4, 513))
+    trained = tr.bits[-1]
+    reset = 1 - trained
+    result = intervene(m, tr, reset, rows, score(m, rows))
+    for name, state in (("trained", trained), ("reset", reset), ("rotated", trained.roll(1, dims=1))):
+        tr.bits[-1] = state
+        tr.install()
+        m.span = None
+        assert result[name] == score(m, rows)
+        if name != "rotated":
+            assert result[name + "_far_shuffle"] == score(FarShuffle(m), rows)
+        m.span = 128
+        assert result[name + "_near"] == score(m, rows)
+        m.span = 0
+        assert result["off"] == score(m, rows)

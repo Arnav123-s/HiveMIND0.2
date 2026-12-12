@@ -25,3 +25,17 @@ def test_receipt_binding_and_one_write(tmp_path):
         run.get(tmp_path, "pilot", p)
     with pytest.raises(ValueError):
         run.key(dict(cost=float("nan")))
+
+
+def test_screen_admission_is_strict():
+    result = dict(scale=dict(step=dict(mean_ratio=1.08, mean_of_ratios=1.08)),
+                  pilot=dict(pilot_cost_and_loss=True),
+                  projected=dict(cpu_s=run.LIMIT_CPU, wall_s=run.LIMIT_WALL))
+    run.admit(result)
+    result["projected"]["cpu_s"] += 1
+    with pytest.raises(ValueError, match="projection"):
+        run.admit(result)
+    result["projected"]["cpu_s"] -= 1
+    result["scale"]["step"]["mean_of_ratios"] += .001
+    with pytest.raises(ValueError, match="scale"):
+        run.admit(result)
