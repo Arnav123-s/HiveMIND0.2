@@ -1,0 +1,167 @@
+{
+  "aggregate_cpu_s": 253.44020799999998,
+  "context": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "gpu": 0,
+    "protocol": "K17/text-v2",
+    "python": "3.13.5",
+    "reference": "876f661e2803e453afc3a9707820493f206f304e",
+    "source_sha256": "0a6de414790dc3b7ee49bcc57e4f5a62634ef151f2d9bd16f4310afeb1f382d0",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PREFLIGHT",
+  "result": {
+    "cpp_engine": {
+      "backend": "scalar",
+      "causal": true,
+      "control": {
+        "peak_bytes": 82292736,
+        "swap_bytes": 0
+      },
+      "control_s": 4.273878003,
+      "exact_cache": true,
+      "max_error_L1": 0,
+      "max_error_L40": 0,
+      "ratio": 1.0025347001,
+      "rope_sha256": "8b2fe4fc09804e14552cccb436330944bc0f1d8b84ad7d30a36652167f30fc76",
+      "runs": 2,
+      "tokens_per_run": 256,
+      "treatment": {
+        "peak_bytes": 82309120,
+        "swap_bytes": 0
+      },
+      "treatment_s": 4.284711002
+    },
+    "full": {
+      "allocator_increment": -6704,
+      "control": {
+        "allocator_sample_peak": 1832057232,
+        "checkpoint_sha256": "f46b56c073a4db79648141f616c074fe06044979c4595f732326a909e3cf20ce",
+        "peak_bytes": 1996451840,
+        "step_seconds": [
+          17.907817411999986,
+          19.631409839999947,
+          19.193271819000074,
+          19.860234514000012,
+          18.811543047999976
+        ],
+        "swap_bytes": 0,
+        "treatment": false
+      },
+      "ram_increment": -40960,
+      "ratio": 1.0122328003123935,
+      "treatment": {
+        "allocator_sample_peak": 1832050528,
+        "peak_bytes": 1996410880,
+        "step_seconds": [
+          18.712507538999944,
+          18.91291267700001,
+          19.49584684599995,
+          19.210416609999925,
+          20.239654426000016
+        ],
+        "swap_bytes": 0,
+        "treatment": true
+      }
+    },
+    "pilots": [
+      {
+        "batches": "6ebca48ffe9ec74ffe529cf6e7fc11321346aaf7e48474f1946ac568b29b9e5a",
+        "initial": "46f0f11d21fe78221fd88daba139aec63343ef83e02f1639af17dc889f61ce69",
+        "loop_s": 3.2448914169999625,
+        "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+        "peak_bytes": 311513088,
+        "steps": 128,
+        "swap_bytes": 0,
+        "treatment": false,
+        "wall_s": 5.444974305000073
+      },
+      {
+        "batches": "6ebca48ffe9ec74ffe529cf6e7fc11321346aaf7e48474f1946ac568b29b9e5a",
+        "initial": "46f0f11d21fe78221fd88daba139aec63343ef83e02f1639af17dc889f61ce69",
+        "loop_s": 3.249660833000007,
+        "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+        "peak_bytes": 311001088,
+        "steps": 128,
+        "swap_bytes": 0,
+        "treatment": true,
+        "wall_s": 5.24238267599992
+      }
+    ],
+    "projection": {
+      "cpu_h": 0.11833333333333333,
+      "cpu_s": 426,
+      "gpu": 0,
+      "jobs": 2,
+      "peak_bytes": 891461632,
+      "per_arm_s": 33,
+      "wall_s": 228
+    },
+    "python_engine": {
+      "backend": "avx512",
+      "causal": true,
+      "exact_cache": true,
+      "max_error_L1": 2.86102294921875e-06,
+      "max_error_L40": 2.384185791015625e-06,
+      "rope_sha256": "8b2fe4fc09804e14552cccb436330944bc0f1d8b84ad7d30a36652167f30fc76"
+    },
+    "unit": {
+      "A_reserve_sha256": "c9ba1041d3ea675a491343c26aae474390d8eee36588d94698079107aa9f0b05",
+      "B_reserve_sha256": "8a15b34fc9d2eef991c0f8bee9f1659860d0463cfda457607748cd23fa1779e3",
+      "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+      "off_step30": "e30cac335c4f2a5d5aecf1c6d128e99ed3635e6dd9adf0ab9699388556894571",
+      "on_step30": "8dd0302dcde362ca36d4add055528435788d3ae15ef6519c9d6e402f2cb0fe91",
+      "small": {
+        "peak_bytes": 346542080,
+        "ratios": {
+          "forward": 1.0061310964829129,
+          "text": 0.9967538637437422
+        },
+        "seconds": {
+          "forward": [
+            2.4037767209999856,
+            2.4185145079998165
+          ],
+          "text": [
+            3.1562871030001816,
+            3.1460413649999737
+          ]
+        },
+        "swap_bytes": 0
+      },
+      "tests": [
+        "test_boundaries",
+        "test_broken_pairs",
+        "test_caps",
+        "test_causality",
+        "test_corrupt_corpus",
+        "test_frequencies_and_offsets",
+        "test_frozen_lines",
+        "test_lane_order",
+        "test_off_and_resume",
+        "test_on_and_resume",
+        "test_only_rotary_changes",
+        "test_plain_bpb_no_update",
+        "test_projection",
+        "test_receipts",
+        "test_schedule",
+        "test_small_costs",
+        "test_sole_endpoint"
+      ]
+    }
+  },
+  "sha256": "7ca4c60b23ca58593f9dafce81ca395081b10f572c27d9ac3cad25b1356a5f60",
+  "started": "2026-12-12T03:08:11.063154+00:00",
+  "status": "PASS",
+  "wall_s": 253.75401799999997
+}

@@ -1,0 +1,53 @@
+{
+  "aggregate_cpu_s": 0.03980999999999999,
+  "context": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "gpu": 0,
+    "protocol": "K17/text-v2",
+    "python": "3.13.5",
+    "reference": "876f661e2803e453afc3a9707820493f206f304e",
+    "source_sha256": "0a6de414790dc3b7ee49bcc57e4f5a62634ef151f2d9bd16f4310afeb1f382d0",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.5.5",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PLAN",
+  "result": {
+    "batches": {
+      "A": "9c560f0934484fab785a989a87db44de161b7192df29f5ed6576aadf3b244e04",
+      "B": "6ff7a158ff73b0edc0a88cda5a5dc4ac45cfa19d6db1b653bc72ba399c133c82"
+    },
+    "cpu_limit_s": 5400,
+    "extra_bytes_lte": 16777216,
+    "gpu": 0,
+    "kill_upper_lt": 0.015,
+    "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+    "pass_lower_gte": 0.03,
+    "peak_bytes_lt": 10000000000,
+    "primary": "B_after_B control minus treatment",
+    "ratios_lte": 1.08,
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606
+    ],
+    "t95": 2.0150483733330233,
+    "timeout_s": 360,
+    "wall_limit_s": 4200
+  },
+  "sha256": "ec7125a3fe434e835a641eab6e97b266aabc54381b13ccbddc58812d14a96d50",
+  "started": "2026-12-12T03:12:24.856808+00:00",
+  "status": "PASS",
+  "wall_s": 0.0396646059999739
+}

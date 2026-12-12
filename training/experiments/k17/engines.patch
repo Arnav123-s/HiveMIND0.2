@@ -1,0 +1,41 @@
+--- a/cpp/engine.h
++++ b/cpp/engine.h
+@@ -59,3 +59,5 @@
+     void reset_kv_cache();
+-
++    std::vector<float> rotary_data() const;
++    void set_rotary(const std::vector<float>& tables);
++
+     // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).
+--- a/cpp/engine.cpp
++++ b/cpp/engine.cpp
+@@ -385,3 +385,17 @@
+ }
+-
++
++std::vector<float> BinaryTransformerEngine::rotary_data() const {
++    auto data = rope_cos_;
++    data.insert(data.end(), rope_sin_.begin(), rope_sin_.end());
++    return data;
++}
++
++void BinaryTransformerEngine::set_rotary(const std::vector<float>& tables) {
++    const auto n = rope_cos_.size();
++    if (n == 0 || tables.size() != 2 * n) throw std::runtime_error("bad table size");
++    std::copy_n(tables.begin(), n, rope_cos_.begin());
++    std::copy_n(tables.begin() + n, n, rope_sin_.begin());
++    reset_kv_cache();
++}
++
+ void BinaryTransformerEngine::reset_kv_cache() {
+--- a/python/p3_engine.py
++++ b/python/p3_engine.py
+@@ -258,2 +258,3 @@
+         self.config = config
++        self.rotary_tables = _rotary_tables
+         self.meta, self.layers = _read_binary(packed_path, scales_path, config, verify_p3=verify_p3,
+@@ -322,3 +323,3 @@
+         h = F.embedding(tok, self.shared["tok.weight"])
+-        cos,sin = _rotary_tables(t, hd, offset)
++        cos,sin = self.rotary_tables(t, hd, offset=offset)
+         out_cache = []
