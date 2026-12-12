@@ -34,21 +34,21 @@ $$y_r = \alpha_r \left(x_{\min} N_r + \Delta \sum_{b=0}^{P-1} 2^b C_{b, r}\right
 `num_threads = 0`, and `ram_cap_bytes = 9'500'000'000` (decimal bytes).
 Read `engine.plan().decode` and `engine.plan().prefill` for the selected settings.
 
-* The portable resolver checks CPU features, OSXSAVE and enabled XMM/YMM/ZMM
-  state before entering the separately compiled AVX-512F + VPOPCNTDQ object.
-  Otherwise it selects the scalar kernel, which uses POPCNT where available
-  and software popcount elsewhere. Forced unsupported AVX-512 fails early.
-  A clean build with `make AVX512=0` exercises the vector-free implementation.
+* The portable resolver checks for usable AVX-512 VPOPCNTDQ, AVX2 and
+  NEON implementations before entering ISA-specific objects. It always
+  supports scalar. Unsupported forces fail before model loading. A clean
+  build with `make AVX512=0` exercises the vector-free implementation.
 * On Linux the worker limit counts distinct thread-sibling sets within the
   affinity mask, then applies the OpenMP limit and visible cgroup v2 CPU quotas
   (floor, minimum one). Missing topology falls back to logical CPUs. Engine B
   has one native OpenMP level and no BLAS or PyTorch pool in its forward pass.
 * Startup times legal backends on a cached decode step and a chunk of all four
-  prefill projection shapes, separately. Probes leave KV state intact. Counts
-  include powers of two and the limit, plus three on four-core machines. The
-  tuner compares the lower quartile of warmed latencies to reduce scheduler
-  noise (median for fewer than eight timings). It rechecks both finalists per
-  workload in separate intervals and stops scheduling probes after 1.55 s.
+  prefill projection shapes, separately. Probes leave KV state intact. On a partially
+  shared L2 topology the tuner limits teams to the number of distinct L2
+  groups. Fixed overrides can still use every permitted count. Compare
+  medians of complete intervals, including stalls, for up to three finalists
+  per workload. Near ties within 3% favor smaller teams. Stop scheduling
+  new probes after 1.5 s.
   An in-flight probe can still finish. Each model locks its choices. A
   process-local cache reuses the most recent plan across loads with the same
   CPU mask, effective limits, weights and workload in the same binary. Reload

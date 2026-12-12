@@ -78,7 +78,7 @@ def assess(arms):
                          all(r["plan"]["prefill_backend"] == name for name, rows in
                              (("scalar", control), ("avx512", auto)) for r in rows.values()))
     peak = max(r["peak_rss_bytes"] for runs in arms.values() for r in runs.values())
-    gates["rss"] = peak < 2_000_000_000
+    gates["rss"] = peak <= 600 * 2**20
     return dict(arms=arms, peak_rss_bytes=peak, gates=gates, passed=all(gates.values()))
 
 

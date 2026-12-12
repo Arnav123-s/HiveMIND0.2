@@ -38,7 +38,7 @@ active snapshot. Learning takes 1,025 bytes for eight updates. Use the printed
 Each command reopens durable HEAD. For multiple calls in one process, use
 `Standalone` as a context manager and call `infer`, `learn` and `rollback`.
 
-Engine B selects scalar or AVX-512 and tunes decode and prefill independently.
+Engine B selects scalar, AVX-512, AVX2 or NEON and tunes decode and prefill independently.
 The trainer uses the prefill thread count and W10's own SIMD resolver.
 `--threads N` fixes both counts. `--backend scalar --simd scalar` forces the
 native fallbacks. PyTorch still dispatches its own CPU kernels.
@@ -46,6 +46,23 @@ native fallbacks. PyTorch still dispatches its own CPU kernels.
 space limit for the entire process. Engine B also applies W11's admission and
 RSS checks. Embedders can call `limit_process` in a dedicated worker before
 loading libraries. The hard limit lasts for that process.
+
+## W13b layout and learning
+
+The native KV, activation, dot-product, score, packed-input and subset-sum
+buffers share a 512 MiB aligned mapping. Each slice starts on a page.
+The loader releases unused alignment gaps and checks page-rounded reservations
+against the blueprint's 512,116,535-byte concurrent payload ceiling. This
+ceiling limits native reservations. The release gate independently measures
+the entire worker's RSS including PyTorch against 600 MiB. The hard address
+space cap remains separate.
+
+Frozen weights stream through W15's shared workspace. The last block keeps
+the W9b anchors, eight updates and persistent Adam moments. W18 tiles the
+gradient mask. The voting control also tiles RMS, random draws and evidence.
+The default schedule cannot cross the flip threshold, so it skips votes and
+preserves the RNG. This build has no full-model trainer. See [S-W9](S-W9.md)
+for checked uint64 clocks and legacy snapshot migration.
 
 ## Cloud verification
 
@@ -56,11 +73,32 @@ line returns nonzero and writes its JSON. Run all stages before the verdict.
 ```sh
 C=bench/cpu
 R=$(mktemp -d)
+export OMP_WAIT_POLICY=PASSIVE OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 git worktree add --detach "$R/sources" 758afd5
-make -C "$C" check selftest check-engine check-device
-python -m pytest -q "$C/test_standalone.py" "$C/test_persistence.py"
+git worktree add --detach "$R/reference" 1e560f97c594e63ebd93582db350ea897ac914d1
+# Use the same interpreter, libraries and export in both worktrees.
+for arm in base final; do
+    src=$PWD
+    if [ "$arm" = base ]; then src=$R/reference; fi
+    mkdir "$R/$arm"
+    (cd "$src"
+     git rev-parse HEAD > "$R/$arm/commit"
+     make -C bench/cpu -j4 standalone
+     echo "build $?" > "$R/$arm/status.txt"
+     make -C bench/cpu check selftest check-engine check-device
+     echo "native $?" >> "$R/$arm/status.txt"
+     if [ "$arm" = final ]; then
+         make -C bench/cpu subset-check
+         echo "subset $?" >> "$R/$arm/status.txt"
+     fi
+     python -m pytest -q bench/cpu --junitxml="$R/$arm/bench.xml"
+     python -m pytest -q tests --continue-on-collection-errors --junitxml="$R/$arm/pytest.xml"
+     python scripts/lean_tests.py > "$R/$arm/lean.log" 2>&1
+    )
+done
+python "$C/compare_suites.py" "$R"
 python "$C/standalone_startup.py" "$P3B" "$R/startup.json" --cpus 0 2 4 1
-taskset -c 0,1,2,4 python "$C/p3b_gate.py" "$P3B" "$R/p3b.json" --jobs 4 \
+taskset -c 0,1,2,4 python "$C/p3b_gate.py" "$P3B" "$R/p3b.json" --jobs 3 \
     --baseline results/speed/w11/d5fb8f1-scalar.json
 export MKL_CBWR=AVX2 MKL_NUM_THREADS=4 OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
 taskset -c 0,1,2,4 python "$C/standalone_loop.py" "$P3B" "$R/loop.json"

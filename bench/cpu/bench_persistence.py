@@ -410,13 +410,16 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
     reload_gap = max(r["absolute_bpb_gap"] for r in reloads)
     rollback_gap = max(r["absolute_bpb_gap"] for r in rebound)
     trajectory, learning = horizon(drifts, gains)
-    gates = dict(reload=reload_gap <= .0005 and all(r["exact"] for r in reloads),
-                 rollback=rollback_gap <= .0005 and all(r["exact"] for r in rebound)
+    max_error = 0. if standalone else .0005
+    within_time = max(times) <= 1.5 if standalone else max(times) < 5
+    within_ram = peak <= 600 * 2**20 if standalone else peak < 2_000_000_000
+    gates = dict(reload=reload_gap <= max_error and all(r["exact"] for r in reloads),
+                 rollback=rollback_gap <= max_error and all(r["exact"] for r in rebound)
                           and all(r["packed_exact"] for r in rollbacks),
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
                  **learning,
-                 wall=max(times) < (1.5 if standalone else 5), rss=peak < 2_000_000_000, disk=size <= 1_000_000_000)
+                 wall=within_time, rss=within_ram, disk=size <= 1_000_000_000)
     if standalone:
         gates.update(simd=all(r["update_backend"] in ("avx512", "avx2", "neon") for r in rows),
                      cap=all(0 < r["engine"]["cap_bytes"] <= 9_500_000_000 and
