@@ -23,6 +23,8 @@ def mm_fp32(left, right):
 
 
 def half_operand(value, audit):
+    if audit is not None and hasattr(audit, "cast"):
+        return audit.cast(value)
     half = value.to(torch.float16)
     if audit is not None:
         audit.record("fp16_operand_cast", half)

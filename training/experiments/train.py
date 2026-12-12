@@ -103,7 +103,11 @@ class Block(nn.Module):
         B, T, d = x.shape
         hd = d // self.heads
         qkv = self.qkv(self.ln1(x)).view(B, T, 3, self.heads, hd)
-        q, k, v = (qkv[:, :, i].transpose(1, 2) for i in range(3))
+        if getattr(self.qkv, "t4_v2", False) and self.training:
+            # A single stacked gradient instead of three scatter/add passes.
+            q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
+        else:
+            q, k, v = (qkv[:, :, i].transpose(1, 2) for i in range(3))
         if self.rotary:
             q, k = apply_rotary(q, *rope), apply_rotary(k, *rope)
         h = F.scaled_dot_product_attention(q, k, v, is_causal=True)
@@ -269,7 +273,8 @@ class BiVote:
     def __init__(self, model, lr=1e-3, gamma=LOCKED["gamma"], tau=LOCKED["tau"],
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
-                 fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False):
+                 fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False,
+                 t4_v2=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
@@ -281,6 +286,9 @@ class BiVote:
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
+        self.t4_v2 = t4_v2
+        if t4_v2 and not (tensor_cores and device_stats and self.layers):
+            raise ValueError("t4_v2 requires tensor_cores, device_stats and binary layers")
         self.tensor_cores = tensor_cores
         self.precision_audit = None
         if tensor_cores:
@@ -324,10 +332,16 @@ class BiVote:
         self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
         dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
         self.rng = torch.Generator(device=dev).manual_seed(seed + 1)
-        if self.tensor_cores:
+        if t4_v2:
+            from w22_kernels import FusedAudit
+            from w22_vote import install, vote
+            self._install, self._vote = install, vote
+            self.precision_audit = FusedAudit(self)
+        elif self.tensor_cores:
             from fp16_matmul import StepAudit
             self.precision_audit = StepAudit(self)
         for m in self.layers:
+            m.t4_v2 = t4_v2
             m.fp16_matmul = tensor_cores
             m.precision_audit = self.precision_audit
         self.install()
@@ -335,6 +349,9 @@ class BiVote:
     def install(self):
         with torch.no_grad():
             for i, m in enumerate(self.layers):
+                if self.t4_v2:
+                    self._install(self.bits[i], self.alpha[i], self.beta[i], m.weight)
+                    continue
                 b = self.bits[i].to(m.weight.dtype)
                 m.weight.data.copy_(self.alpha[i][:, None] * b + self.beta[i][:, None])
 
@@ -387,14 +404,26 @@ class BiVote:
                 inst = st.to(g.dtype)  # bits used in this step's forward
                 self.alpha[i].grad = (g * inst).sum(dim=1)
                 self.beta[i].grad = g.sum(dim=1)
-                if self.tensor_cores:
+                if self.t4_v2:
+                    gv = self.precision_audit.ns3(g, LOCKED["ns_steps"])
+                elif self.tensor_cores:
                     gv = ns3(g, LOCKED["ns_steps"], fp16_matmul=True,
                              audit=self.precision_audit)
                 else:
                     gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
-                gt = (-gv / rms).clamp(-3, 3)
                 eta_i = eta_by_layer[i] if self.device_stats else eta * self.eta_mult[i]
+                if self.t4_v2:
+                    # Retain the original single PyTorch draw per active layer.
+                    draw = torch.rand(st.shape, generator=self.rng, device=st.device)
+                    self.bits[i], self.evid[i], nf = self._vote(
+                        st, self.evid[i], gv, rms, draw, self.gamma if scale is None else gamma_t,
+                        eta_i, scale, self.tau, R, self.precision_audit.vote_flags)
+                    self.precision_audit.votes += 1
+                    counts.append(nf)
+                    active.append(i)
+                    continue
+                gt = (-gv / rms).clamp(-3, 3)
                 if scale is None:
                     val = self.gamma * self.evid[i].float() + eta_i * gt
                 else:
