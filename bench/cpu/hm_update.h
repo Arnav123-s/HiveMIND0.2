@@ -24,6 +24,11 @@ int hm_vote_rows(uint8_t* bits, int8_t* evidence, const float* vote,
 int hm_prefix_mm(const float* x, const uint8_t* raw, const float* alpha, const float* beta,
                  float* y, int n, int k, int threads);
 
+// One 128-target FP32 window. Supply either a live [n,k] weight matrix
+// or the MSB-first packed rows and their two scale vectors.
+int hm_single_mm(const float* x, const float* w, const uint8_t* raw, const float* alpha,
+                 const float* beta, float* y, int n, int k, int threads);
+
 // Fixed P3b shapes only. Input [m,k], weights [n/48,k,48], output [m,n].
 // The caller checks the BLAS reduction order before opting in.
 int hm_update_mm(const float* x, const float* w, float* y,

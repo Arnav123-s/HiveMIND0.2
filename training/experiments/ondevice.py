@@ -566,11 +566,11 @@ def _prefix(model, x, kernels):
 
 
 def adapt_windows(model, update, x, y, *, observe=None):
-    """Use W10's batched frozen prefix only for complete sessions."""
+    """Use the packed prefix for a full session or a single streamed window."""
     kernels = getattr(update, "kernels", None)
     prefix, rope = None, None
-    if (len(x) == STEPS and kernels is not None and kernels.fast_prefix
-            and model.d == 768 and model.heads == 12):
+    if (kernels is not None and kernels.fast_prefix and model.d == 768 and model.heads == 12
+            and (len(x) == STEPS or (len(x) == 1 and model.blocks[0].qkv.weight.is_meta))):
         prefix, rope = _prefix(model, x, kernels)
     losses = []
     for i in range(len(x)):

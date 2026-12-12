@@ -129,6 +129,44 @@ def test_packed_prefix_all_shapes():
         assert kernels.frozen_mm(layer, x).count_nonzero() == 0
 
 
+@pytest.mark.parametrize("n,k", [(2304, 768), (768, 768), (3072, 768), (768, 3072)])
+def test_single_window_matches_full_fp32_packing(n, k):
+    kernels = UpdateKernels("auto")
+    if kernels.backend != "avx512":
+        pytest.skip("AVX-512 prefix kernel unavailable")
+    torch.manual_seed(23)
+    bits = torch.randint(2, (n, k), dtype=torch.uint8)
+    alpha, beta = torch.rand(n), torch.randn(n)
+    packed = np.packbits(bits.numpy(), axis=1), alpha, beta
+    layer = device._FrozenLinear(k, n, packed, torch.empty(n*k))
+    x = torch.randn(1, 128, k)
+    w = layer.materialize()
+    # 1,024 rows still go through the original complete FP32 transpose.
+    full = x[0].repeat(8, 1)
+    expected = kernels.mm(full, w.T)[:128].view(torch.int32)
+    kernels.scratch = None
+    assert torch.equal(kernels.frozen_mm(layer, x)[0].view(torch.int32), expected)
+    assert torch.equal(kernels.mm(x[0], w.T).view(torch.int32), expected)
+    assert kernels.scratch is None
+    # Re-read live trainable rows on every call, including a changed panel.
+    w[-1, -1] += 1.
+    changed = kernels.mm(x[0], w.T).view(torch.int32)
+    assert not torch.equal(changed, expected)
+    assert torch.equal(changed, kernels.mm(full, w.T)[:128].view(torch.int32))
+
+
+def test_single_window_falls_back_on_projection_mismatch(monkeypatch):
+    kernels = UpdateKernels("auto")
+    kernels.fast_prefix = True
+    n = k = 768
+    packed = np.full((n, k//8), 255, np.uint8), torch.ones(n), torch.zeros(n)
+    layer = device._FrozenLinear(k, n, packed, torch.empty(n*k))
+    x = torch.ones(1, 128, k)
+    monkeypatch.setattr(kernels, "frozen_mm", lambda layer, x: torch.zeros_like(x))
+    assert torch.equal(kernels.project(layer, x), layer(x))
+    assert not kernels.fast_prefix
+
+
 def test_backward_rejects_wrong_reduction(monkeypatch):
     kernels = UpdateKernels("auto")
     a, b = torch.randn(12, 7), torch.randn(7, 11)

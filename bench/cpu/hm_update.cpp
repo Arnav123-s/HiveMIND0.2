@@ -76,7 +76,41 @@ void expand(const uint8_t* raw, const float* a, const float* b,
     }
 }
 
-template<int panel, bool binary = false>
+// The trainable projections change between windows. Transpose only the
+// current panel from the live [n,k] FP32 matrix, then reuse it for all 128
+// inputs. The four shuffle stages transpose independent 16 x 16 squares.
+HM_AVX_TARGET __attribute__((noinline))
+void transpose_panel(const float* w, int k, float* panel) {
+    for (int v = 0; v < width; v += 16) {
+        for (int p = 0; p < 192; p += 16) {
+            __m512 a[16], b[16];
+            for (int i = 0; i < 16; ++i) a[i] = _mm512_loadu_ps(w + (v+i)*k + p);
+            for (int i = 0; i < 16; i += 2) {
+                b[i] = _mm512_unpacklo_ps(a[i], a[i+1]);
+                b[i+1] = _mm512_unpackhi_ps(a[i], a[i+1]);
+            }
+            for (int i = 0; i < 16; i += 4) {
+                a[i] = _mm512_shuffle_ps(b[i], b[i+2], 0x44);
+                a[i+1] = _mm512_shuffle_ps(b[i], b[i+2], 0xee);
+                a[i+2] = _mm512_shuffle_ps(b[i+1], b[i+3], 0x44);
+                a[i+3] = _mm512_shuffle_ps(b[i+1], b[i+3], 0xee);
+            }
+            for (int i = 0; i < 4; ++i) {
+                auto lo = _mm512_shuffle_f32x4(a[i], a[i+4], 0x44);
+                auto hi = _mm512_shuffle_f32x4(a[i+8], a[i+12], 0x44);
+                float* dst = panel+(p+i)*width+v;
+                _mm512_store_ps(dst, _mm512_shuffle_f32x4(lo, hi, 0x88));
+                _mm512_store_ps(dst+4*width, _mm512_shuffle_f32x4(lo, hi, 0xdd));
+                lo = _mm512_shuffle_f32x4(a[i], a[i+4], 0xee);
+                hi = _mm512_shuffle_f32x4(a[i+8], a[i+12], 0xee);
+                _mm512_store_ps(dst+8*width, _mm512_shuffle_f32x4(lo, hi, 0x88));
+                _mm512_store_ps(dst+12*width, _mm512_shuffle_f32x4(lo, hi, 0xdd));
+            }
+        }
+    }
+}
+
+template<int panel, bool binary = false, bool transpose = false>
 HM_AVX_TARGET void project(const float* x, const float* w, float* y,
                            int m, int n, int k, int threads,
                            const uint8_t* raw = nullptr, const float* alpha = nullptr,
@@ -90,9 +124,10 @@ HM_AVX_TARGET void project(const float* x, const float* w, float* y,
         alignas(64) float cache[panel * width];
         for (int j = 0; j < k; j += panel) {
             if constexpr (binary) expand(raw+(i*k+j)/8, alpha+i, beta+i, k, cache);
+            if constexpr (transpose) transpose_panel(w+i*k+j, k, cache);
             for (int r = first; r < m && r < first + rows; r += 8) {
                 const float* a = x + r*k + j;
-                const float* b = binary ? cache : w + i*k + j*width;
+                const float* b = binary || transpose ? cache : w + i*k + j*width;
                 __m512 c[8][3] = {};
                 for (int p = 0; p < panel; ++p, b += width) {
                     __m512 weight[3];
@@ -198,6 +233,21 @@ extern "C" int hm_update_mm(const float* x, const float* w, float* y,
     if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
     if (k == 128) project<128>(x, w, y, m, n, k, threads);
     else project<192>(x, w, y, m, n, k, threads);
+    return 0;
+#else
+    return -2;
+#endif
+}
+
+extern "C" int hm_single_mm(const float* x, const float* w, const uint8_t* raw, const float* alpha,
+                            const float* beta, float* y, int n, int k, int threads) {
+    if (!x || !y || threads < 1 || (w ? (raw || alpha || beta) : (!raw || !alpha || !beta)) ||
+        !((k == 768 && (n == 768 || n == 2304 || n == 3072)) || (k == 3072 && n == 768)))
+        return -1;
+#ifdef HM_AVX_TARGET
+    if (hm_resolve_backend(HM_AVX512) != HM_AVX512) return -2;
+    if (w) project<192, false, true>(x, w, y, 128, n, k, threads);
+    else project<192, true>(x, nullptr, y, 128, n, k, threads, raw, alpha, beta);
     return 0;
 #else
     return -2;

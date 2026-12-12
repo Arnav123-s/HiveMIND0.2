@@ -91,6 +91,7 @@ class UpdateKernels:
         self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
+        self.lib.hm_single_mm.argtypes = (C.c_void_p,) * 6 + (C.c_int,) * 3
         self.check_forward = False
         self.frozen = {}
         self.scratch = None
@@ -164,6 +165,8 @@ class UpdateKernels:
     def frozen_mm(self, layer, x):
         n, k = layer.weight.shape
         if layer.weight.is_meta:
+            if x.shape == (1, 128, k):
+                return self._single_mm(x[0], n, k, packed=layer.packed).unsqueeze(0)
             raw, alpha, beta = layer.packed
         else:
             packed = self.frozen.get(layer.weight)
@@ -171,6 +174,21 @@ class UpdateKernels:
                 return self.mm(x.flatten(0, 1), layer.weight.T).view(8, 128, n)
             _, raw, alpha, beta = packed
         return self.packed_mm(x, raw, alpha, beta)
+
+    def _single_mm(self, x, n, k, *, weight=None, packed=None):
+        """Keep the 192-term FP32 panel order of the eight-window kernel."""
+        if weight is None:
+            raw, alpha, beta = packed
+            if raw.dtype != np.uint8 or raw.shape != (n, k//8) or not raw.flags.c_contiguous:
+                raise ValueError("invalid packed projection")
+            args = (None, raw.ctypes.data, self._ptr(alpha, (n,)), self._ptr(beta, (n,)))
+        else:
+            args = (self._ptr(weight, (n, k)), None, None, None)
+        x = x.contiguous()
+        y = x.new_empty(128, n)
+        self._check(self.lib.hm_single_mm(
+            self._ptr(x, (128, k)), *args, self._ptr(y, (128, n)), n, k, torch.get_num_threads()))
+        return y
 
     def packed_mm(self, x, raw, alpha, beta):
         """1,024 independent rows, either 8×128 training or 2×512 offline."""
@@ -232,6 +250,8 @@ class UpdateKernels:
             raise ValueError("expected compatible matrices and the AVX-512 backend")
         m, k = a.shape
         _, n = b.shape
+        if m == 128 and b.T.is_contiguous() and (n, k) in P3.shapes[:4]:
+            return self._single_mm(a, n, k, weight=b.T)
         a = a.contiguous()
         # The packed RHS dies before the next product or masked reduction.
         if self.scratch is None or self.scratch.numel() < k*n:
@@ -263,14 +283,14 @@ class UpdateKernels:
     def project(self, layer, x):
         """Check each SGEMM shape against the active BLAS on real inputs."""
         n, k = layer.weight.shape
-        batch = 1 if layer.weight.requires_grad else 8
+        batch = 1 if layer.weight.requires_grad or (layer.weight.is_meta and len(x) == 1) else 8
         if (not self.fast_prefix or (n, k) not in P3.shapes[:4]
                 or x.shape != (batch, 128, k)):
             return layer(x)
         if layer.weight.requires_grad:
             return _Projection.apply(x, layer.weight, self)
         y = self.frozen_mm(layer, x)
-        key = (n, k, torch.get_num_threads())
+        key = (batch, n, k, torch.get_num_threads())
         if key not in self.verified:
             if not torch.equal(layer(x[:1]).view(torch.int32), y[:1].view(torch.int32)):
                 self.fast_prefix = False
