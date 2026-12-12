@@ -35,7 +35,7 @@ def build(label, sha, dest):
     dest.mkdir()
     names = ["Makefile", "engine.cpp", "engine.h", "kernel.cpp", "kernel.h", "kernel_scalar.cpp"]
     objects = ["engine.o", "kernel.o", "kernel_scalar.o"]
-    files = set(git("ls-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines())
+    files = set(git("ls-tree", "--full-tree", "--name-only", f"{sha}:bench/cpu").decode().splitlines())
     if "dispatch.cpp" in files:
         names.extend(["device_plan.h", "xnor_tiles.inc"])
         if "native_workspace.h" in files:
