@@ -21,19 +21,21 @@ downloads that same ZIP. K13 verifies the manifest, archive, members and raw ran
 ```bash
 lab=training/experiments/k15_c1/run.py
 python "$lab" PREFLIGHT
-python "$lab" CALIBRATE
+python "$lab" PLAN
 python "$lab" VERIFY
 # Launch once when ready to spend the locked number of pairs
-python "$lab" SCREEN
+python "$lab" SCREEN --jobs 2
 ```
 
 [Open the Colab notebook](../../../colab/HiveMIND_K15_C1_byte_shift.ipynb) on a CPU
-runtime. Run all for pre-flight, calibration and verification. The checkbox for
+runtime. Run all for pre-flight, sizing and verification. The checkbox for
 SCREEN defaults to off. Both entry points run the same code. To regenerate the
 notebook from Git, run `python training/experiments/k15_c1/notebook.py`.
 
 All modes accept `--out DIR` (default `runs/k15-c1`). Use a fresh directory per
-experiment. CALIBRATE is standalone. VERIFY and SCREEN require both matching receipts
+experiment. PLAN uses the pinned pilot. For a separate fresh experiment, standalone
+CALIBRATE can replace PLAN in a new directory. VERIFY and SCREEN require a
+current pre-flight and a matching sizing or calibration receipt,
 including the source digest, CPU model and package versions. The runner checks
 SHA-256, recomputes the lock from raw arms and refuses to overwrite an existing
 `screen-plan.json`. The checksums catch stale or edited files. They are not
@@ -45,10 +47,10 @@ Both elapsed wall seconds and summed process CPU seconds are reported.
 
 ## What is measured
 
-* **Pre-flight** runs eight unit tests including all 63 suffix perturbations,
+* **Pre-flight** runs nine unit tests including all 63 suffix perturbations,
   input-gradient and row isolation, opcode preservation, 30-step stock parity
   including a reload at step 15, reserve-byte audit, 32,768 accepted examples,
-  forced reversal collisions, power and receipt tests. A 50-update diagnostic
+  forced reversal collisions, power, verdict and receipt tests. A 50-update diagnostic
   compares zero-fill with self-copy. Its answer CE traces have no selection role.
   The small benchmark balances arm order on identical text and task batches.
 * **Full width** runs five forward, backward and BiVote finish updates per
@@ -72,15 +74,13 @@ Both elapsed wall seconds and summed process CPU seconds are reported.
 * **Calibration** trains five control pairs for 384 Emma updates, 384 Persuasion
   updates and 512 answer-only copy/reverse updates. Each side receives identical
   data. Initial model and vote seeds are `s` and `s+50000` to measure a
-  between-initialization null. This still determines the SCREEN lock.
+  between-initialization null.
 * **Matched diagnostic** runs one additional C1 arm per seed, paired with the
   `s+50000` control on the same core. Both start from identical state and see
   the same batches and evaluation data. These model initializations are separate
   from SCREEN. The receipt reports accuracy by seed, sorted control scores and
-  their largest adjacent gap, plus the paired SDs and the same power calculation
-  applied to the matched differences. The five-pair estimate is uncertain.
-  A gap alone cannot establish two population modes. No pilot result sets a
-  quality threshold or contributes to SCREEN. The expanded calibration has
+  their largest adjacent gap, plus the paired SDs. A gap alone cannot
+  establish two population modes. The expanded calibration has
   15 workers in total. The 360 s timeout applies separately to each worker.
 * **Screen** uses the same schedule and a single change. Both arms initialize
   from `s` and must match the hash of the complete starting state, optimizer,
@@ -95,7 +95,7 @@ Both elapsed wall seconds and summed process CPU seconds are reported.
 For each book the training stream begins at 0 and stops after 393,216 targets
 without wrapping. Evaluation uses bytes [408005,424645) in 256 disjoint rows
 of 65 bytes. Plain CE covers all 64 next-byte targets. D stays excluded. Both
-books are scored again after the task. The post-task values are diagnostics.
+books are scored again after the task. Both post-task scores guard retention.
 No replay or locks are active. A positive result still requires replay-on
 replication and a larger raw stream.
 
@@ -107,51 +107,58 @@ rejects both orientations under either opcode. Greedy exact match uses
 
 ## Power and verdict
 
-CALIBRATE searches integer n from 2 with the one-sided 95% noncentral t
-survival probability at noncentrality `bar * sqrt(n) / sample_SD`. It reports
-individual minima and locks the **first eligible n** with
-`power_B + power_macro - 1 >= .80`, a conservative joint lower bound with
-arbitrary endpoint dependence. Keep at least five pairs, or six when the
-macro SD exceeds 1.5 pp. Seeds are positive multiples of 101. Only C1 is tested.
+B compression on held-out Persuasion immediately after the B phase is the
+only primary endpoint. Each observation is control bpb minus C1 bpb for
+one matched seed. A positive 0.030 gain means C1 spends 0.030 fewer bits
+per byte. All confidence bounds are one-sided 95% paired t limits, using the
+actual SCREEN sample SD and the locked critical value.
 
-Power refers to detecting +0.030 bpb and +3 pp against zero. Equivalently,
-the same power applies to clearing those bars with true gains twice as large.
-At a true gain exactly on a bar the one-sided 95% lower limit clears it only
-about 5% of the time under the t model, regardless of n. There is no finite n
-giving 80% PASS probability there. Retention, components and resources impose
-additional gates. Projected margins in the receipt use A/A spread. SCREEN
-uses the locked t critical value and actual paired sample SD for each interval.
+PLAN checks the SHA-256 of the [pilot](../../../results/k15-c1-byte-shift/calibration.json)
+from `33acf98`, reconstructs the raw pair differences and ignores the archived
+joint lock. The independent-control B SD was 0.02302689845 bpb. The matched
+C1 pilot SD was 0.01322913347 bpb. Each has only five observations. Use the
+larger estimate for conservative sizing. Neither pilot arm supplies a SCREEN
+observation. The matched pilot used alternate initializations.
 
-Positive B gain is control minus shift bpb after B. Task gains are shift minus
-control in pp. A penalty is shift minus control after B. Excess forgetting
-subtracts the corresponding A-end penalty. The maximum tolerable component
-loss is the larger of its calibrated one-sided margin and twice the worst
-single-panel SE, `2 × 100 × sqrt(.25/1000) = 3.1623 pp`. The shared panel is
-fixed, so this floor does not shrink with seed count.
+Find the smallest eligible n (minimum five) with
+`nct.sf(t.ppf(.95, n-1), n-1, .030*sqrt(n)/SD) >= .80`.
+Five pairs give 77.08% detection power against zero. **Six give 86.02%**
+with seeds 101, 202, 303, 404, 505 and 606. At a true gain of 0.030 the
+lower bound clears 0.030 only 5% of the time under the t model. At a true
+gain of 0.060 it clears 0.030 with 86.02% probability under the sizing
+assumptions. The additional safeguards can lower the overall PASS rate.
 
-* **PASS** requires both gain lower bounds at or above their bars, the lower
-  bound for each component above or equal to its negative tolerance, both
-  A upper bounds ≤0.020 bpb and all costs within limits.
-* **KILL** requires an upper bound strictly below a gain or component floor,
-  an A lower bound above the ceiling, or a measured cost breach.
-* **INCONCLUSIVE** covers other complete comparisons. Invalid inputs, missing
-  arms, timeouts, broken matches or nonfinite scores abort without a quality verdict.
+* **PASS** requires the lower bound on B gain to reach 0.030, both upper
+  bounds on post-task penalties (C1 minus control bpb on A and B) to be
+  ≤0.020 each, and all cost checks to pass.
+* **KILL** if the upper bound on B gain falls below 0.030, either post-task
+  penalty lower bound exceeds 0.020, or a verified cost exceeds its cap.
+* **INCONCLUSIVE** covers other complete comparisons. Missing, nonfinite,
+  unpaired or over-budget measurements abort without a quality verdict.
 
-## Long Colab runs
+Copy and reverse accuracy, their macro average, each arm's worst macro seed,
+the worst matched macro difference, A penalty at B-end and excess forgetting
+are descriptive only. Their values cannot change n or the verdict.
+
+## CPU budget and Colab checkpoints
+
+Twelve single-threaded arms at the 360 s timeout reserve 4,320 worker
+CPU seconds (1.20 CPU-h). Two CPU lanes run three blocks of two pairs in
+up to 2,160 s of worker time. SCREEN allows 5,400 CPU seconds and 4,200 s
+of wall time. The reserves exclude setup and orchestration. The separate
+pre-flight took 624.1 s in the previous Colab return. PLAN reuses the
+archived measurements without retraining. No GPU is used.
 
 The notebook's optional **PERSIST** setting stores the receipts and plan in
-`MyDrive/k15-c1-results`. Choose it at first calibration and on each subsequent
-visit. A resumed session must match the receipts' CPU model and software. Use
-one writer and the same notebook version throughout. `MAX_BLOCKS` can bound the
-work per visit without changing the design. The default zero runs the rest.
-Without persistence, the runtime's temporary directory disappears on reset.
+`MyDrive/k15-c1-text-results`. Enable it from the first visit if resuming.
+The CPU model, software, plan and driver must match. Use one writer at a time.
+`MAX_BLOCKS` limits work per visit. Zero runs the remaining plan. Without
+persistence, the runtime's temporary directory disappears on reset.
 
 The equivalent local resumable entry point after VERIFY is
 `python training/experiments/k15_c1/sessions/screen.py --out runs/k15-c1 --blocks 1`.
-Choose either this driver or one-shot SCREEN for a given output directory.
-The driver checks the same locks and uses the same workers. Each two-pair
-block starts at an even index to preserve arm order. It chains receipt hashes,
-repeats only interrupted blocks and calls the verdict function once after
-all pairs, including an odd final seed, have completed. Run
-`python training/experiments/k15_c1/sessions/check_resume.py` to exercise
-interruption, corruption and duplicate-decision handling on synthetic rows.
+Choose either this driver or one-shot SCREEN per directory. The driver chains
+block receipts and charges interrupted blocks at their full reservation before
+retrying the same seeds. It only decides after all pairs finish. Run
+`python training/experiments/k15_c1/sessions/check_resume.py` for synthetic
+interruption, budget, corruption and duplicate-decision tests.

@@ -32,7 +32,7 @@ def context(root):
     files = prepare(root)
     cpu = next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                if line.startswith("model name"))
-    return dict(protocol="K15-C1/v1", portfolio="e87e65904358c00366556b494c687f733d8f193a",
+    return dict(protocol="K15-C1/text-v2", portfolio="e87e65904358c00366556b494c687f733d8f193a",
                 upstream=list(PINS), source_sha256=sha(encoded(files)), cpu=cpu, gpu=0,
                 threads=1, python=platform.python_version(),
                 versions={lib: version(lib) for lib in ("torch", "numpy", "scipy")})
@@ -44,7 +44,7 @@ def worker():
     print(encoded(arm(seed, init, bool(shift))).decode())
 
 
-def pairs(seeds, calibrating, cores):
+def pairs(seeds, calibrating, cores, *, deadline=None):
     """One serial queue per core. Store in seed order regardless of completion order."""
     from decision import ALT_INIT, WORKER_TIMEOUT_S
     results = [None] * (len(seeds)*2)
@@ -63,7 +63,12 @@ def pairs(seeds, calibrating, cores):
                 cmd = ["taskset", "-c", str(core), sys.executable, HERE/"run.py",
                        "_worker", str(seed), str(init), str(shifted)]
                 before = time.perf_counter()
-                row = json.loads(subprocess.check_output(cmd, timeout=WORKER_TIMEOUT_S))
+                timeout = WORKER_TIMEOUT_S
+                if deadline is not None:
+                    timeout = min(timeout, deadline - before)
+                    if timeout <= 0:
+                        raise TimeoutError("SCREEN wall budget exhausted")
+                row = json.loads(subprocess.check_output(cmd, timeout=timeout))
                 row.update(order=order, core=core, wall_s=time.perf_counter()-before)
                 if pilot:
                     diagnostic[i] = row
@@ -94,17 +99,47 @@ def read(dest, mode, ctx):
     return r, digest
 
 
+PILOT_SHA = "593e399e669c800551cc6823214dc4644957c6b4bd5efee9323c87a89908b8cd"
+
+
+def sizing():
+    """Read raw pilot arms only. Never import the superseded joint decision."""
+    import decision
+    path = HERE / "pilot.json"
+    if not path.exists():
+        path = HERE.parents[2] / "results/k15-c1-byte-shift/calibration.json"
+    raw = path.read_bytes()
+    decision.check(sha(raw) == PILOT_SHA, "33acf98 pilot checksum mismatch")
+    pilot = json.loads(raw)
+    result = decision.calibrate(pilot["arms"], pilot["matched_arms"])
+    return dict(pilot_sha256=PILOT_SHA, independent_sd=result["paired_sd"]["B_gain"],
+                matched_sd=result["matched"]["paired_sd"]["B_gain"],
+                held=pilot["arms"][0]["held"], panels=pilot["arms"][0]["panels"],
+                lock=result["lock"])
+
+
 def validate_locks(folder, ctx):
     import decision
     import preflight
     pre, p_hash = read(folder/"preflight.json", "PREFLIGHT", ctx)
-    cal, c_hash = read(folder/"calibration.json", "CALIBRATE", ctx)
     preflight.validate(pre["result"])
-    measured = decision.calibrate(cal["arms"], cal["matched_arms"])
-    decision.check(measured == cal["result"] and measured["lock"]["n"] > 1, "changed calibration")
-    decision.check(pre["result"]["unit"]["held_sha256"] == cal["arms"][0]["held"],
-                   "holdout changed")
-    return measured["lock"], {"preflight": p_hash, "calibration": c_hash}
+    if (folder/"sizing.json").exists():
+        report, digest = read(folder/"sizing.json", "PLAN", ctx)
+        measured = sizing()
+        decision.check(report["result"] == measured, "changed sizing receipt")
+        held, panels = measured["held"], measured["panels"]
+    else:
+        cal, digest = read(folder/"calibration.json", "CALIBRATE", ctx)
+        measured = decision.calibrate(cal["arms"], cal["matched_arms"])
+        decision.check(measured == cal["result"], "changed calibration")
+        held, panels = cal["arms"][0]["held"], cal["arms"][0]["panels"]
+    decision.check(pre["result"]["unit"]["held_sha256"] == held, "holdout changed")
+    return measured["lock"], dict(preflight=p_hash, sizing=digest, held=held, panels=panels)
+
+
+def check_panels(arms, inputs):
+    if any(arms[0][k] != inputs[k] for k in ("held", "panels")):
+        raise ValueError("new evaluation panels")
 
 
 def cpu_seconds():
@@ -115,7 +150,7 @@ def cpu_seconds():
 def main():
     start, cpu_start = time.perf_counter(), cpu_seconds()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("PREFLIGHT", "CALIBRATE", "VERIFY", "SCREEN"))
+    parser.add_argument("mode", choices=("PREFLIGHT", "CALIBRATE", "PLAN", "VERIFY", "SCREEN"))
     parser.add_argument("--out", type=Path, default=Path("runs/k15-c1"))
     parser.add_argument("--jobs", type=int, default=5, help="maximum simultaneous seed pairs")
     args = parser.parse_args()
@@ -130,7 +165,10 @@ def main():
         root = Path(tmp)
         ctx = context(root)
         report = dict(context=ctx, mode=args.mode, started=datetime.now(timezone.utc).isoformat())
-        if args.mode == "PREFLIGHT":
+        if args.mode == "PLAN":
+            dest = out / "sizing.json"
+            report["result"] = sizing()
+        elif args.mode == "PREFLIGHT":
             dest = out / "preflight.json"
             report["result"] = preflight.run(root, cores[-1])
         else:
@@ -149,7 +187,8 @@ def main():
                 # Persist the exact plan before the first treatment is launched.
                 with (out/"screen-plan.json").open("x") as f:
                     json.dump(dict(lock=lock, inputs=hashes), f, sort_keys=True, indent=2)
-            rows = pairs(seeds, calibrating, cores[:min(args.jobs, len(seeds))])
+            deadline = None if calibrating else start + lock["wall_limit_s"]
+            rows = pairs(seeds, calibrating, cores[:min(args.jobs, len(seeds))], deadline=deadline)
             if calibrating:
                 controls, shifted = rows
                 report.update(arms=controls, matched_arms=shifted,
@@ -157,9 +196,9 @@ def main():
                 report["result"] = decision.calibrate(controls, shifted)
             else:
                 report["arms"] = rows
-                cal, _ = read(out/"calibration.json", "CALIBRATE", ctx)
-                decision.check(all(rows[0][k] == cal["arms"][0][k] for k in ("held", "panels")),
-                               "new evaluation panels")
+                check_panels(rows, hashes)
+                decision.check(time.perf_counter()-start <= lock["wall_limit_s"] and
+                               cpu_seconds()-cpu_start <= lock["cpu_limit_s"], "SCREEN budget")
                 report["result"] = decision.screen(rows, lock)
         report.update(status="PASS", wall_s=time.perf_counter()-start,
                       aggregate_cpu_s=cpu_seconds()-cpu_start)

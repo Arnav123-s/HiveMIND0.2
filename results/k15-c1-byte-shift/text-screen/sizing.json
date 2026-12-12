@@ -1,0 +1,63 @@
+{
+  "aggregate_cpu_s": 1.0204559999999998,
+  "context": {
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "gpu": 0,
+    "portfolio": "e87e65904358c00366556b494c687f733d8f193a",
+    "protocol": "K15-C1/text-v2",
+    "python": "3.12.14",
+    "source_sha256": "cff158aeb6c07688d76dd37084f2b053682502eeac4bd9f8a1aa50c04f32b2e7",
+    "threads": 1,
+    "upstream": [
+      "d2504bd18a9e3daea19390fd52615a4c3f104c80",
+      "a892d0747f0e7b2d2aba0c06590d3c2b1a408e5b",
+      "0f5f17475dfc8895d1cd4d3c9e96122e31e3bfe2",
+      "9b43f4ff4cad7a5b48da0eecd4fd5d6a661ce721"
+    ],
+    "versions": {
+      "numpy": "2.3.5",
+      "scipy": "1.17.0",
+      "torch": "2.15.0+cpu"
+    }
+  },
+  "mode": "PLAN",
+  "result": {
+    "held": "cc0ac9fe3e0dc487cfffa1eb24f956bd74712c2bb47de0e617763580c5fe2fab",
+    "independent_sd": 0.02302689844912225,
+    "lock": {
+      "cost_caps": {
+        "forward": 1.05,
+        "task": 1.08,
+        "text": 1.08
+      },
+      "cpu_limit_s": 5400,
+      "gain_bar_bpb": 0.03,
+      "n": 6,
+      "power_at_previous_n": 0.7708137750341811,
+      "power_vs_zero": 0.8602094205058942,
+      "primary": "B_gain",
+      "ram_increment_bytes": 16777216,
+      "retention_ceiling_bpb": 0.02,
+      "seeds": [
+        101,
+        202,
+        303,
+        404,
+        505,
+        606
+      ],
+      "sizing_sd_bpb": 0.02302689844912225,
+      "t95": 2.0150483733330233,
+      "two_core_wall_reserve_s": 2160,
+      "wall_limit_s": 4200,
+      "worker_cpu_reserve_s": 4320
+    },
+    "matched_sd": 0.013229133469490643,
+    "panels": "50a8fb6946fcc01432264142de092ff0c0ea092299a5e04d94bbf96bc04e5729",
+    "pilot_sha256": "593e399e669c800551cc6823214dc4644957c6b4bd5efee9323c87a89908b8cd"
+  },
+  "sha256": "16992f69e5a98adaa744e87122ff38afefa2fe01d78b627a3ca55e2f731cec35",
+  "started": "2026-12-12T00:09:14.196654+00:00",
+  "status": "PASS",
+  "wall_s": 1.0225985970009788
+}

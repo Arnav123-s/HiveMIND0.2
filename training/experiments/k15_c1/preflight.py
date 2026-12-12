@@ -37,7 +37,8 @@ def widths(core, root):
 
 
 def validate(result):
-    check(len(result["unit"]["tests"]) == 8, "incomplete unit tests")
+    check(len(result["unit"]["tests"]) == 9 and
+          "test_text_screen" in result["unit"]["tests"], "incomplete unit tests")
     for name, cap in CAPS.items():
         check(0 < result["unit"]["small"]["ratios"][name] <= cap, name+" timing")
     for name in ("python_engine", "cpp_engine"):

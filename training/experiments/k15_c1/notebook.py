@@ -9,6 +9,8 @@ from sources import HERE, code, inputs, sha
 output = HERE.parents[2] / "colab" / "HiveMIND_K15_C1_byte_shift.ipynb"
 payload = io.BytesIO()
 with zipfile.ZipFile(payload, "w") as z:
+    pilot = HERE.parents[2] / "results/k15-c1-byte-shift/calibration.json"
+    z.writestr(zipfile.ZipInfo("pilot.json"), pilot.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     for f in sorted((HERE / "sessions").glob("*.py")):
         z.writestr(zipfile.ZipInfo("sessions/"+f.name), f.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     for name, data in sorted([*code(), *(("upstream/"+n, b) for n, b in inputs())]):
@@ -27,20 +29,16 @@ def cell(text, kind="code", **metadata):
 cell("""
 # K15 · C1 previous-byte shift
 
-Choose **Runtime → Change runtime type → CPU**. Run all cells for pre-flight, independent
-control calibration and lock verification. SCREEN stays off until you enable the last form.
-The bundle contains the harness and the four pinned source snapshots needed here. No repository
-credentials or Drive mount are required for a temporary trial. Only the checksum-verified
-Gutenberg ZIP is downloaded. **For a long screen**, enable persistence in the first
-cell on every visit. Use the same folder and only one notebook at a time. Existing
-receipts will be verified and reused on a matching CPU model and software stack.
-This revision uses a fresh results folder so the old timeout run cannot supply a stale
-pre-flight receipt. Each worker now has 360 seconds. Plan for multiple sessions if
-Colab measures a large spread.
+Choose **Runtime → Change runtime type → CPU**. Run all cells to check the nine
+tests, full-width training and both packed decode engines, then verify the six-pair
+text plan. To start SCREEN, enable **RUN_SCREEN** in section 3 and run that cell.
+Leave the runtime idle during timings. Use the final cell to save the receipts.
 
-The two full-width workers run five updates each on one core. Leave time for both packed CPU
-engines, ten controls and five matched C1 diagnostic runs. Colab CPU speed varies. Use a fresh runtime and leave it
-idle during measurements. Results go into a new temporary directory printed below.
+This notebook includes the source snapshots and the checksummed pilot from
+`33acf98`. It downloads the verified Gutenberg ZIP. It skips the 15-worker
+calibration. No credentials are needed unless you choose **PERSIST** to save
+progress to Drive. Use that option from the first visit if resuming, with one
+writer and the same CPU model and software versions.
 """, "markdown")
 
 cell("""
@@ -60,7 +58,7 @@ out = root / "results"
 if PERSIST:
     from google.colab import drive
     drive.mount("/content/drive")
-    out = pathlib.Path("/content/drive/MyDrive/k15-c1-matched-results")
+    out = pathlib.Path("/content/drive/MyDrive/k15-c1-text-results")
 print(root, out)
 """)
 cell('''#@title Restore pinned source files
@@ -91,48 +89,53 @@ if not (out / "preflight.json").exists():
 else:
     print("Existing pre-flight will be checked by VERIFY.")''')
 cell("""
-## 2 · CALIBRATE
+## 2 · Lock the matched text comparison
 
-Five independent control pairs share their training batches and the same held-out examples.
-A third worker for each seed trains C1 from the alternate control’s exact starting state,
-with identical training and evaluation data. Its paired spread estimates the number of
-pairs needed under matched initialization. This five-pair pilot gives no SCREEN verdict.
-The independent controls still lock the first eligible count reaching 80% joint detection power
-for +0.030 bpb and +3 pp against zero. The confidence-bound PASS rule is stricter.
-At true effects exactly on the bars, 80% PASS probability is impossible.
-The component rule uses confidence limits and a loss tolerance of at least 3.162 pp.
+Only B compression after B determines the required pairs. The pilot gave an
+independent-control paired SD of 0.02303 bpb and a matched C1 SD of 0.01323.
+Use the larger for sizing. A one-sided paired t test at 5% detects a 0.030 bpb
+reduction against zero with 77.08% power at five pairs and 86.02% at six.
+At a true effect equal to the bar, the 95% lower bound clears it only 5% of the time.
+Copy, reverse, macro accuracy and the worst seed are descriptive only.
 """, "markdown")
-cell('''if not (out / "calibration.json").exists():
-    run("CALIBRATE")
+cell('''if not (out / "sizing.json").exists():
+    run("PLAN")
 run("VERIFY")
-cal = receipt("calibration")
-print("Seconds", cal["wall_s"], "Within five minutes", cal["within_5min_wall"])
-result = cal["result"]
-print("Accuracy (%) by seed, shown as copy / reverse / macro")
-for row in result["per_seed"]:
-    print(row["seed"], *(name + " " + "/".join(f"{row[name][k]:.2f}" for k in ("copy","reverse","macro"))
-                         for name in ("control", "alternate_control", "matched_shift")))
-print("Independent and matched macro SD (pp)", result["paired_sd"]["macro"], result["matched"]["paired_sd"]["macro"])
-print("Matched pilot 80% estimate", result["matched"]["n"])
-print("Unchanged A/A method, locked SCREEN pairs", result["lock"]["n"])''')
+plan = receipt("sizing")["result"]
+lock = plan["lock"]
+print("Matched seeds", lock["seeds"])
+print("Sizing SD (bpb)", lock["sizing_sd_bpb"], "Power vs zero", lock["power_vs_zero"])
+print("Worker CPU seconds reserved", lock["worker_cpu_reserve_s"])
+print("Two-core wall seconds reserved", lock["two_core_wall_reserve_s"])''')
 cell("""
 ## 3 · SCREEN once
 
-Enable the checkbox and run this cell after calibration. Each block checkpoints two pairs
-(or the last singleton). Set MAX_BLOCKS to 0 for the entire remaining plan. On reconnect,
-reuse the original folder and run all cells again with persistence enabled. An interrupted
-block repeats its original seeds. No interim verdict is issued. Completed results cannot
-be overwritten. Inspect A and B after the task. A PASS still needs replication with replay.
+PASS requires the 95% lower bound for control minus C1 on B to reach 0.030 bpb,
+post-task A and B penalty upper bounds ≤0.020 bpb each, training ≤1.08×,
+forward ≤1.05× and extra peak RAM ≤16 MiB. A confirmed miss or cost breach
+kills the candidate. Overlapping bounds are inconclusive.
+
+Use **MAX_BLOCKS = 0** for all three blocks of two pairs. Each arm has 360 s.
+SCREEN has 5,400 CPU seconds and 4,200 wall seconds. Interrupted blocks count
+at their full reservation. To resume, use the original persisted folder and
+rerun the notebook. There is one verdict after all six pairs.
 """, "markdown")
 cell('''RUN_SCREEN = False #@param {type:"boolean"}
 MAX_BLOCKS = 0 #@param {type:"integer"}
-if (out / "screen.json").exists():
-    print(receipt("screen")["result"]["verdict"])
-elif RUN_SCREEN:
+if RUN_SCREEN and not (out / "screen.json").exists():
     subprocess.run([sys.executable, "-u", "sessions/screen.py", "--out", str(out),
                     "--blocks", str(MAX_BLOCKS)], cwd=root, check=True)
-else:
-    print("SCREEN is off. Calibration is complete.")''')
+if (out / "screen.json").exists():
+    report = receipt("screen")
+    result = report["result"]
+    print("Verdict", result["verdict"])
+    for metric in ("B_gain", "post_task_A_penalty", "post_task_B_penalty", "macro"):
+        print(metric, result["bounds"][metric])
+    print("Cost ratios", result["ratios"], "Peak extra bytes", max(result["ram_increments"]))
+    print("CPU s", report["aggregate_cpu_s"], "Wall s", report["wall_s"])
+    print("Descriptive task results", json.dumps(result["task_diagnostics"], indent=2))
+elif not RUN_SCREEN:
+    print("SCREEN is off. Enable RUN_SCREEN and run this cell when ready.")''')
 cell('''#@title Save receipts
 DOWNLOAD = False #@param {type:"boolean"}
 archive = shutil.make_archive(str(root / "k15-receipts"), "zip", out)

@@ -117,24 +117,63 @@ class Checks(unittest.TestCase):
         self.assertEqual(tasks.draws, 32768)
 
     def test_power_and_bounds(self):
-        sd = dict(B_gain=.04, macro=2.718, copy=3., reverse=3.)
-        lock = d.plan(sd)
-        self.assertGreaterEqual(lock["joint_power_lower_bound"], .8)
-        prev = lock["n"] - 1
-        self.assertLess(sum(d.power(prev, v, sd[k]) for k, v in d.BARS.items())-1, .8)
-        self.assertEqual(d.plan(dict(sd, B_gain=.001, macro=1.51))["minimum"], 6)
-        self.assertGreater(-lock["component_floor_pp"]["copy"], 1.58)
-        with self.assertRaises(ValueError):
-            d.plan(dict(sd, macro=math.nan))
-        bounds = {k: d.limits([v]*5, 2.132) for k, v in
-                  dict(B_gain=.04, macro=4., copy=-1.7, reverse=9.7,
-                       A_penalty=0., excess_forgetting=0.).items()}
+        lock = d.plan(dict(B_gain=.023))
+        self.assertGreaterEqual(lock["power_vs_zero"], .8)
+        self.assertLess(lock["power_at_previous_n"], .8)
+        self.assertEqual(lock, d.plan(dict(B_gain=.023, macro=100., reverse=0., copy=99.)))
+        for sd in (math.nan, 0., .04):
+            with self.assertRaises(ValueError):
+                d.plan(dict(B_gain=sd))
+        bounds = {k: d.limits([0.]*6, lock["t95"]) for k in d.RETENTION}
+        bounds["B_gain"] = d.limits([.04]*6, lock["t95"])
         self.assertEqual(d.classify(bounds, lock, True), "PASS")
         self.assertEqual(d.classify(bounds, lock, False), "KILL")
-        bounds["copy"] = d.limits([-9., -7., -3., -1., 0.], 2.132)
+        bounds["B_gain"] = d.limits([.02, .04]*3, lock["t95"])
         self.assertEqual(d.classify(bounds, lock, True), "INCONCLUSIVE")
-        bounds["copy"] = d.limits([-4.]*5, 2.132)
+        bounds["B_gain"] = d.limits([.02]*6, lock["t95"])
         self.assertEqual(d.classify(bounds, lock, True), "KILL")
+
+    def test_text_screen(self):
+        from run import sizing
+        result = sizing()
+        lock = result["lock"]
+        self.assertEqual(lock["n"], 6)
+        self.assertAlmostEqual(lock["sizing_sd_bpb"], .02302689844912225)
+        self.assertAlmostEqual(lock["power_vs_zero"], .86020942)
+        self.assertAlmostEqual(lock["power_at_previous_n"], .77081378)
+        self.assertLessEqual(lock["worker_cpu_reserve_s"], 5400)
+        self.assertLessEqual(lock["two_core_wall_reserve_s"], 4200)
+        arms = []
+        for i, seed in enumerate(lock["seeds"]):
+            for side in (0, 1):
+                accuracy = 100. if not side else float(i)
+                scores = dict(A_after_A=3., A_after_B=3., B_after_B=2.5-.04*side,
+                              A_after_task=8., B_after_task=8., copy=accuracy,
+                              reverse=accuracy, macro=accuracy)
+                arms.append(dict(seed=seed, init=seed, initial=str(seed), order=(i+side)%2,
+                                 shifted=bool(side), core=0, steps=1280, held="held",
+                                 batches=str(seed), panels="panels", peak_bytes=10**8,
+                                 swap_bytes=0, wall_s=61, scores=scores,
+                                 seconds=dict(text=30, task=25, forward=.25)))
+        report = d.screen(arms, lock)
+        self.assertEqual(report["verdict"], "PASS")
+        diag = report["task_diagnostics"]
+        self.assertEqual(diag["worst_seed_floor"]["shift"], dict(seed=101, macro_pct=0.))
+        self.assertEqual(diag["worst_delta_pp"], -100.)
+        for key in ("A_after_task", "B_after_task", "B_after_B"):
+            for arm in arms[1::2]:
+                arm["scores"][key] += .04
+            self.assertEqual(d.screen(arms, lock)["verdict"], "KILL", key)
+            for arm in arms[1::2]:
+                arm["scores"][key] -= .04
+        for phase in d.CAPS:
+            arms[1]["seconds"][phase] *= 2
+            self.assertEqual(d.screen(arms, lock)["verdict"], "KILL", phase)
+            arms[1]["seconds"][phase] /= 2
+        arms[1]["peak_bytes"] += 16*d.MIB
+        self.assertEqual(d.screen(arms, lock)["verdict"], "PASS")
+        arms[1]["peak_bytes"] += 1
+        self.assertEqual(d.screen(arms, lock)["verdict"], "KILL")
 
     def test_receipt_gate(self):
         from run import validate_locks, write, read

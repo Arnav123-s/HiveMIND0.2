@@ -4,11 +4,32 @@
 [Protocol](../../training/experiments/k15_c1/README.md) ·
 [Colab CPU notebook](../../colab/HiveMIND_K15_C1_byte_shift.ipynb)
 
-**The matched pilot estimates 783 pairs. The original A/A method still locks
-2,455 SCREEN pairs.** These are estimates from five differences each.
-No SCREEN verdict was computed. All quality and cost thresholds are unchanged.
+## Current SCREEN plan
 
-## Accuracy by seed
+[Live pre-flight](text-screen/preflight.json) · [Verified sizing](text-screen/sizing.json)
+
+**Six matched pairs** test B compression only. The one-sided paired t test
+has 86.02% power to detect a 0.030 bpb reduction against zero, using the
+larger measured B SD (0.02303 independent vs 0.01323 matched). Five pairs
+give 77.08%. The 12 workers reserve 1.20 CPU-h and 2,160 s on two cores.
+Post-task A/B retention, timing and RAM remain safeguards. Copy and reverse
+accuracy and the worst seed are descriptive. SCREEN has not run.
+
+Live pre-flight passed 9/9 tests in a 319.18 s CPU-only run including
+the full-width and packed-engine checks. Text and task training ran at
+1.0012× and 1.0392×, full-width training at 1.0210×, forward at 1.0196×
+and packed decode at 1.0141×. Maximum logit errors were 5.25e−6 for Python
+and zero for C++. RSS changed by −136 KiB in training and zero in decode.
+The two separate resume and budget tests passed. The notebook restored
+the same code and verified the plan locally with SCREEN disabled.
+
+## Historical calibration at `33acf98`
+
+The following results and the original receipts document the superseded
+joint rule. Its matched pilot estimate was 783 pairs and its A/A lock was
+2,455 pairs. The new plan uses the raw pilot measurements only.
+
+### Accuracy by seed
 
 Each cell gives copy / reverse / macro accuracy in percent on the same 1,000
 copy and 1,048 reverse items. Model initialization, vote RNG, training batches
@@ -51,7 +72,7 @@ The ten controls averaged 2.46992 bpb on Persuasion after text, 63.94%
 copy, 46.93% reverse and 55.43% macro. After task training, Emma
 went from 2.7411 to 10.6644 bpb and Persuasion to 10.6037 bpb.
 
-## Live execution
+### Historical live execution
 
 CPU only. The 15 fresh workers took 329.08 s elapsed (1245.06 CPU-seconds
 in aggregate). The slowest worker took 121.12 s against the 360 s limit.
