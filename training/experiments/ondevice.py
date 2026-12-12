@@ -31,7 +31,7 @@ class _CPUAdamW:
     """Use the same PyTorch AdamW kernel without loading the graph compiler.
 
     All optimized parameters receive gradients on every step. The control uses
-    torch.optim.AdamW, so a group default or moment mismatch fails replay.
+    torch.optim.AdamW in the full-load reference so any moment mismatch fails replay.
     """
 
     def __init__(self, groups):
@@ -115,11 +115,12 @@ class AnchoredLastBlock(LastBlock):
     # steps on the residual outputs. Use half that rate upstream of GELU.
     rate_scale = math.sqrt(STEPS / (STEPS - warmup))
 
-    def __init__(self, model, seed, *, control=False, kernels=None):
+    def __init__(self, model, seed, *, control=False, kernels=None, low_ram=False):
+        self.low_ram = low_ram
         self.kernels = kernels
         # The verified loader restores every layer right after construction.
         # Avoid installing a second, temporary copy of all four projections.
-        self._restoring = kernels is not None
+        self._restoring = kernels is not None or low_ram
         super().__init__(model, seed, control=control)
         self._restoring = False
 
@@ -135,7 +136,10 @@ class AnchoredLastBlock(LastBlock):
         for group, alpha in zip(active, self.alpha[1:], strict=True):
             group["params"] = [alpha]
         active[1]["lr"] *= 0.5
-        return super()._optimizer(active)
+        # The low-memory voting replay still computes every NS-3 vote.
+        # Use the same AdamW kernel without importing the graph compiler.
+        # W10's independent stock-optimizer control checks all three states.
+        return _CPUAdamW(active) if self.low_ram else super()._optimizer(active)
 
     def begin(self):
         # At construction the bits are placeholders. Anchor to the restored
@@ -187,15 +191,64 @@ class AnchoredLastBlock(LastBlock):
         self.install()
 
 
-def load(directory, seed=7, *, control=False, rescue=False, simd=None):
-    """Return a fully restored model for inspection, replay or adaptation."""
-    return _load(directory, seed, control=control, rescue=rescue, simd=simd, lazy_prefix=False)
+class _FrozenLinear(train.QLinear):
+    """One packed, immutable prefix projection. The FP32 workspace is borrowed.
+
+    A shape-only parameter preserves module traversal and probe shapes. It
+    cannot accidentally be used as a dense CPU matrix. Only a synchronous
+    forward or digest may borrow the buffer, never an autograd graph.
+    """
+
+    def __init__(self, k, n, packed, workspace):
+        raw, _, _ = packed
+        if raw.dtype != np.uint8 or raw.shape != (n, k//8) or not raw.flags.c_contiguous:
+            raise ValueError("invalid packed projection")
+        with torch.device("meta"):
+            super().__init__(k, n, initialize=False)
+        self.weight.requires_grad_(False)
+        self.packed = packed
+        self.workspace = workspace
+
+    @torch.no_grad()
+    def materialize(self):
+        raw, alpha, beta = self.packed
+        weight = self.workspace[:self.weight.numel()].view(self.weight.shape)
+        bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
+        return weight.copy_(bits).mul_(alpha[:, None]).add_(beta[:, None])
+
+    def forward(self, x):
+        if torch.is_grad_enabled() and (x.requires_grad or self.weight.requires_grad):
+            raise RuntimeError("streamed prefix cannot retain weights for backward")
+        return torch.nn.functional.linear(x, self.materialize())
+
+
+def _streaming_model(layers):
+    # Construct directly from the packed export. Even temporarily reserving
+    # 297 MiB of uninitialized FP32 storage can fail under strict overcommit.
+    prefix = iter(layers[:-4])
+    workspace = torch.empty(max(raw.size * 8 for raw, _, _ in layers[:-4]))
+
+    def projection(k, n, *, initialize):
+        packed = next(prefix, None)
+        if packed is None:
+            return train.QLinear(k, n, initialize=initialize)
+        return _FrozenLinear(k, n, packed, workspace)
+
+    return train.Tiny(init_projections=False, projection_factory=projection)
+
+
+def load(directory, seed=7, *, control=False, rescue=False, simd=None, low_ram=False):
+    """Fully restore by default. low_ram is for sequential anchored sessions only."""
+    return _load(directory, seed, control=control, rescue=rescue, simd=simd, low_ram=low_ram)
 
 
 @torch.no_grad()
-def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
+def _load(directory, seed, *, control, rescue, simd, low_ram):
+    if low_ram and not rescue:
+        raise ValueError("low_ram requires the anchored update")
     if simd is not None and (not rescue or control):
         raise ValueError("SIMD requires the anchored S-W8b update without voting")
+    kernels = None
     if simd is not None:
         from update_kernels import UpdateKernels
         kernels = UpdateKernels(simd)
@@ -203,18 +256,20 @@ def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
         directory, simd=simd is not None and kernels.backend == "avx512")
     # Avoid sampling 85M unused random weights, allocating frozen gradients
     # or retaining unpacked bits.
-    model = train.Tiny(init_projections=False)
-    if simd is not None:
-        kernels.allocate_projections(model.qlinears())
-        update = AnchoredLastBlock(model, seed, kernels=kernels)
-    else:
-        update = (AnchoredLastBlock if rescue else LastBlock)(model, seed, control=control)
+    model = _streaming_model(layers) if low_ram else train.Tiny(init_projections=False)
     model.load_state_dict(shared, strict=False)
+    if simd is not None:
+        kernels.allocate_projections(model.qlinears()[-4:] if low_ram else model.qlinears())
+    if rescue:
+        update = AnchoredLastBlock(model, seed, control=control, low_ram=low_ram,
+                                   kernels=kernels)
+    else:
+        update = LastBlock(model, seed, control=control)
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
+        if i < 44 and low_ram:
+            continue
         if i < 44 and simd is not None:
-            # Block zero supplies the dense oracle for every projection shape.
-            # Only the private one-shot run may keep blocks 1..10 packed.
-            kernels.install_frozen(layer, raw, alpha, beta, defer=lazy_prefix and i >= 4)
+            kernels.install_frozen(layer, raw, alpha, beta)
             continue
         bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
         if i < 44:
@@ -312,7 +367,7 @@ def run(directory, stream, output, *, seed=7, offset=0, threads=4, control=False
     if data in (Path(directory) / "p3b_eval_slice.bin").read_bytes():
         raise ValueError("cannot train on the P3b holdout")
     model, update, manifest = _load(directory, seed, control=control, rescue=rescue,
-                                    simd=simd, lazy_prefix=True)
+                                    simd=simd, low_ram=rescue)
     ready = time.perf_counter()
     losses = adapt(model, update, data)
     trained = time.perf_counter()

@@ -84,15 +84,15 @@ def apply_rotary(x, cos, sin):
 
 
 class Block(nn.Module):
-    def __init__(self, d, heads, rotary, *, init_projections=True):
+    def __init__(self, d, heads, rotary, *, init_projections=True, projection_factory=QLinear):
         super().__init__()
         if d % heads or (rotary and (d // heads) % 2):
             raise ValueError(f"dim {d} does not split into {heads} heads for rotary")
         self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
-        self.qkv = QLinear(d, 3 * d, initialize=init_projections)
-        self.proj = QLinear(d, d, initialize=init_projections)
-        self.fc1 = QLinear(d, 4 * d, initialize=init_projections)
-        self.fc2 = QLinear(4 * d, d, initialize=init_projections)
+        self.qkv = projection_factory(d, 3 * d, initialize=init_projections)
+        self.proj = projection_factory(d, d, initialize=init_projections)
+        self.fc1 = projection_factory(d, 4 * d, initialize=init_projections)
+        self.fc2 = projection_factory(4 * d, d, initialize=init_projections)
         self.heads, self.d, self.rotary = heads, d, rotary
 
     def qlinears(self):
@@ -125,7 +125,7 @@ class Tiny(nn.Module):
     at dim 64 but ~233 at dim 768. Pass emb_std=1.0 for micro_lab's init."""
 
     def __init__(self, layers=12, dim=768, heads=None, rotary=True, emb_std=None, *,
-                 init_projections=True):
+                 init_projections=True, projection_factory=QLinear):
         super().__init__()
         heads = heads or max(4, dim // 64)
         self.ctx, self.rotary, self.d, self.heads = CTX, rotary, dim, heads
@@ -133,8 +133,9 @@ class Tiny(nn.Module):
         nn.init.normal_(self.tok.weight, std=dim ** -0.5 if emb_std is None else emb_std)
         self.pos = None if rotary else nn.Embedding(CTX, dim)
         # Skip random projection draws only when restoring every weight.
-        self.blocks = nn.ModuleList(Block(dim, heads, rotary, init_projections=init_projections)
-                                    for _ in range(layers))
+        self.blocks = nn.ModuleList(
+            Block(dim, heads, rotary, init_projections=init_projections,
+                  projection_factory=projection_factory) for _ in range(layers))
         self.lnf = nn.LayerNorm(dim)
 
     def hidden(self, x):
@@ -360,10 +361,14 @@ class BiVote:
                     scale = self.margin_scale
                     gamma_t = 1 - scale * (1 - self.gamma)
                     val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
+                # Release projection-sized vote buffers before stochastic
+                # rounding and the next layer's Newton-Schulz iteration.
+                del gv, gt
                 fl = torch.floor(val)
                 sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
                            < (val - fl)).float()
                 e = sr.clamp(-127, 127).to(torch.int8)
+                del val, fl, sr
                 up = (st == 0) & (e >= self.tau)
                 dn = (st == 1) & (e <= -self.tau)
                 self.bits[i] = torch.where(up, torch.ones_like(st),
