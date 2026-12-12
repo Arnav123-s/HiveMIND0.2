@@ -387,3 +387,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 21:21 UTC N: done Core K14-F build. Local notebook PILOT at 37344b9 passed 41/41 live tests with zero skips. Projected 2699.00 CPU seconds and 2212.13 wall seconds. No scored screen.
 
 - 2026-12-12 00:14 UTC O: claim Core K16 switch retention v2 on core/k16-switch-retention-v2 from 28d1624. Design a four-task CPU screen and check its executable preflight and budget. No scored run.
+
+- 2026-12-12 00:27 UTC O: done Core K16 design. Three packed switch patterns, six readouts and 20 paired lines. Local preflight passed 50/50 with zero skips. Estimated 4,387 CPU seconds and 3,506 wall seconds. No scored K16 screen.
