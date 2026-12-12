@@ -80,7 +80,8 @@ class Gates(unittest.TestCase):
             report = dict(screen_launched=False, workers=[])
             def child(label, command, log):
                 log.write_text(f"PASS ALL {sum(runner.preflight.EXPECTED.values())}")
-                return dict(returncode=0, stop_reason=None, measurement_verified=True, swap_peak_bytes=0)
+                return dict(returncode=0, stop_reason=None, measurement_verified=True,
+                            swap_peak_bytes=0, label=label, log=str(log))
             with (patch.object(runner, "manifest", return_value={}),
                   patch.object(runner, "verified_pass", return_value=passed),
                   patch.object(runner, "pilot_run", return_value=pilot) as pilot_run,

@@ -120,12 +120,13 @@ def check_captures(folder, rows, banks, draws):
             ((i == 0 and idx == 1 and endpoint["kind"] == "fork") or
              (i > 0 and endpoint["kind"] == "close" and endpoint["task"] == task))
             and row["tick"] == endpoint["tick"] == base.ENDS[i]
-            and row["engine"] == endpoint["state"]["engine"]
-            and row["source"] == sha(raw) and row["trace"] == sha(trace)
-            and row["rows"] == len(slots)
-            and all(type(row[k]) is int and row[k] > 0 for k in ("wall_ns", "cpu_ns")),
-            "teacher receipt",
+            and row["engine"] == endpoint["state"]["engine"],
+            f"{task} capture endpoint",
         )
+        require(row["source"] == sha(raw) and row["trace"] == sha(trace)
+                and row["rows"] == len(slots), f"{task} teacher receipt")
+        require(all(type(row[k]) is int and row[k] > 0 for k in ("wall_ns", "cpu_ns")),
+                f"{task} capture duration {row['wall_ns']} / {row['cpu_ns']}")
         width = distill.ROW_BYTES
         for offset, slot in enumerate(slots):
             target = trace[offset*width:(offset+1)*width]
