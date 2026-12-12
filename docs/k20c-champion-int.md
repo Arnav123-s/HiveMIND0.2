@@ -56,3 +56,79 @@ placements. Pin concurrent workers to separate cores and rotate every 32
 updates. Report the sum of worker and coordinator RSS watermarks per phase,
 then the larger phase. This is a diagnostic, with no confidence interval,
 deployment approval or authorization for further runs.
+
+## Reproduction
+
+Linux x86-64, GCC 14, Python 3.13, CPU Torch 2.15.0, NumPy 2.5.5 and
+orjson 3.13.0. Use three physical cores. Keep the export read-only and
+stores private. Set these variables to absolute paths.
+
+* `P3B` points to the [P3b export](https://drive.google.com/drive/folders/1F2IjY-2z-6477X4tIxVzMzrHl1GtxbHx). Use the six payloads and hash list in [STANDALONE.md](../bench/cpu/STANDALONE.md).
+* `HIVEMIND_P3_ARTIFACT_DIR` points to the [legacy P3 pair](https://drive.google.com/drive/folders/1TZIgNUur968sHiXhc9A4YtRrc5KgDmyw) for the optional mixed-state regression. This fixture is never used as the pilot model.
+* `K13_ARCHIVE` points to [gutenberg.zip](https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.zip). The runner verifies its SHA-256.
+* `R` is a new private working directory. `PANEL` is a sealed directory of eight independent UTF-8 .txt files, available only after training. The filed pilot texts are retired and may only be used for reproduction.
+
+Run from the repository root with the CPU environment active. The source
+worktree is separate because the pinned native probe checks W13 source bytes.
+Do not substitute a checkout with local edits. Require zero skipped or failed
+checks in both preflights before training. The repository comparison is
+separate because of known missing workflow and report fixtures on the base.
+
+```sh
+set -eu
+export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONHASHSEED=0
+export K13_ARCHIVE P3B HIVEMIND_P3_ARTIFACT_DIR
+git worktree add --detach "$R/source" 4d2fed6e4c377582adba652256af1a11f05d1c39
+for i in 1 2; do
+  (cd "$R/source" && taskset -c 0,2 python -m training.experiments.k20c.run preflight "$R/orig$i")
+  make -C bench/cpu standalone check selftest check-engine check-device
+  python -m pytest -q -rs tests/test_k20c_champion.py tests/test_update_store.py \
+    tests/test_ondevice.py tests/test_simd_update.py bench/cpu --junitxml="$R/integ$i.xml"
+done
+python bench/cpu/k20c_pilot.py train --work "$R/pilot" --export "$P3B" --archive "$K13_ARCHIVE" --cpus 0 2 4
+python bench/cpu/k20c_pilot.py score --work "$R/pilot" --export "$P3B" --archive "$K13_ARCHIVE" --cpus 0 2 4 --panel "$PANEL"
+python bench/cpu/k20c_verify.py "$PANEL" "$R/pilot" > "$R/verification.json"
+```
+
+For ordinary standalone use add `--arm integrated --seed 977` to the
+[W13 CLI](../bench/cpu/STANDALONE.md). The equivalent Python arguments are
+`arm="integrated", seed=977`. Omit the arm for legacy W13. Choose a new store
+per arm, seed and batch mode. Use `--paired` only to open paired stores.
+Finish an interrupted update with the same digest-matched input. Keep the
+K20c mode manifest with its private store. The integrated snapshot exceeds
+the 256 KiB contract and requires the experimental reader.
+
+The scored path is incremental Engine B. The read sees slots 1 through t
+and a zero null slot when predicting byte t+1. Key s ends at s−1 and its
+value is built from input s. Byte features are rebuilt from the committed
+head on publication or rollback. KV and read prefixes reset together. The
+packed switch table is the only persisted projection, with one int8 evidence
+counter per bit. The derivative path uses full FP32 projections in memory.
+
+## Filed pilot
+
+**Diagnose-first.** The [pilot and audit pack](https://drive.google.com/drive/folders/15l6_Pc0ghks67TWl4QYcMcKes5VzJYzw)
+record a one-seed development result on 4,961 previously unseen English bytes.
+The panel was written after the final updates. The exact and lexical
+scans found no matches against the named pools. Historical pretraining
+overlap and independent custody remain unverified. The local numerical
+gates passed. Gains were 0.009247686840 bpb over bare and 0.009473325159
+over fixed. Watch v1.1 requires stronger provenance to call a gain clean.
+
+| Arm | Frozen post-update bpb | Mean step vs bare | Mean FP32 forward vs bare |
+|---|---:|---:|---:|
+| Bare | 2.1068335432797616 | 1.000000× | 1.000000× |
+| Fixed | 2.107059181598523 | 1.013009× | 1.004447× |
+| Integrated | 2.0975858564399696 | 1.063175× | 1.007213× |
+
+The mean paired integrated step ratio was 1.063677× and the native prefill
+ratio was 0.991379×. The whole-pilot RSS upper bound was
+2,730,921,984 bytes. All 32 integrated snapshots were 823,464 bytes
+each, exactly **561,320 bytes above the 262,144-byte contract cap**.
+The corresponding bare and fixed files were 133,030 bytes each.
+
+Both preflights passed 106 pinned and 114 integration checks, including
+45 new cases. The repository suite had 1,150 passes against 1,112 on
+the base. All 83 existing failures, four collection errors and 21 skips
+matched by test ID. A further 100 interrupted publications on clones of
+the final two integrated states produced zero torn snapshots.

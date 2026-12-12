@@ -376,3 +376,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:00 S: claim S-W13 standalone. Verify the combined W2b, W11, W9b and W10 paths on cloud CPU, including 100 fresh sessions.
 
 - 2026-12-12 22:11 UTC K: claim K20c champion integration on standalone 1e560f9. Verify the full read, strict CPU recovery and a paired three-arm pilot on held-out bytes.
+- 2026-12-12 22:36 UTC K: done K20c champion integration pilot. Two 220/220 preflights, 45 new checks, zero new suite failures. Full snapshot 823,464 bytes, cap overrun 561,320 bytes. Diagnose-first. See docs/k20c-champion-int.md.
