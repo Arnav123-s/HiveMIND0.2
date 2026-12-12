@@ -1,56 +1,51 @@
 CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
-OMPFLAGS ?= -fopenmp
-# Both packers round the FP32 product before adding 0.5, including tails.
-QUANTFLAGS = -ffp-contract=off
-# Keep the baseline objects loadable on CPUs without any optional x86 ISA.
-AVX512 ?= $(if $(findstring x86_64,$(shell $(CXX) -dumpmachine)),1,0)
-ifeq ($(AVX512),1)
-VECTORFLAGS = -mavx512f -mavx512vpopcntdq
+# Use the compiler target, including when cross-compiling from x86.
+TARGET := $(shell $(CXX) $(CXXFLAGS) -dumpmachine)
+ARCH := $(firstword $(subst -, ,$(TARGET)))
+ifneq (,$(findstring apple,$(TARGET)))
+OMPFLAGS ?= -Wno-unknown-pragmas
 else
-VECTORFLAGS = -DHM_SCALAR_ONLY
+OMPFLAGS ?= -fopenmp
 endif
 
-.PHONY: all clean check bench selftest check-device
+KERNELS = dispatch.o kernel_scalar.o
+# AVX512=0 retains W11's portable, vector-free test build.
+ifeq ($(AVX512),0)
+dispatch.o: ISA = -DHM_SCALAR_ONLY
+else
+ifneq (,$(filter x86_64 i386 i486 i586 i686,$(ARCH)))
+KERNELS += kernel.o kernel_avx2.o pack_avx2.o xnor16_avx2.o
+kernel.o: ISA = -mavx512f -mavx512vpopcntdq
+kernel_avx2.o pack_avx2.o xnor16_avx2.o: ISA = -mavx2
+else ifneq (,$(filter aarch64 arm%,$(ARCH)))
+KERNELS += kernel_neon.o
+ifeq (,$(filter aarch64 arm64,$(ARCH)))
+kernel_neon.o: ISA = -mfpu=neon
+endif
+endif
 
-all: cpu_bench binary_engine
+endif
 
-.PHONY: standalone
+.PHONY: standalone check-device
 standalone: binary_engine libengine_b.so libhm_cpu.so
-
-# Build position-independent copies for embedding. Leave W11's CLI untouched.
-B_PIC = engine_abi.pic.o engine.pic.o device_plan.pic.o kernel.pic.o kernel_scalar.pic.o
-$(B_PIC): %.pic.o: %.cpp engine.h device_plan.h kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -fPIC $(KERNEL_FLAGS) -c $< -o $@
-kernel.pic.o: KERNEL_FLAGS = $(QUANTFLAGS) $(VECTORFLAGS)
-kernel_scalar.pic.o: KERNEL_FLAGS = $(QUANTFLAGS)
-libengine_b.so: $(B_PIC)
+ENGINE_B = engine.o device_plan.o $(KERNELS)
+libengine_b.so: engine_abi.o $(ENGINE_B)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -shared $^ -o $@
 
+.PHONY: all clean check bench selftest
+all: cpu_bench binary_engine
 
-cpu_bench: bench.o kernel.o kernel_scalar.o
+cpu_bench: bench.o $(KERNELS)
+binary_engine: infer_main.o $(ENGINE_B)
+cpu_bench binary_engine:
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
 
-binary_engine: infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
-
-bench.o: bench.cpp kernel.h
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-infer_main.o: infer_main.cpp engine.h device_plan.h kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
-
-engine.o: engine.cpp engine.h device_plan.h kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
-
-device_plan.o: device_plan.cpp device_plan.h kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
-
-kernel.o: kernel.cpp kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(QUANTFLAGS) $(VECTORFLAGS) -c $< -o $@
-
-kernel_scalar.o: kernel_scalar.cpp kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(QUANTFLAGS) -c $< -o $@
+infer_main.o engine.o engine_abi.o device_plan.o: engine.h device_plan.h
+kernel_avx2.o kernel_neon.o: xnor_tiles.inc
+# Preserve the FP32 rounding point before adding 0.5, including on ARM.
+%.o: %.cpp kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -fPIC -ffp-contract=off $(ISA) -c $< -o $@
 
 check: cpu_bench
 	./cpu_bench --check
@@ -61,7 +56,7 @@ bench: cpu_bench
 selftest: binary_engine
 	./binary_engine --self-test
 
-test_device_plan: test_device_plan.cpp engine.o device_plan.o kernel.o kernel_scalar.o
+test_device_plan: test_device_plan.cpp $(ENGINE_B)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
 
 check-device: test_device_plan binary_engine
@@ -69,7 +64,7 @@ check-device: test_device_plan binary_engine
 	python3 -m pytest -q test_device_plan.py
 
 clean:
-	rm -f $(B_PIC) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
+	rm -f engine_abi.o $(KERNELS) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
 
 # S-W10 updater with runtime ISA dispatch.
 MACHINE := $(shell $(CXX) -dumpmachine)

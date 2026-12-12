@@ -13,7 +13,7 @@ from p3b_gate import prepare
 class _Plan(C.Structure):
     _fields_ = [
         ("prefill_threads", C.c_int), ("decode_threads", C.c_int),
-        ("prefill_avx512", C.c_int), ("decode_avx512", C.c_int),
+        ("prefill_backend", C.c_int), ("decode_backend", C.c_int),
         ("cap_bytes", C.c_uint64), ("autotune_s", C.c_double),
     ]
 
@@ -53,7 +53,7 @@ class EngineB:
     """Load the authenticated P3b export. Use one instance per active sequence."""
 
     def __init__(self, export, *, threads=0, backend="auto", cap_bytes=9_500_000_000):
-        modes = ("auto", "scalar", "avx512")
+        modes = ("auto", "scalar", "avx512", "avx2", "neon")
         if backend not in modes or not 0 <= threads < 2**31 or not 0 < cap_bytes < 2**64:
             raise ValueError("invalid backend, thread count or RAM cap")
         self._lib = _library()
@@ -70,8 +70,8 @@ class EngineB:
         self._cached = 0
         self.plan = dict(prefill_threads=info.prefill_threads, decode_threads=info.decode_threads,
                          cap_bytes=info.cap_bytes, autotune_s=info.autotune_s,
-                         prefill_backend="avx512" if info.prefill_avx512 else "scalar",
-                         decode_backend="avx512" if info.decode_avx512 else "scalar")
+                         prefill_backend=modes[info.prefill_backend],
+                         decode_backend=modes[info.decode_backend])
         self.plan["backend"] = self.plan["prefill_backend"]
 
     @property

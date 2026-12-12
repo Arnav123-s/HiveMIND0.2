@@ -145,7 +145,7 @@ std::vector<int> candidates(int workers) {
 bool resolve_avx512(ExecBackend request, bool available) {
     if (request == ExecBackend::AVX512 && !available)
         throw std::runtime_error("Requested AVX-512 backend unavailable on this CPU/OS or build");
-    return request != ExecBackend::Scalar && available;
+    return (request == ExecBackend::Auto || request == ExecBackend::AVX512) && available;
 }
 
 Bytes RamBudget::ceiling(Bytes user, Bytes rss, Bytes available) {
@@ -206,18 +206,18 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
         bool prefill;
         std::vector<double> times;
     };
-    const bool vector = resolve_avx512(request, cpu.avx512);
+    const auto primary = select_backend(request).backend;
     std::vector<Trial> trials;
-    for (bool avx : {true, false}) {
-        if (avx != vector && request != ExecBackend::Auto) continue;
-        if (avx && !cpu.avx512) continue;
+    for (auto backend : {ExecBackend::AVX512, ExecBackend::AVX2, ExecBackend::NEON, ExecBackend::Scalar}) {
+        if (backend != request && request != ExecBackend::Auto) continue;
+        if (!backend_available(backend) || (backend == ExecBackend::AVX512 && !cpu.avx512)) continue;
         for (int threads : candidates(cpu.workers))
             for (bool prefill : {true, false})
-                trials.push_back({{threads, avx}, prefill, {}});
+                trials.push_back({{threads, backend}, prefill, {}});
     }
 
     DevicePlan result;
-    result.prefill = result.decode = {1, vector};
+    result.prefill = result.decode = {1, primary};
     // Warm each OpenMP team outside the measurement. Repeatedly shrinking
     // and regrowing it inside timed intervals penalizes the wider teams.
     using Milliseconds = std::chrono::milliseconds;

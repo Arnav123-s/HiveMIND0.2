@@ -1,11 +1,10 @@
 [Standalone P3b build, run and verification](STANDALONE.md)
 
-# CPU Binary GEMM & 85M Binary Model Inference Engine (`S-W2b`)
+# Engine B CPU inference and binary GEMM
 
-The CPU implementation includes three programs.
-1. **`cpu_bench`** (from PR #36): Standalone 4×5 AVX-512 `{0,1}` `AND + VPOPCNTQ` binary GEMM microbenchmark (`kernel.h`, `kernel.cpp`, `bench.cpp`).
-2. **`binary_engine`**: Complete pure-C++17 CPU forward/inference engine for the 85M fully binary byte-level Transformer (`dim=768`, `layers=12`, `heads=12`, `ctx=512`, `vocab=256`, rotary positions, 48 `QLinear` layers = 84,934,656 binary weights) built directly on top of PR #36's `tile4x5` AVX-512 VPOPCNTDQ kernel, with an OpenMP multi-threaded path and a zero-SIMD 64-bit scalar fallback path (`kernel_scalar.cpp`).
-3. **`pytorch_ref.py`**: Self-contained PyTorch reference forward (`CH.Tiny` at `cb3909e`), P3 saved weight loader, shared FP32 parameter exporter, and end-to-end 256-token parity + FineWeb-Edu held-out BPB + throughput driver.
+- **`cpu_bench`** checks and times prepacked binary GEMM using the automatically selected backend.
+- **`binary_engine`** runs the 85M binary byte-level Transformer in C++17 with optional OpenMP. It uses 768 dimensions, 12 layers, 12 heads, a 512-byte context, rotary positions and 48 binary projections.
+- **`pytorch_ref.py`** loads the training checkpoint, exports FP32 parameters and compares 256-token outputs with PyTorch.
 
 ## Architecture & Bit-Plane Decomposition onto PR #36's Kernel
 
@@ -19,7 +18,7 @@ At runtime, each FP32 activation vector $x \in \mathbb{R}^K$ is decomposed per t
 
 $$q_c = \operatorname{round}\!\left(\frac{x_c - x_{\min}}{\Delta}\right) = \sum_{b=0}^{P-1} 2^b A_{b,c}, \qquad A_{b,c} \in \{0, 1\}$$
 
-Stacked across $M$ tokens, the $(M \cdot P) \times K$ `{0,1}` matrix $A$ is multiplied by pre-packed $B^T$ in a single call to PR #36's `tile4x5` `AND + VPOPCNTQ` kernel (`gemm_avx512`, or `gemm_scalar` when AVX-512 VPOPCNTDQ is absent or the scalar backend is selected), and reconstructed in 64-bit integer + FP64 precision using self-consistent $\tilde{S} = K x_{\min} + \Delta \sum_c q_c$:
+For $M$ tokens the engine multiplies the $(M \cdot P) \times K$ bit-plane matrix $A$ by prepacked $B^T$. Reconstruction uses integer weighted sums and FP64 arithmetic with $\tilde{S} = K x_{\min} + \Delta \sum_c q_c$:
 
 $$y_r = \alpha_r \left(x_{\min} N_r + \Delta \sum_{b=0}^{P-1} 2^b C_{b, r}\right) + \beta_r \tilde{S}$$
 
@@ -86,7 +85,7 @@ python3 bench/cpu/pytorch_ref.py --p3-dir /path/to/p3-run --json-out results.jso
 On a Colab **CPU** runtime:
 
 ```python
-!git clone -b speed/w2b-cpu-engine https://github.com/Arnav123-s/HiveMIND0.2.git
+!git clone -b codex/speed-w14-avx2-neon https://github.com/Arnav123-s/HiveMIND0.2.git
 %cd HiveMIND0.2
 !python3 bench/cpu/pytorch_ref.py --p3-dir /content/drive/MyDrive/hivemind-team/results/speed/p3-run --json-out w2b_colab_results.json
 ```
@@ -126,3 +125,79 @@ Both packers must round the FP32 product before adding 0.5. Keep FP contraction
 off when compiling the kernel files. The self-test compares every packed word,
 padding and all three metadata fields to a dense oracle. Vector checks are
 skipped when the host or build lacks AVX-512.
+
+### CPU dispatch and exact arithmetic
+
+Build with `make -j4` from this directory. The Makefile chooses objects from
+the compiler target and applies SIMD flags only to those objects. Avoid global
+`-march=native` for distributable builds. Keep `-ffp-contract=off` so the
+quantizers round the FP32 product before adding 0.5. Linux builds use OpenMP
+by default. Apple Clang defaults to one thread. A compiler with OpenMP can
+enable it with `make clean && make OMPFLAGS=-fopenmp`.
+
+`--eval-backend auto` resolves the following choices in order, skipping any
+that the build or CPU lacks. An explicit unsupported choice fails before
+evaluation. The JSON field `active_primary_backend` reports what ran.
+
+| CLI | Requirement | Implementation |
+|---|---|---|
+| `avx512` | x86 AVX-512F and VPOPCNTDQ | AND and 64-bit vector popcount |
+| `avx2` | x86 AVX2 | AVX2 bit-plane packing and XNOR nibble lookups |
+| `neon` | ARM Advanced SIMD | Scalar activation packing, NEON XNOR, CNT and widening sums |
+| `scalar` | Baseline | Scalar packing, hardware POPCNT where available on x86, otherwise SWAR |
+
+For unsigned bits, twice the dot product is
+`popcount(XNOR(A, B)) + popcount(A) + popcount(B) - padded_K`.
+Each pair of padding zeros adds one match and cancels in the subtraction.
+The generic AVX2 and NEON kernels split long rows before their lane sums can
+overflow. All paths consume the same checkpoint.
+
+For the default 16 planes, AVX2 also packs a byte-interleaved copy of the
+weights on first selection (10.125 MiB for P3b). Each shuffle looks up four
+weighted XNOR counts over four input bits for 32 output rows. Summing these
+counts before the population correction returns the exact integer `q_dot`
+directly. This needs complete 32-row panels, K divisible by 64 and K at most
+4096. Other shapes and plane counts use the general AVX2 kernel.
+
+### P3b parity and paired timing
+
+Run these commands from this directory. The default parity command exercises
+an x86 CPU with both AVX2 and AVX-512 VPOPCNTDQ.
+
+```sh
+make -B -j4 selftest check
+python3 p3b_gate.py /path/to/speed-p3b-export parity.json --jobs 4
+python3 p3b_bench.py /path/to/speed-p3b-export timings --threads 4 --pairs 6 --tokens 256
+```
+
+The gate detects available backends. On ARM use `--simd neon` for paired timing.
+Both drivers need NumPy, the packed weights, scales, FP32 tensors and eval
+slice. They validate the four file digests and load the trained shared tensors.
+
+The gate scores the first 256 blocks of the 2 MiB slice in eight-block shards.
+Each block contributes 511 next-byte targets. Each backend must reproduce the
+32 scalar SHA-256 digests over all scored FP32 logits and the shard NLLs. The
+absolute error limit is 0.0005 bits per byte against the unrounded P3b
+`held_bpb_final` of 2.170342976457641.
+
+The timing driver alternates scalar-first and SIMD-first order. Each process
+warms up eight decode steps, resets the KV cache and generates greedily from
+byte 84. It also warms up and times a full 512-token synthetic prefill.
+The engine times forward passes separately from model loading. Each pair uses the requested thread count.
+The output directory contains per-backend JSONs and `paired.json` with all
+pair ratios, medians and peak RSS. Run timing after other CPU jobs finish.
+
+### AArch64 verification from Linux x86
+
+Use a separate build directory or clean before changing targets. With an
+AArch64 Linux cross compiler and QEMU user mode installed, run
+
+```sh
+make clean
+make -j4 CXX=aarch64-linux-gnu-g++ CXXFLAGS="-O3 -std=c++17 -Wall -Wextra -Werror"
+qemu-aarch64 -L /usr/aarch64-linux-gnu ./binary_engine --self-test
+qemu-aarch64 -L /usr/aarch64-linux-gnu ./cpu_bench --check
+```
+
+Check for `auto=neon` and the NEON comparisons against the dense oracle.
+Emulation verifies correctness only.

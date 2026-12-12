@@ -1,12 +1,12 @@
 #pragma once
 
+#include "kernel.h"
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-enum class ExecBackend { Auto, AVX512, Scalar };
 constexpr std::uint64_t DEFAULT_RAM_CAP = 9'500'000'000ULL;  // decimal bytes
 
 struct CpuLimits {
@@ -37,7 +37,7 @@ private:
 
 struct Choice {
     int threads = 1;
-    bool avx512 = false;
+    ExecBackend backend = ExecBackend::Scalar;
 };
 
 struct DevicePlan {

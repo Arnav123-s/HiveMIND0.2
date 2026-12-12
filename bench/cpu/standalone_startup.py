@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from device_plan import ENGINE, check_memory, launch, sweep
-from p3b_gate import HASHES, prepare
+from p3b_gate import HASHES, prepare, available
 
 CORES = (1, 2, 4)
 
@@ -38,7 +38,7 @@ def run(export, cpus, repeats=5, tokens=256):
                 "peak_rss_mib")})
         vector = info["has_avx512_vpopcntdq"]
         ram = check_memory(common, cpus[:max(CORES)])
-        sweeps = [sweep(common, cpus, n, repeats, tokens, vector) for n in CORES]
+        sweeps = [sweep(common, cpus, n, repeats, tokens, available(info)) for n in CORES]
 
     # Include the separate cold starts and the tuner's independent timed trials.
     cold = max(*(s["autotune_seconds"] for s in starts), *(r["max_cold_s"] for r in sweeps))
@@ -46,7 +46,7 @@ def run(export, cpus, repeats=5, tokens=256):
     peak = max(r["peak_rss_mib"] for r in [*starts, ram, *sweeps])
     exact = len({(r["decode_sha256"], r["prefill_sha256"]) for r in sweeps}) == 1
     scores = [r["scores"][w] for r in sweeps for w in ("decode", "prefill")]
-    gates = dict(isa_exact=vector and exact, autotune=cold < 2 and load < 2,
+    gates = dict(isa_exact=len(available(info)) > 1 and exact, autotune=cold < 2 and load < 2,
                  throughput=all(r["passed"] for r in sweeps), ram=ram["passed"],
                  peak_rss=peak * 2**20 < 2e9)
     return dict(cpu=info["cpu_model"], hashes=HASHES, avx512=vector, starts=starts,

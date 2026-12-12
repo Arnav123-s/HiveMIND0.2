@@ -12,7 +12,7 @@ struct TokenQuantMeta {
     float s_tilde;
 };
 
-// Original PR #36 packing and single-thread AVX-512 {0,1} binary GEMM entry points.
+// Original PR #36 packing and single-thread auto-dispatched {0,1} binary GEMM entry points.
 // A is M x K; B is stored transposed (N contiguous rows of K).
 // Both contain only 0 or 1. Pack zero-padded tiles and K tails.
 Words pack(const std::vector<std::uint8_t>& src, std::size_t rows,
@@ -21,7 +21,6 @@ void gemm(const Words& a, const Words& b, std::uint32_t* c,
           std::size_t m, std::size_t n, std::size_t k);
 
 // Runtime ISA check for AVX-512F + AVX-512 VPOPCNTDQ.
-extern const bool avx512_compiled;
 bool cpu_has_avx512_vpopcntdq();
 
 // Multi-threaded AVX-512 VPOPCNTDQ {0,1} binary GEMM built on PR #36's tile4x5.
@@ -44,3 +43,37 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
 void pack_activations_scalar(const float* x, std::size_t m, std::size_t k,
                              int bitplanes, std::uint64_t* packed_a,
                              TokenQuantMeta* meta, int num_threads);
+
+void gemm_avx2(const std::uint64_t* a, const std::uint64_t* b,
+               std::uint32_t* c, std::size_t m, std::size_t n,
+               std::size_t k, int num_threads);
+void gemm_neon(const std::uint64_t* a, const std::uint64_t* b,
+               std::uint32_t* c, std::size_t m, std::size_t n,
+               std::size_t k, int num_threads);
+void pack_activations_avx2(const float* x, std::size_t m, std::size_t k,
+                           int bitplanes, std::uint64_t* packed_a,
+                           TokenQuantMeta* meta, int num_threads);
+
+enum class ExecBackend { Auto = 0, Scalar = 1, AVX512 = 2, AVX2 = 3, NEON = 4 };
+
+// Specialized weighted XNOR reduction for 16 planes. Packing returns an
+// empty vector for unsupported shapes, which use the regular bit-plane GEMM.
+// xnor16 requires n % 32 == 0, k % 64 == 0, 0 < k <= 4096, and writes
+// m * n weighted uint32 dots, unlike GEMM's (m * 16) * n binary dots.
+constexpr std::size_t XNOR16_ROWS = 32, XNOR16_MAX_K = 4096;
+void xnor16_avx2(const std::uint64_t* a, const std::uint8_t* weights,
+                 const std::uint32_t* row_popcnt, std::uint32_t* out,
+                 std::size_t m, std::size_t n, std::size_t k, int threads);
+std::vector<std::uint8_t> pack_xnor16_weights(const Words& b, std::size_t n, std::size_t k);
+
+struct KernelSet {
+    ExecBackend backend;
+    decltype(&pack_activations_scalar) pack;
+    decltype(&gemm_scalar) gemm;
+    decltype(&xnor16_avx2) xnor16 = nullptr;
+};
+
+bool backend_available(ExecBackend backend);
+const char* backend_name(ExecBackend backend);
+// Resolve once at runtime. An unavailable explicit choice is an error.
+KernelSet select_backend(ExecBackend backend);

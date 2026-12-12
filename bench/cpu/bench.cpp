@@ -6,7 +6,9 @@
 #include <iostream>
 #include <random>
 #include <string>
+#ifdef __linux__
 #include <sched.h>
+#endif
 #include <iomanip>
 
 Words pack(const std::vector<std::uint8_t>& src, std::size_t rows,
@@ -56,7 +58,58 @@ static bool check(std::size_t m, std::size_t n, std::size_t k) {
     return true;
 }
 
+// Compare the AVX2 fused path against integer dots without using any
+// vectorized packing, XNOR correction or bit-plane reconstruction as oracle.
+static bool check_xnor16() {
+    if (!backend_available(ExecBackend::AVX2)) return true;
+    const auto kernel = select_backend(ExecBackend::AVX2).xnor16;
+    if (!kernel || !pack_xnor16_weights({}, 33, 768).empty() ||
+        !pack_xnor16_weights({}, 32, 65).empty() ||
+        !pack_xnor16_weights({}, 32, 4160).empty()) {
+        std::cerr << "Invalid fused kernel or shape selection\n";
+        return false;
+    }
+    std::mt19937 rng(743);
+    constexpr std::size_t n = 64;
+    for (std::size_t k : {64, 768, 3072, 4096}) {
+        std::vector<std::uint8_t> b(n * k);
+        std::vector<std::uint32_t> ones(n);
+        for (std::size_t r = 0; r < n; ++r) {
+            for (std::size_t i = 0; i < k; ++i) {
+                b[r*k+i] = r < 2 ? r : rng() & 1;
+                ones[r] += b[r*k+i];
+            }
+        }
+        const auto pb = pack_xnor16_weights(pack(b, n, k, NR), n, k);
+        for (std::size_t m : {1, 5}) {
+            std::vector<std::uint8_t> planes(m * 16 * k);
+            std::vector<std::uint32_t> expected(m * n);
+            for (std::size_t t = 0; t < m; ++t) {
+                for (std::size_t i = 0; i < k; ++i) {
+                    const std::uint32_t q = t == 1 ? 0 : t == 2 ? 65535 : rng() & 65535;
+                    for (int bit = 0; bit < 16; ++bit)
+                        planes[(t*16+bit)*k+i] = (q >> bit) & 1;
+                    for (std::size_t r = 0; r < n; ++r) expected[t*n+r] += q * b[r*k+i];
+                }
+            }
+            const auto pa = pack(planes, m*16, k, MR);
+            for (int threads : {1, 2, 4}) {
+                std::vector<std::uint32_t> got(m * n, UINT32_MAX);
+                kernel(pa.data(), pb.data(), ones.data(), got.data(), m, n, k, threads);
+                if (got != expected) {
+                    std::cerr << "Fused XNOR mismatch for m=" << m << " k=" << k
+                              << " threads=" << threads << '\n';
+                    return false;
+                }
+            }
+        }
+    }
+    std::cout << "PASS fused AVX2 XNOR vs dense 16-bit dots, 24 cases\n";
+    return true;
+}
+
 static bool pin() {
+#ifdef __linux__
     cpu_set_t allowed, chosen;
     CPU_ZERO(&allowed);
     if (sched_getaffinity(0,sizeof(allowed),&allowed)) { perror("sched_getaffinity"); return false; }
@@ -67,6 +120,9 @@ static bool pin() {
         return true;
     }
     return false;
+#else
+    return true;
+#endif
 }
 
 static void benchmark() {
@@ -104,13 +160,9 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: cpu_bench [--check|--bench]\n"; return 2;
     }
     if (!pin()) return 1;
-    if (!cpu_has_avx512_vpopcntdq() && avx512_compiled) {
-        std::cout << "SKIP: AVX-512 unavailable, run binary_engine --self-test for scalar checks\n";
-        return 0;
-    }
-    std::cout << (avx512_compiled ? "AVX-512 VPOPCNTDQ" : "Scalar") << " kernel\n";
+    std::cout << "Runtime backend: " << backend_name(select_backend(ExecBackend::Auto).backend) << '\n';
     if (mode!="--bench") {
-        if (!check(1,1,1) || !check(4,5,512) || !check(7,9,63) ||
+        if (!check_xnor16() || !check(1,1,1) || !check(4,5,512) || !check(7,9,63) ||
             !check(9,11,513) || !check(3,6,1025) || !check(1024,1024,1024)) return 1;
     }
     if (mode!="--check") benchmark();

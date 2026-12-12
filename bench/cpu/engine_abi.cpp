@@ -67,7 +67,7 @@ struct Handle {
 };
 
 struct Plan {
-    int prefill_threads, decode_threads, prefill_avx512, decode_avx512;
+    int prefill_threads, decode_threads, prefill_backend, decode_backend;
     std::uint64_t cap_bytes;
     double autotune_s;
 };
@@ -97,14 +97,16 @@ const char* hmb_open(Handle** out, const char* packed, const char* scales, const
             case 0: cfg.backend = ExecBackend::Auto; break;
             case 1: cfg.backend = ExecBackend::Scalar; break;
             case 2: cfg.backend = ExecBackend::AVX512; break;
+            case 3: cfg.backend = ExecBackend::AVX2; break;
+            case 4: cfg.backend = ExecBackend::NEON; break;
             default: throw std::invalid_argument("Unknown Engine B backend");
         }
         auto handle = std::make_unique<Handle>();
         auto& engine = handle->engine;
         engine.load(packed, scales, shared, cfg);
         const auto& plan = engine.plan();
-        *info = {plan.prefill.threads, plan.decode.threads, plan.prefill.avx512,
-                 plan.decode.avx512, engine.budget().cap(), plan.seconds};
+        *info = {plan.prefill.threads, plan.decode.threads, int(plan.prefill.backend),
+                 int(plan.decode.backend), engine.budget().cap(), plan.seconds};
         *out = handle.release();
     });
 }

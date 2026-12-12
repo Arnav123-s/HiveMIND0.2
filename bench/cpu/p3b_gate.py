@@ -19,6 +19,15 @@ HASHES = {
     "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c",
 }
 REFERENCE = 2.170342976457641  # P3b held_bpb_final (unrounded)
+BACKENDS = {"scalar": "scalar_fallback", "avx512": "avx512_vpopcntdq",
+            "avx2": "avx2", "neon": "neon"}
+
+
+def available(host):
+    return ["scalar"] + [b for b in ("avx512", "avx2", "neon")
+                         if host["has_avx512_vpopcntdq" if b == "avx512" else "has_" + b]]
+
+
 BLOCKS, SHARD = 256, 8
 
 
@@ -83,7 +92,7 @@ def main():
         info = Path(tmp) / "info.json"
         subprocess.run([*common, "--plan", "--threads", "1", "--json-out", info], check=True)
         host = json.loads(info.read_text())
-        forced = ["scalar"] + (["avx512"] if host["has_avx512_vpopcntdq"] else [])
+        forced = available(host)
 
         def score(job):
             backend, offset = job
@@ -101,7 +110,7 @@ def main():
         # A tuned worker owns the available cores. Do not oversubscribe it.
         results.extend(score(("auto", i)) for i in range(0, BLOCKS, SHARD))
     paths = {b: summarize([row for tag, row in results if tag == b]) for b in [*forced, "auto"]}
-    expected = {"scalar": "scalar_fallback", "avx512": "avx512_vpopcntdq"}
+    expected = BACKENDS
     dispatched = all(paths[b]["backend"] == expected[b] for b in forced)
     exact = all(p["shards"] == paths["scalar"]["shards"] for p in paths.values())
     baseline = None

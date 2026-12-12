@@ -31,7 +31,7 @@ static std::uint64_t unsigned_arg(const std::string& value) {
 }
 
 static const char* backend_name(Choice c) {
-    return c.avx512 ? "avx512_vpopcntdq" : "scalar_fallback";
+    return backend_name(c.backend);
 }
 
 struct CpuInfo {
@@ -145,10 +145,9 @@ static std::vector<std::uint32_t> reference_gemm(const std::vector<std::uint8_t>
     return c;
 }
 
-// Independent dense bit planes check the scalar path even on non-AVX hosts.
-static bool test_activation_packing() {
+// Compare each packer against independently quantized dense bit planes.
+static bool test_activation_packing(const std::vector<KernelSet>& kernels) {
     constexpr std::size_t m = 5;
-    const bool avx = cpu_has_avx512_vpopcntdq();
     std::mt19937 rng(8192);
     std::uniform_real_distribution<float> dist(-3.0f, 5.0f);
     for (std::size_t k : {1, 63, 64, 65, 513, 768, 3072}) {
@@ -179,12 +178,10 @@ static bool test_activation_packing() {
             }
             const Words reference = reference_pack(dense, m*p, k, MR);
             for (int threads : {1, 2}) {
-                for (bool simd : {false, true}) {
-                    if (simd && !avx) continue;
+                for (const auto& path : kernels) {
                     Words packed(reference.size(), UINT64_MAX);
                     std::vector<TokenQuantMeta> meta(m);
-                    auto pack_fn = simd ? pack_activations_avx512 : pack_activations_scalar;
-                    pack_fn(x.data(), m, k, p, packed.data(), meta.data(), threads);
+                    path.pack(x.data(), m, k, p, packed.data(), meta.data(), threads);
                     auto same = [](float a, float b) { return std::memcmp(&a, &b, sizeof(float)) == 0; };
                     bool ok = packed == reference;
                     for (std::size_t t = 0; t < m; ++t) {
@@ -193,7 +190,7 @@ static bool test_activation_packing() {
                               same(meta[t].s_tilde, expected[t].s_tilde);
                     }
                     if (!ok) {
-                        std::cerr << "FAIL: packer vs dense oracle, avx512=" << simd
+                        std::cerr << "FAIL: packer vs dense oracle, " << backend_name(path.backend)
                                   << " k=" << k << " planes=" << p << " threads=" << threads << "\n";
                         return false;
                     }
@@ -201,8 +198,7 @@ static bool test_activation_packing() {
             }
         }
     }
-    std::cout << "PASS: bit-exact packed words and metadata, 1..24 planes, scalar"
-              << (avx ? " and AVX-512\n" : " (AVX-512 skipped, unavailable)\n");
+    std::cout << "PASS: bit-exact packed words and metadata, 1..24 planes\n";
     return true;
 }
 
@@ -216,45 +212,74 @@ static bool run_self_tests() {
         return false;
     }
 
-    // 2. Verify scalar GEMM (1-thread and multi-thread) and AVX-512 GEMM (if available) against reference
+    std::vector<KernelSet> kernels;
+    BinaryTransformerEngine engine;
+    for (auto backend : {ExecBackend::AVX512, ExecBackend::AVX2, ExecBackend::NEON, ExecBackend::Scalar}) {
+        if (!backend_available(backend)) {
+            try {
+                engine.set_runtime(backend, 1, 16);
+                std::cerr << "FAIL: accepted unsupported " << backend_name(backend) << "\n";
+                return false;
+            } catch (const std::exception&) {
+                std::cout << "SKIP: " << backend_name(backend) << " unavailable, forced request rejected\n";
+            }
+            continue;
+        }
+        engine.set_runtime(backend, 1, 16);
+        if (engine.active_backend() != backend) {
+            std::cerr << "FAIL: did not select forced " << backend_name(backend) << "\n";
+            return false;
+        }
+        kernels.push_back(select_backend(backend));
+    }
+    engine.set_runtime(ExecBackend::Auto, 1, 16);
+    if (kernels.empty() || engine.active_backend() != kernels.front().backend) {
+        std::cerr << "FAIL: wrong automatic backend\n";
+        return false;
+    }
+    std::cout << "PASS: dispatch, auto=" << backend_name(engine.active_backend()) << "\n";
+
     std::mt19937 rng(12345);
     const std::pair<std::size_t, std::size_t> shapes[] = {
-        {1, 1}, {4, 5}, {7, 9}, {16, 768}, {24, 2304}, {48, 768}
+        {1, 1}, {4, 5}, {7, 9}, {16, 67}, {67, 41}, {16, 768}, {24, 2304}, {48, 768}
     };
-    const std::size_t ks[] = {1, 63, 512, 513, 768, 3072};
+    const std::size_t ks[] = {1, 63, 64, 65, 255, 256, 257, 511, 512, 513, 768, 3072, 524289};
+    std::size_t cases = 0;
     for (auto [m, n] : shapes) {
         for (std::size_t k : ks) {
             if (m * n * k > 4'000'000) continue;
             std::vector<std::uint8_t> a(m * k), b(n * k);
             for (auto& v : a) v = static_cast<std::uint8_t>(rng() & 1);
             for (auto& v : b) v = static_cast<std::uint8_t>(rng() & 1);
-            auto expected = reference_gemm(a, b, m, n, k);
-            auto pa = reference_pack(a, m, k, MR);
-            auto pb = reference_pack(b, n, k, NR);
-
-            for (int th : {1, 2, 4}) {
-                std::vector<std::uint32_t> got(m * n, UINT32_MAX);
-                gemm_scalar(pa.data(), pb.data(), got.data(), m, n, k, th);
-                if (got != expected) {
-                    std::cerr << "FAIL: gemm_scalar mismatch at " << m << "x" << n << "x" << k
-                              << " threads=" << th << "\n";
-                    return false;
+            // Zero/one rows exercise all four XNOR combinations, including K padding.
+            for (auto* matrix : {&a, &b}) {
+                if (matrix->size() >= 2 * k) {
+                    std::fill_n(matrix->begin(), k, 0);
+                    std::fill_n(matrix->begin() + k, k, 1);
                 }
-                if (cpu_has_avx512_vpopcntdq()) {
-                    std::fill(got.begin(), got.end(), UINT32_MAX);
-                    gemm_avx512(pa.data(), pb.data(), got.data(), m, n, k, th);
+            }
+            const auto expected = reference_gemm(a, b, m, n, k);
+            const auto pa = reference_pack(a, m, k, MR);
+            const auto pb = reference_pack(b, n, k, NR);
+            for (int th : {1, 2, 4}) {
+                for (const auto& path : kernels) {
+                    std::vector<std::uint32_t> got(m * n, UINT32_MAX);
+                    path.gemm(pa.data(), pb.data(), got.data(), m, n, k, th);
                     if (got != expected) {
-                        std::cerr << "FAIL: gemm_avx512 mismatch at " << m << "x" << n << "x" << k
-                                  << " threads=" << th << "\n";
+                        std::cerr << "FAIL: " << backend_name(path.backend) << " GEMM mismatch at "
+                                  << m << "x" << n << "x" << k << " threads=" << th << "\n";
                         return false;
                     }
                 }
+                ++cases;
             }
         }
     }
+    for (const auto& path : kernels)
+        std::cout << "PASS: " << backend_name(path.backend) << " GEMM vs dense, " << cases << " cases\n";
 
     // Keep the original 24-plane reproducer and check the entire supported range.
-    if (!test_activation_packing()) return false;
+    if (!test_activation_packing(kernels)) return false;
     {
         const std::size_t m = 5, k = 768;
         const int P = 24;
@@ -268,12 +293,12 @@ static bool run_self_tests() {
         std::vector<TokenQuantMeta> meta_scalar(m);
         pack_activations_scalar(x.data(), m, k, P, packed_scalar.data(), meta_scalar.data(), 2);
 
-        if (cpu_has_avx512_vpopcntdq()) {
-            Words packed_avx(((rows + MR - 1) / MR) * blocks * MR * 8, 0ULL);
-            std::vector<TokenQuantMeta> meta_avx(m);
-            pack_activations_avx512(x.data(), m, k, P, packed_avx.data(), meta_avx.data(), 2);
-            if (packed_avx != packed_scalar) {
-                std::cerr << "FAIL: pack_activations_avx512 != pack_activations_scalar\n";
+        for (const auto& path : kernels) {
+            Words packed(packed_scalar.size());
+            std::vector<TokenQuantMeta> meta(m);
+            path.pack(x.data(), m, k, P, packed.data(), meta.data(), 2);
+            if (packed != packed_scalar) {
+                std::cerr << "FAIL: " << backend_name(path.backend) << " 24-plane packing mismatch\n";
                 return false;
             }
         }
@@ -551,7 +576,9 @@ int main(int argc, char** argv) {
                 if (value == "auto") eval_backend = ExecBackend::Auto;
                 else if (value == "scalar") eval_backend = ExecBackend::Scalar;
                 else if (value == "avx512") eval_backend = ExecBackend::AVX512;
-                else throw std::runtime_error("Expected auto, scalar or avx512");
+                else if (value == "avx2") eval_backend = ExecBackend::AVX2;
+                else if (value == "neon") eval_backend = ExecBackend::NEON;
+                else throw std::runtime_error("Expected auto, scalar, avx512, avx2 or neon");
             }
             else if (arg == "--bitplanes") bitplanes = std::stoi(next_val());
             else if (arg == "--threads") {
@@ -575,7 +602,7 @@ int main(int argc, char** argv) {
         const CpuInfo cpu = read_cpu_info();
         std::cout << "CPU Model: " << cpu.model_name << "\n";
         std::cout << "Logical CPUs: " << cpu.logical_cpus << " (OpenMP max_threads=" << omp_get_max_threads() << ")\n";
-        std::cout << "AVX-512 VPOPCNTDQ Supported: " << (cpu.has_avx512_vpopcntdq ? "YES" : "NO (using scalar fallback)") << "\n";
+        std::cout << "AVX-512 VPOPCNTDQ Supported: " << (cpu.has_avx512_vpopcntdq ? "YES" : "NO") << "\n";
         std::cout << "AVX-512 Flags: " << (cpu.avx512_flags.empty() ? "(none)" : cpu.avx512_flags) << "\n";
 
         if (do_self_test) {
@@ -607,7 +634,7 @@ int main(int argc, char** argv) {
         std::cout << std::fixed << std::setprecision(4);
         std::cout << "Loaded packed weights (SHA-256 " << engine.packed_sha256()
                   << ") in " << load_s << " s | bitplanes=" << bitplanes
-                  << " | active_backend=" << (engine.using_avx512() ? "AVX-512-VPOPCNTDQ" : "Scalar-64bit") << "\n";
+                  << " | active_backend=" << backend_name(engine.active_backend()) << "\n";
 
         const auto plan = engine.plan(); // save before legacy fixed-count benchmarks
         const int max_threads = threads ? threads : engine.cpu().workers;
@@ -717,6 +744,7 @@ int main(int argc, char** argv) {
                << "  \"logical_cpus\": " << cpu.logical_cpus << ",\n"
                << "  \"physical_cores\": " << engine.cpu().physical << ",\n"
                << "  \"worker_limit\": " << engine.cpu().workers << ",\n"
+               << "  \"bench_tokens\": " << bench_tokens << ",\n"
                << "  \"threads_used\": " << plan.decode.threads << ",\n"
                << "  \"prefill_threads\": " << plan.prefill.threads << ",\n"
                << "  \"decode_backend\": \"" << backend_name(plan.decode) << "\",\n"
@@ -731,6 +759,8 @@ int main(int argc, char** argv) {
                << "  \"selected_prefill_tok_s\": " << selected_prefill << ",\n"
                << "  \"decode_logits_sha256\": \"" << decode_hash << "\",\n"
                << "  \"prefill_logits_sha256\": \"" << prefill_hash << "\",\n"
+               << "  \"has_avx2\": " << (backend_available(ExecBackend::AVX2) ? "true" : "false") << ",\n"
+               << "  \"has_neon\": " << (backend_available(ExecBackend::NEON) ? "true" : "false") << ",\n"
                << "  \"has_avx512_vpopcntdq\": " << (cpu.has_avx512_vpopcntdq ? "true" : "false") << ",\n"
                << "  \"avx512_flags\": \"" << json_escape(cpu.avx512_flags) << "\",\n"
                << "  \"cpu_flags\": \"" << json_escape(cpu.flags) << "\",\n"

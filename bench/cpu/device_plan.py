@@ -6,12 +6,11 @@ from pathlib import Path
 from statistics import median
 import tempfile
 
-from p3b_gate import HASHES, prepare
+from p3b_gate import HASHES, prepare, BACKENDS, available
 
 ENGINE = Path(__file__).resolve().with_name("binary_engine")
 MIB = 2**20
 GB = 10**9
-BACKENDS = {"scalar": "scalar_fallback", "avx512": "avx512_vpopcntdq"}
 
 
 def launch(common, cpus, *extra, refusal=False):
@@ -79,14 +78,13 @@ def compare(runs, workload, automatic, fixed):
                 fixed_tok_s=rates, passed=ratio >= 0.95 and min(choice_ratios) >= 0.95)
 
 
-def sweep(common, cpu_ids, cores, repeats, tokens, vector):
+def sweep(common, cpu_ids, cores, repeats, tokens, forced):
     cpus = cpu_ids[:cores]
     if len(cpus) != cores:
         raise ValueError(f"Need {cores} distinct CPUs for this sweep")
-    forced = ["scalar", "avx512"] if vector else ["scalar"]
     fixed = {f"{b}/{n}": (b, n) for b in forced for n in range(1, cores + 1)}
     settings = {**fixed, "auto": ("auto", "auto")}
-    if vector and cores == 2:
+    if len(forced) > 1 and cores == 2:
         # Replay the original two-core scalar-only scenario separately.
         settings["scalar/auto"] = ("scalar", "auto")
     runs = {key: [] for key in settings}
@@ -156,7 +154,7 @@ def main():
         if args.suite == "ram":
             report.update(check_memory(common, args.cpus))
         else:
-            results = [sweep(common, args.cpus, n, args.repeats, args.tokens, report["avx512"])
+            results = [sweep(common, args.cpus, n, args.repeats, args.tokens, available(host))
                        for n in args.cores]
             exact = len({(r["decode_sha256"], r["prefill_sha256"]) for r in results}) == 1
             report.update(sweeps=results, passed=exact and all(r["passed"] for r in results),

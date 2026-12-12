@@ -230,7 +230,7 @@ std::string sha256_bytes(const std::uint8_t* data, std::size_t len) {
 }
 
 void BinaryTransformerEngine::activate(Choice choice) {
-    active_avx512_ = choice.avx512;
+    kernels_ = select_backend(choice.backend);
     cfg_.num_threads = choice.threads;
 }
 
@@ -239,12 +239,23 @@ void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, 
         throw std::runtime_error("bitplanes must be between 1 and 24");
     if (num_threads < 0 || num_threads > cpu_.workers)
         throw std::runtime_error("Requested threads exceed the available CPU limit");
-    const bool vector = resolve_avx512(backend, cpu_.avx512);
+    const auto primary = select_backend(backend).backend;
     cfg_.backend = backend;
     cfg_.bitplanes = bitplanes;
+    // Repack only on the first switch to the fused backend, outside inference.
+    if ((backend == ExecBackend::AVX2 || (backend == ExecBackend::Auto &&
+            backend_available(ExecBackend::AVX2) && (!num_threads || primary == ExecBackend::AVX2))) && bitplanes == 16) {
+        for (auto& block : blocks_) {
+            for (auto* layer : {&block.qkv, &block.proj, &block.fc1, &block.fc2}) {
+                if (layer->xnor16_weights.empty())
+                    layer->xnor16_weights = pack_xnor16_weights(layer->packed_b,
+                        layer->out_features, layer->in_features);
+            }
+        }
+    }
     if (num_threads) {
         plan_ = {};
-        plan_.prefill = plan_.decode = {num_threads, vector};
+        plan_.prefill = plan_.decode = {num_threads, primary};
     } else {
         if (blocks_.empty()) throw std::logic_error("Load weights before tuning");
         std::ostringstream key;
@@ -284,6 +295,7 @@ void BinaryTransformerEngine::reserve_memory(std::uint64_t json_bytes) {
     // depend on validated model dimensions, never on JSON-provided shapes.
     auto add = [&](std::initializer_list<std::uint64_t> factors) { budget_.reserve(factors); };
     add({l, 12, d, d / 8});  // raw packed checkpoint, also bounds d*d
+    if (backend_available(ExecBackend::AVX2)) add({l, 12, d, d / 8}); // lazy XNOR16 copy
     add({json_bytes});
     add({l, sizeof(TransformerBlock) + 4 * sizeof(BinaryLinearLayer)});
     for (auto [rows, cols] : projection_shapes(d)) {
@@ -316,7 +328,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     cfg_ = cfg;
     budget_.start(cfg.ram_cap_bytes);
     cpu_ = detect_cpu();
-    resolve_avx512(cfg.backend, cpu_.avx512);
+    select_backend(cfg.backend);
     if (cfg.num_threads < 0 || cfg.num_threads > cpu_.workers)
         throw std::runtime_error("Requested threads exceed the available CPU limit");
     if (cfg.bitplanes < 1 || cfg.bitplanes > MAX_BITPLANES)
@@ -504,36 +516,36 @@ void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
     const std::size_t k = layer.in_features;
     const int P = cfg_.bitplanes;
 
+    const bool fused = P == 16 && kernels_.xnor16 && !layer.xnor16_weights.empty();
+
     for (std::size_t m0 = 0; m0 < m; m0 += MAX_CHUNK_M) {
         const std::size_t mc = std::min<std::size_t>(MAX_CHUNK_M, m - m0);
         const float* xc = x + m0 * k;
         float* yc = y + m0 * n;
         const std::size_t rows_bp = mc * static_cast<std::size_t>(P);
 
-        if (active_avx512_) {
-            pack_activations_avx512(xc, mc, k, P, ws_packed_a_.data(),
-                                    ws_meta_.data(), cfg_.num_threads);
-            gemm_avx512(ws_packed_a_.data(), layer.packed_b.data(),
-                        ws_gemm_c_.data(), rows_bp, n, k, cfg_.num_threads);
+        kernels_.pack(xc, mc, k, P, ws_packed_a_.data(), ws_meta_.data(), cfg_.num_threads);
+        if (fused) {
+            kernels_.xnor16(ws_packed_a_.data(), layer.xnor16_weights.data(), layer.row_popcnt.data(),
+                            ws_gemm_c_.data(), mc, n, k, cfg_.num_threads);
         } else {
-            pack_activations_scalar(xc, mc, k, P, ws_packed_a_.data(),
-                                    ws_meta_.data(), cfg_.num_threads);
-            gemm_scalar(ws_packed_a_.data(), layer.packed_b.data(),
-                        ws_gemm_c_.data(), rows_bp, n, k, cfg_.num_threads);
+            kernels_.gemm(ws_packed_a_.data(), layer.packed_b.data(), ws_gemm_c_.data(),
+                          rows_bp, n, k, cfg_.num_threads);
         }
 
         auto reconstruct_range = [&](std::size_t tok, std::size_t r_begin, std::size_t r_end) {
             const double xmin = ws_meta_[tok].xmin;
             const double delta = ws_meta_[tok].delta;
             const double s_tilde = ws_meta_[tok].s_tilde;
-            const std::uint32_t* c_base = ws_gemm_c_.data() + (tok * static_cast<std::size_t>(P)) * n;
+            const auto planes = fused ? 1 : P;
+            const std::uint32_t* c_base = ws_gemm_c_.data() + tok * planes * n;
             float* yt = yc + tok * n;
 
             std::uint64_t q_acc[256];
             for (std::size_t r0 = r_begin; r0 < r_end; r0 += 256) {
                 const std::size_t len = std::min<std::size_t>(256, r_end - r0);
                 std::memset(q_acc, 0, len * sizeof(std::uint64_t));
-                for (int b = 0; b < P; ++b) {
+                for (int b = 0; b < planes; ++b) {
                     const std::uint32_t* row = c_base + static_cast<std::size_t>(b) * n + r0;
                     for (std::size_t u = 0; u < len; ++u) {
                         q_acc[u] += static_cast<std::uint64_t>(row[u]) << b;

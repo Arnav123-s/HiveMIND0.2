@@ -1,25 +1,6 @@
 #include "kernel.h"
 #include <algorithm>
 #include <cstring>
-#ifdef HM_SCALAR_ONLY
-const bool avx512_compiled = false;
-
-// Provide the same link interface on non-x86 builds. The resolver rejects
-// forced vector execution before any call into these entry points.
-void gemm(const Words& a, const Words& b, std::uint32_t* c,
-          std::size_t m, std::size_t n, std::size_t k) {
-    gemm_scalar(a.data(), b.data(), c, m, n, k, 1);
-}
-void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b, std::uint32_t* c,
-                 std::size_t m, std::size_t n, std::size_t k, int threads) {
-    gemm_scalar(a, b, c, m, n, k, threads);
-}
-void pack_activations_avx512(const float* x, std::size_t m, std::size_t k, int planes,
-                             std::uint64_t* a, TokenQuantMeta* meta, int threads) {
-    pack_activations_scalar(x, m, k, planes, a, meta, threads);
-}
-#else
-const bool avx512_compiled = true;
 #include <immintrin.h>
 
 // K-block-major within each panel: five successive 64-byte B vectors (PR #36).
@@ -52,16 +33,6 @@ static inline void tile4x5(const std::uint64_t* a, const std::uint64_t* b,
 #undef STORE
 #undef ALL
 #undef COLS
-}
-
-void gemm(const Words& a, const Words& b, std::uint32_t* c,
-          std::size_t m, std::size_t n, std::size_t k) {
-    const std::size_t blocks = (k + KB - 1)/KB;
-    for (std::size_t i = 0; i < m; i += MR)
-        for (std::size_t j = 0; j < n; j += NR)
-            tile4x5(a.data() + (i/MR)*blocks*MR*8,
-                    b.data() + (j/NR)*blocks*NR*8, c + i*n+j, n,
-                    m-i, n-j, blocks);
 }
 
 void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b,
@@ -231,4 +202,3 @@ void pack_activations_avx512(const float* x, std::size_t m, std::size_t k,
         }
     }
 }
-#endif

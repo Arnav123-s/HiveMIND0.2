@@ -15,6 +15,7 @@ struct LayerNormParams {
 struct BinaryLinearLayer {
     std::size_t out_features = 0; // N
     std::size_t in_features = 0;  // K
+    std::vector<std::uint8_t> xnor16_weights; // lazy, 32 rows interleaved by byte
     Words packed_b;               // PR #36 NR=5, KB=512 packed {0,1} weights
     std::vector<std::uint32_t> row_popcnt; // [N] sum_c B[r, c]
     std::vector<float> alpha;     // [N] per-row scale
@@ -74,7 +75,8 @@ public:
     const CpuLimits& cpu() const { return cpu_; }
     const DevicePlan& plan() const { return plan_; }
     const RamBudget& budget() const { return budget_; }
-    bool using_avx512() const { return active_avx512_; }
+    ExecBackend active_backend() const { return kernels_.backend; }
+    bool using_avx512() const { return active_backend() == ExecBackend::AVX512; }
     const std::string& packed_sha256() const { return packed_sha256_; }
 
 private:
@@ -94,7 +96,7 @@ private:
     DevicePlan plan_;
     RamBudget budget_;
     EngineConfig cfg_;
-    bool active_avx512_ = false;
+    KernelSet kernels_{ExecBackend::Scalar, pack_activations_scalar, gemm_scalar};
     std::string packed_sha256_;
 
     std::vector<float> tok_weight_; // [vocab * dim]

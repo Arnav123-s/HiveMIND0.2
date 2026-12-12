@@ -2,27 +2,6 @@
 #include <algorithm>
 #include <cstring>
 
-#if defined(__x86_64__)
-#include <cpuid.h>
-#endif
-
-bool cpu_has_avx512_vpopcntdq() {
-#if defined(__x86_64__)
-    if (!avx512_compiled) return false;
-    unsigned a, b, c, d;
-    constexpr unsigned required = bit_AVX | bit_OSXSAVE;
-    if (!__get_cpuid(1, &a, &b, &c, &d) || (c & required) != required) return false;
-    // XGETBV itself is illegal without OSXSAVE. Check XMM, YMM, opmask
-    // and both ZMM state components before calling into the vector object.
-    __asm__("xgetbv" : "=a"(a), "=d"(d) : "c"(0));
-    if ((a & 0xe6) != 0xe6) return false;
-    return __get_cpuid_count(7, 0, &a, &b, &c, &d) &&
-           (b & bit_AVX512F) && (c & bit_AVX512VPOPCNTDQ);
-#else
-    return false;
-#endif
-}
-
 // Pure 64-bit SWAR popcount fallback when hardware POPCNT is unavailable.
 static inline std::uint32_t swar_popcnt64(std::uint64_t x) {
     x = x - ((x >> 1) & 0x5555555555555555ULL);
@@ -32,7 +11,10 @@ static inline std::uint32_t swar_popcnt64(std::uint64_t x) {
 }
 
 #if defined(__x86_64__) || defined(_M_X64)
-__attribute__((target("popcnt,no-avx,no-avx2,no-avx512f"), optimize("no-tree-vectorize")))
+__attribute__((target("popcnt,no-avx,no-avx2,no-avx512f")))
+#ifndef __clang__
+__attribute__((optimize("no-tree-vectorize")))
+#endif
 static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t* b,
                                     std::uint32_t* c, std::size_t n,
                                     std::size_t mr, std::size_t nr,
@@ -89,7 +71,9 @@ static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t*
 }
 #endif
 
+#ifndef __clang__
 __attribute__((optimize("no-tree-vectorize")))
+#endif
 static void tile4x5_scalar_swar(const std::uint64_t* a, const std::uint64_t* b,
                                 std::uint32_t* c, std::size_t n,
                                 std::size_t mr, std::size_t nr,

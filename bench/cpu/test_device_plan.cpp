@@ -30,7 +30,7 @@ int main() {
     // Reproduce a slower all-threads decode without assuming how this host scales.
     CpuLimits cpu{2, 2, "0,1", false};
     auto sample = [](Choice c, bool prefill) {
-        assert(!c.avx512);
+        assert(c.backend != ExecBackend::AVX512);
         const int best = prefill ? 2 : 1;
         std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == best ? 1 : 6));
     };

@@ -82,7 +82,7 @@ def main():
     parser.add_argument("store", type=Path)
     parser.add_argument("--threads", type=int, default=0, help="0 tunes decode and prefill independently")
     parser.add_argument("--ram-cap-bytes", type=int, default=DEFAULT_CAP)
-    parser.add_argument("--backend", choices=("auto", "scalar", "avx512"), default="auto")
+    parser.add_argument("--backend", choices=("auto", "scalar", "avx512", "avx2", "neon"), default="auto")
     parser.add_argument("--simd", choices=("auto", "scalar", "avx512", "avx2", "neon"), default="auto")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--infer", type=Path, help="prompt of 1..512 bytes")
