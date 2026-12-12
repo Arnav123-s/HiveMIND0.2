@@ -78,9 +78,37 @@ def measure(ch, fp16, trainer, step, *, cuda=True):
                 calls=dict(calls), inspected_elements=dict(inspected))
 
 
+def kernel_times(step):
+    """One separate, unannotated step. Some Colab images restrict CUPTI access."""
+    from torch.profiler import ProfilerActivity, profile, supported_activities
+
+    torch.cuda.synchronize()
+    if ProfilerActivity.CUDA not in supported_activities():
+        step()
+        return {"available": False, "reason": "CUDA tracing unavailable"}
+    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+        step()
+        torch.cuda.synchronize()
+    times, calls = Counter(), Counter()
+    for e in prof.events():
+        if e.device_type == torch.autograd.DeviceType.CUDA:
+            times[e.name] += e.time_range.elapsed_us() / 1000
+            calls[e.name] += 1
+    return dict(available=bool(times), summed_device_ms=sum(times.values()),
+                activities=sum(calls.values()),
+                top=[dict(name=k, ms=v, calls=calls[k]) for k, v in times.most_common(20)])
+
+
 if __name__ == "__main__":
-    # CPU diagnostic. Invoke with PYTHONPATH pointing at the pinned baseline.
+    import argparse
     import json
+    from pathlib import Path
+    import sys
+
+    parser = argparse.ArgumentParser(description="Profile a local S-W3 checkout on CPU")
+    parser.add_argument("--source", required=True, type=Path)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.source.resolve() / "training/experiments"))
     import train as ch
     import fp16_matmul as fp16
 

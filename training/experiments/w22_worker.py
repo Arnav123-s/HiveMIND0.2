@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 import w22_gate as gate
-from w22_profile import measure
+from w22_profile import kernel_times, measure
 
 
 def load_arm(source, revision, candidate):
@@ -155,6 +155,7 @@ def trial(args, rec, ch, fp16, w1, w3):
         rec["warmup"] = 5
         rec["profile"] = [measure(ch, fp16, tr, lambda: step(batches.next(), i))
                           for i in range(5, 8)]
+        rec["kernels"] = kernel_times(lambda: step(batches.next(), 8))
     else:
         raw = np.random.RandomState(12345).randint(0, 256, (200, batch, ctx + 1), dtype=np.uint8)
         rec["fixture"] = sha(raw)
@@ -184,7 +185,7 @@ def trial(args, rec, ch, fp16, w1, w3):
 
 def run(args):
     ch, fp16, w1, w3 = load_arm(args.source, args.revision, args.arm == gate.ARMS[1])
-    n = {"race": gate.STEPS, "profile": 8}.get(args.mode, 200)
+    n = {"race": gate.STEPS, "profile": 9}.get(args.mode, 200)
     rec = dict(mode=args.mode, arm=args.arm, trainer_commit=args.revision, seed=args.seed,
                status="ERROR", planned_steps=n, attempted_steps=0, completed_updates=0,
                nan_events=0, overflow_events=0, events=[])
