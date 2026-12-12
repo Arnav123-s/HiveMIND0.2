@@ -376,3 +376,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:00 S: claim S-W13 standalone. Verify the combined W2b, W11, W9b and W10 paths on cloud CPU, including 100 fresh sessions.
 
 - 2026-12-12 21:04 UTC K: claim K26. Wire opt-in K20c and K24 to standalone from 1e560f9 and verify exact recovery, clock boundaries, CPU memory and unchanged L3 controls.
+- 2026-12-12 21:33 UTC K: K26 adapter checks filed. All 59 bounded CPU cases passed at 0a95a7c with checks through 479453d. Unmodified L3 passed 172/174. Hold deployment for native startup, legacy rollback and the frozen-bit limits on full K20c and K24. See [the return](../results/core-k26-l1v2-adapters/k26-adapters-return-2026-12-12.md).
