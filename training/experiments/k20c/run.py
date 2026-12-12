@@ -23,7 +23,9 @@ BASE = "3dfea6b250ddceae01127f0c8f2e57677fbadfcb"
 WALL_SECONDS, CPU_SECONDS, SETUP_SECONDS = 15_000, 30_000, 60
 HOST_MARGIN = 2.2
 PADDING = 1.25
-LIMITS = dict(wall_s=WALL_SECONDS, cpu_s=CPU_SECONDS, arm_s=ARM_SECONDS, setup_s=SETUP_SECONDS)
+LIVE_LIMITS = dict(wall_s=WALL_SECONDS, cpu_s=CPU_SECONDS, arm_s=ARM_SECONDS, setup_s=SETUP_SECONDS)
+# Only stressed admission projections use the higher wall and per-arm ceilings.
+LIMITS = dict(LIVE_LIMITS, wall_s=21_600, arm_s=450)
 REQUIRED_TESTS = {
     "test_fixed_zero_updates_full_run", "test_fixed_self_match_copies_following_value",
     "test_both_primary_gains_required", "test_distant_off_gate", "test_head_off_emma_guard",
@@ -200,7 +202,7 @@ def screen_plan(folder, result, machine):
 
 def check_totals(summary, total):
     for k in ("wall_s", "cpu_s"):
-        check(total[k] <= LIMITS[k], "over-budget " + k)
+        check(total[k] <= LIVE_LIMITS[k], "over-budget " + k)
     check(setup_time(summary, total) <= SETUP_SECONDS, "setup budget exceeded")
 
 

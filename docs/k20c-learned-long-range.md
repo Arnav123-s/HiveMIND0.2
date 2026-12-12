@@ -104,9 +104,17 @@ Apply 25% padding to measured wave and setup costs. Reserve at least 60 seconds
 for setup in each aggregate. Apply **2.2×** to the entire projection, including
 that reserve, and separately to padded per-arm and measured setup time. Use
 the same margin for every processor. Reject if a stressed projection exceeds
-15,000 seconds wall, 30,000 seconds CPU, 300 seconds per arm (wall or CPU)
+21,600 seconds wall, 30,000 seconds CPU, 450 seconds per arm (wall or CPU)
 or 60 seconds of measured setup. Keep the 300-second live wave limit and
 the remaining aggregate budgets at each launch. CPU model names are metadata.
+
+**Pre-screen ceiling amendment · 12 December 2026.** At `42a2b6e`, Kaggle
+refused admission before any screen seed ran. Pilot 977 projected 16,632.37 s
+wall and 346.64 s per arm after the 2.2× margin. The reviewer approved raising
+only the stressed wall ceiling from 15,000 to 21,600 s and the stressed
+per-arm ceiling from 300 to 450 s. The live limits (15,000 s wall and 300 s
+per wave), CPU and setup caps, three arms, 32 rotated panels and all decision
+thresholds remain unchanged.
 
 ## Reproduce without starting a screen
 

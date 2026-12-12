@@ -33,10 +33,12 @@ def test_uniform_margin_includes_setup():
 
 
 def admitted():
+    # Pin the stressed boundaries independently of the admission code.
+    limits = dict(wall_s=21_600, cpu_s=run.CPU_SECONDS, arm_s=450, setup_s=run.SETUP_SECONDS)
     return dict(pilot=dict(pilot_cost_and_loss=True),
                 scale=dict(step=dict(mean_ratio=1.08, mean_of_ratios=1.08),
                            forward=dict(mean_ratio=1.08)),
-                projected={k: limit / run.HOST_MARGIN for k, limit in run.LIMITS.items()})
+                projected={k: limit / run.HOST_MARGIN for k, limit in limits.items()})
 
 
 def test_admission_independent_of_host():
@@ -101,7 +103,7 @@ def test_screen_requires_enclosing_clocks():
     with pytest.raises(ValueError, match="setup"):
         run.check_totals(summary, dict(wall_s=90.01, cpu_s=55.2))
     for k in summary:
-        for invalid in (summary[k]-1, run.LIMITS[k]+1):
+        for invalid in (summary[k]-1, run.LIVE_LIMITS[k]+1):
             with pytest.raises(ValueError, match=k):
                 run.check_totals(summary, {**summary, k: invalid})
 
