@@ -1,6 +1,7 @@
 """Require all W13 gates in one evidence directory, including the worst session."""
 import argparse
 import json
+import math
 from pathlib import Path
 
 from benchmark_p3 import write_json
@@ -38,9 +39,19 @@ def summarize(root):
                  isa=p3b["baseline_exact"] and p3b["bit_exact"] and start["bit_exact"]
                      and loop["gates"]["isa_exact"],
                  loop=loop["passed"], **run["gates"])
-    gates.update(trajectory=drift <= 0.015 and gain >= 0.001,
-                 rss=peak < 2_000_000_000, disk=size <= 1_000_000_000,
-                 cycle=worst["wall_s"] < 1.5)
+    # Unpaired W13 evidence cannot qualify a blueprint-v2 release. These
+    # are additional required receipts from the independent release review.
+    paired = run.get("paired_replay", {})
+    cli = run.get("cold_cli_seconds", {})
+    gates.update(paired_replay=all(paired.get(corpus, {}).get(budget) is True
+                                    for corpus in ("prose", "code", "technical")
+                                    for budget in ("100_sessions", "74752_targets")),
+                 cold_cli=all(len(cli.get(action, [])) == 5 and
+                              all(0 < t < 4 and math.isfinite(t) for t in cli[action])
+                              for action in ("infer", "learn")),
+                 trajectory=drift <= 0.015 and gain >= 0.001,
+                 rss=peak < 2_000_000_000, disk=size <= 50_000_000,
+                 cycle=all(0 < row["wall_s"] < 1.5 for row in rows))
     return dict(revision=run["revision"], verdict="KEEP" if all(gates.values()) else "KILL",
                 gates=gates, max_p3b_error_bpb=max(errors), max_drift_bpb=drift,
                 session_100_gain_bpb=gain, peak_rss_bytes=peak, store_peak_bytes=size,

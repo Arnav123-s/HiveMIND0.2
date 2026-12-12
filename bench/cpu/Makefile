@@ -22,6 +22,8 @@ standalone: binary_engine libengine_b.so libhm_cpu.so
 B_PIC = engine_abi.pic.o engine.pic.o device_plan.pic.o kernel.pic.o kernel_scalar.pic.o
 $(B_PIC): %.pic.o: %.cpp engine.h device_plan.h kernel.h
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -fPIC $(KERNEL_FLAGS) -c $< -o $@
+engine_abi.pic.o: engine_abi.h
+engine.pic.o: KERNEL_FLAGS = $(QUANTFLAGS)
 kernel.pic.o: KERNEL_FLAGS = $(QUANTFLAGS) $(VECTORFLAGS)
 kernel_scalar.pic.o: KERNEL_FLAGS = $(QUANTFLAGS)
 libengine_b.so: $(B_PIC)
@@ -41,7 +43,7 @@ infer_main.o: infer_main.cpp engine.h device_plan.h kernel.h
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
 
 engine.o: engine.cpp engine.h device_plan.h kernel.h
-	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(QUANTFLAGS) -c $< -o $@
 
 device_plan.o: device_plan.cpp device_plan.h kernel.h
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -c $< -o $@

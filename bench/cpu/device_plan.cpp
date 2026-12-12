@@ -84,7 +84,8 @@ Bytes headroom() {
 #endif
     for (const auto& dir : groups()) {
         Bytes limit, used;
-        if (std::ifstream(dir + "/memory.max") >> limit) {
+        for (auto file : {"/memory.max", "/memory.high"}) {
+            if (!(std::ifstream(dir + file) >> limit)) continue;
             if (!(std::ifstream(dir + "/memory.current") >> used)) return 0;
             available = std::min(available, used < limit ? limit - used : 0);
         }
@@ -105,6 +106,16 @@ CpuLimits detect_cpu() {
     cpu_set_t allowed;
     if (!sched_getaffinity(0, sizeof(allowed), &allowed)) {
         std::set<std::string> cores;
+        // Query each CPU the process can reach. Restore the calling thread's mask.
+        for (int i = 0; cpu.avx512 && i < CPU_SETSIZE; ++i) {
+            if (!CPU_ISSET(i, &allowed)) continue;
+            cpu_set_t one;
+            CPU_ZERO(&one);
+            CPU_SET(i, &one);
+            cpu.avx512 = !sched_setaffinity(0, sizeof(one), &one) && cpu_has_avx512_vpopcntdq();
+        }
+        if (sched_setaffinity(0, sizeof(allowed), &allowed))
+            cpu.avx512 = false;
         for (int i = 0; i < CPU_SETSIZE; ++i) {
             if (!CPU_ISSET(i, &allowed)) continue;
             const auto id = std::to_string(i);
@@ -116,7 +127,7 @@ CpuLimits detect_cpu() {
         cpu.physical = std::max(1, static_cast<int>(cores.size()));
     }
 #endif
-    cpu.workers = std::min({cpu.physical, omp_get_max_threads(), omp_get_thread_limit()});
+    cpu.workers = std::min({4, cpu.physical, omp_get_max_threads(), omp_get_thread_limit()});
     if (omp_in_parallel()) cpu.workers = 1;
     for (const auto& dir : groups()) {
         Bytes quota, period;
@@ -158,7 +169,7 @@ Bytes RamBudget::ceiling(Bytes user, Bytes rss, Bytes available) {
 void RamBudget::start(Bytes limit) {
     initial_rss_ = rss_bytes();
     reserved_ = 0;
-    cap_ = ceiling(limit, initial_rss_, headroom());
+    cap_ = std::min<Bytes>(limit, 2000000000ULL);
     if (initial_rss_ >= cap_) refuse();
 }
 
@@ -169,14 +180,18 @@ void RamBudget::reserve(std::initializer_list<Bytes> factors) {
         if (n && size > left / n) refuse();
         size *= n;
     }
-    if (size > left) refuse();
+    if (size >= left) refuse();
+    check(size);
     reserved_ += size;
 }
 
 void RamBudget::check(Bytes extra) const {
     const Bytes rss = rss_bytes();
-    const Bytes limit = ceiling(cap_, rss, headroom());
-    if (rss >= limit || extra > limit - rss) refuse();
+    const Bytes resident = rss > initial_rss_ ? rss - initial_rss_ : 0;
+    const Bytes pending = reserved_ - std::min(resident, reserved_);
+    if (rss >= cap_ || pending >= cap_ - rss || extra >= cap_ - rss - pending) refuse();
+    const Bytes available = std::min(headroom(), 2 * cap_);
+    if (4 * (pending + extra) > 3 * available) refuse();
 }
 
 DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& workload,
@@ -208,65 +223,47 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     };
     const bool vector = resolve_avx512(request, cpu.avx512);
     std::vector<Trial> trials;
-    for (bool avx : {true, false}) {
-        if (avx != vector && request != ExecBackend::Auto) continue;
-        if (avx && !cpu.avx512) continue;
-        for (int threads : candidates(cpu.workers))
-            for (bool prefill : {true, false})
-                trials.push_back({{threads, avx}, prefill, {}});
+    for (bool prefill : {true, false}) {
+        trials.push_back({{1, vector}, prefill, {}});
+        if (cpu.workers > 1) trials.push_back({{cpu.workers, vector}, prefill, {}});
     }
-
     DevicePlan result;
-    result.prefill = result.decode = {1, vector};
-    // Warm each OpenMP team outside the measurement. Repeatedly shrinking
-    // and regrowing it inside timed intervals penalizes the wider teams.
     using Milliseconds = std::chrono::milliseconds;
     const auto deadline = start + Milliseconds(1550);
-    auto measure = [&](Trial& t, Milliseconds duration) {
+    auto measure = [&](Trial& trial, int ms) {
         const auto begin = Clock::now();
-        if (begin >= deadline) return;
-        const auto end = std::min(deadline, begin + duration);
-        do {
-            probe(t.choice, t.prefill);
+        int n = 0;
+        while (Clock::now() - begin < Milliseconds(ms)) {
+            if (Clock::now() >= deadline) return;
+            probe(trial.choice, trial.prefill);
             ++result.probes;
-        } while (Clock::now() < std::min(deadline, begin + duration / 4));
-        for (int i = 0; i < 101; ++i) {
-            const auto t0 = Clock::now();
-            if (t0 >= deadline) break;
-            probe(t.choice, t.prefill);
-            t.times.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
-            ++result.probes;
-            if (Clock::now() >= end) break;
+            ++n;
         }
-        std::sort(t.times.begin(), t.times.end());
+        if (ms == 40) trial.times.push_back(n / std::chrono::duration<double>(Clock::now()-begin).count());
     };
-    if (trials.size() > 2) {
-        const auto slice = Milliseconds(std::min<std::size_t>(85, 1000 / trials.size()));
-        for (auto& t : trials) measure(t, slice);
-
-        // Wall-time samples can include scheduler stalls. The lower quartile
-        // estimates uncontended latency without trusting a single best sample.
-        // For very short series there is too little evidence to discard half.
-        auto latency = [](const Trial* trial) {
-            const auto n = trial->times.size();
-            return trial->times[n < 8 ? n / 2 : n / 4];
-        };
-        auto faster = [&](const Trial* a, const Trial* b) { return latency(a) < latency(b); };
-        for (bool prefill : {false, true}) {
-            std::vector<Trial*> ranked;
-            for (auto& t : trials) {
-                if (t.prefill == prefill && !t.times.empty()) ranked.push_back(&t);
+    for (auto& trial : trials) measure(trial, 100);
+    for (int round = 0; round < 3; ++round)
+        for (auto& trial : trials) measure(trial, 40);
+    for (bool prefill : {true, false}) {
+        double best = 0;
+        Choice choice{1, false};
+        for (auto& t : trials) {
+            if (t.prefill != prefill) continue;
+            if (Clock::now() >= deadline || t.times.size() != 3) {
+                choice = {1, false};
+                break;
             }
-            if (ranked.empty()) continue;
-            std::stable_sort(ranked.begin(), ranked.end(), faster);
-            // Give both finalists two more separate intervals to recover
-            // from transient contention before locking each workload.
-            if (cpu.workers > 1 && ranked.size() > 1) {
-                for (int i : {0, 1, 0, 1}) measure(*ranked[i], Milliseconds(55));
-                std::stable_sort(ranked.begin(), ranked.end(), faster);
+            std::sort(t.times.begin(), t.times.end());
+            if (t.times[2] - t.times[0] > .10 * t.times[1]) {
+                choice = {1, false};
+                break;
             }
-            (prefill ? result.prefill : result.decode) = ranked.front()->choice;
+            if (t.times[1] > best) {
+                best = t.times[1];
+                choice = t.choice;
+            }
         }
+        (prefill ? result.prefill : result.decode) = choice;
     }
     result.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     {

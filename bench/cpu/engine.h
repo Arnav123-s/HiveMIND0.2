@@ -39,7 +39,7 @@ struct EngineConfig {
     int bitplanes = 16; // 1..24 bit-planes for {0,1} binary GEMM decomposition
     int num_threads = 0; // 0 tunes prefill and decode independently
     ExecBackend backend = ExecBackend::Auto;
-    std::uint64_t ram_cap_bytes = DEFAULT_RAM_CAP;
+    std::uint64_t ram_cap_bytes = 2'000'000'000ULL;
 };
 
 class BinaryTransformerEngine {
@@ -51,6 +51,12 @@ public:
               const std::string& shared_fp32_path,
               const EngineConfig& cfg = EngineConfig{});
 
+    // Spans are borrowed only for load. The caller verifies the complete export.
+    void load_spans(const std::uint8_t* packed, std::size_t packed_size,
+                    const char* scales, std::size_t scales_size,
+                    const char* shared, std::size_t shared_size, const EngineConfig& cfg);
+    void set_choices(Choice prefill, Choice decode);
+
     void set_runtime(ExecBackend backend, int num_threads, int bitplanes);
 
     void reset_kv_cache();
@@ -61,7 +67,8 @@ public:
 
     // Full causal sequence forward pass for `seq_len` tokens (1 <= seq_len <= ctx).
     // Populates KV cache [0..seq_len-1] and writes `seq_len * vocab` logits.
-    void forward_sequence(const std::uint8_t* tokens, std::size_t seq_len, float* all_logits_out);
+    void forward_sequence(const std::uint8_t* tokens, std::size_t seq_len, float* all_logits_out,
+                          const float* last_block_input_delta = nullptr);
 
     // Compute held-out bits-per-byte (BPB) over `n_blocks` contiguous 512-byte blocks.
     double evaluate_bpb(const std::uint8_t* blocks_512, std::size_t n_blocks,
@@ -89,6 +96,8 @@ private:
     void activate(Choice choice);
     void probe(Choice choice, bool prefill);
     void decode(std::uint8_t token, std::size_t pos, float* logits_out, bool write_kv);
+    void configure(const EngineConfig& cfg);
+    void import_weights(const std::uint8_t* raw, const std::string& json, std::istream& shared);
     void reserve_memory(std::uint64_t json_bytes);
     CpuLimits cpu_;
     DevicePlan plan_;

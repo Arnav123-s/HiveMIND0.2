@@ -313,6 +313,30 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
                                    const std::string& scales_json_path,
                                    const std::string& shared_fp32_path,
                                    const EngineConfig& cfg) {
+    configure(cfg);
+    std::ifstream jf(scales_json_path, std::ios::binary | std::ios::ate);
+    if (!jf || jf.tellg() < 0) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
+    const auto json_bytes = static_cast<std::uint64_t>(jf.tellg());
+    reserve_memory(json_bytes);
+
+    jf.seekg(0);
+    std::string js(json_bytes, '\0');
+    if (!jf.read(js.data(), json_bytes)) throw std::runtime_error("Truncated scales JSON");
+    std::ifstream bf(packed_weights_path, std::ios::binary | std::ios::ate);
+    if (!bf) throw std::runtime_error("Failed to open packed weights: " + packed_weights_path);
+    const auto size = static_cast<std::size_t>(bf.tellg());
+    if (size != cfg_.layers * 12 * cfg_.dim * (cfg_.dim / 8))
+        throw std::runtime_error("Unexpected packed weights length");
+    bf.seekg(0);
+    std::vector<std::uint8_t> raw(size);
+    if (!bf.read(reinterpret_cast<char*>(raw.data()), size))
+        throw std::runtime_error("Failed reading packed weights");
+    std::ifstream sf(shared_fp32_path, std::ios::binary);
+    if (!sf) throw std::runtime_error("Failed to open shared FP32 params: " + shared_fp32_path);
+    import_weights(raw.data(), js, sf);
+}
+
+void BinaryTransformerEngine::configure(const EngineConfig& cfg) {
     cfg_ = cfg;
     budget_.start(cfg.ram_cap_bytes);
     cpu_ = detect_cpu();
@@ -321,18 +345,35 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
         throw std::runtime_error("Requested threads exceed the available CPU limit");
     if (cfg.bitplanes < 1 || cfg.bitplanes > MAX_BITPLANES)
         throw std::runtime_error("bitplanes must be between 1 and 24");
-    std::ifstream jf(scales_json_path, std::ios::binary | std::ios::ate);
-    if (!jf || jf.tellg() < 0) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
-    const auto json_bytes = static_cast<std::uint64_t>(jf.tellg());
-    reserve_memory(json_bytes);
+}
 
-    // 1. Read exactly the reserved size, even if the file changes during load.
+void BinaryTransformerEngine::load_spans(const std::uint8_t* packed, std::size_t n,
+                                        const char* scales, std::size_t m,
+                                        const char* shared, std::size_t k, const EngineConfig& cfg) {
+    configure(cfg);
+    reserve_memory(m);
+    if (!packed || !scales || !shared || n != cfg.layers * 12 * cfg.dim * (cfg.dim / 8) ||
+        !m || m > 8 * 1024 * 1024 || k != 28 + (cfg.vocab + 4 * cfg.layers + 2) * cfg.dim * 4)
+        throw std::invalid_argument("Invalid model spans");
+    std::istringstream sf(std::string(shared, k));
+    import_weights(packed, std::string(scales, m), sf);
+}
+
+void BinaryTransformerEngine::set_choices(Choice prefill, Choice decode) {
+    for (auto c : {prefill, decode}) {
+        if (c.threads < 1 || c.threads > cpu_.workers || (c.avx512 && !cpu_.avx512))
+            throw std::invalid_argument("Unsupported CPU plan");
+    }
+    plan_.prefill = prefill;
+    plan_.decode = decode;
+    activate(decode);
+}
+
+void BinaryTransformerEngine::import_weights(const std::uint8_t* raw, const std::string& js,
+                                            std::istream& sf) {
     std::vector<BinaryLinearLayer> flat_layers(cfg_.layers * 4);
     std::string expected_sha;
     {
-        jf.seekg(0);
-        std::string js(json_bytes, '\0');
-        if (!jf.read(js.data(), json_bytes)) throw std::runtime_error("Truncated scales JSON");
         expected_sha = parse_json_string(js, "packed_sha256");
         const auto shapes = projection_shapes(cfg_.dim);
         for (std::size_t i = 0; i < flat_layers.size(); ++i) {
@@ -350,18 +391,9 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
 
     // 2. Load p3_packed_weights.bin, verify SHA-256, and stream-pack into NR=5 Words.
     {
-        std::ifstream bf(packed_weights_path, std::ios::binary | std::ios::ate);
-        if (!bf) throw std::runtime_error("Failed to open packed weights: " + packed_weights_path);
-        const std::size_t fsize = static_cast<std::size_t>(bf.tellg());
-        if (fsize != cfg_.layers * 12 * cfg_.dim * (cfg_.dim / 8))
-            throw std::runtime_error("Unexpected packed weights length");
-        bf.seekg(0, std::ios::beg);
-        std::vector<std::uint8_t> raw(fsize);
-        if (!bf.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(fsize))) {
-            throw std::runtime_error("Failed reading packed weights");
-        }
-        packed_sha256_ = sha256_bytes(raw.data(), raw.size());
-        if (!expected_sha.empty() && packed_sha256_ != expected_sha) {
+        const auto fsize = cfg_.layers * 12 * cfg_.dim * (cfg_.dim / 8);
+        packed_sha256_ = sha256_bytes(raw, fsize);
+        if (packed_sha256_ != expected_sha) {
             throw std::runtime_error("Packed weights SHA-256 mismatch: got " + packed_sha256_ +
                                      ", expected " + expected_sha);
         }
@@ -371,16 +403,16 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
             const std::size_t rows = flat_layers[i].out_features;
             const std::size_t cols = flat_layers[i].in_features;
             const std::size_t nbytes = (rows * cols) / 8;
-            if (byte_offset + nbytes > raw.size()) {
+            if (byte_offset + nbytes > fsize) {
                 throw std::runtime_error("Packed weights truncated at layer " + std::to_string(i));
             }
-            pack_weight_layer_from_p3_bytes(raw.data() + byte_offset, rows, cols, flat_layers[i]);
+            pack_weight_layer_from_p3_bytes(raw + byte_offset, rows, cols, flat_layers[i]);
             byte_offset += nbytes;
         }
-        if (byte_offset != raw.size()) {
+        if (byte_offset != fsize) {
             throw std::runtime_error("Trailing bytes in p3_packed_weights.bin");
         }
-    } // Free 10.6 MB raw file buffer immediately.
+    }
 
     blocks_.resize(cfg_.layers);
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
@@ -394,8 +426,6 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
 
     // 3. Load shared non-binary FP32 parameters (tok embedding/tied head + 25 LayerNorms).
     {
-        std::ifstream sf(shared_fp32_path, std::ios::binary);
-        if (!sf) throw std::runtime_error("Failed to open shared FP32 params: " + shared_fp32_path);
         char magic[8];
         sf.read(magic, 8);
         if (!sf || std::memcmp(magic, "HMP3SH01", 8) != 0) {
@@ -460,7 +490,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
     ws_scores_.resize(cfg_.ctx * cpu_.workers);
     ws_logits_.resize(cfg_.ctx * cfg_.vocab);
     budget_.check();
-    set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
+    set_runtime(cfg_.backend, cfg_.num_threads, cfg_.bitplanes);
     budget_.check();
 }
 
@@ -707,7 +737,7 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
 
 void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
                                                std::size_t seq_len,
-                                               float* all_logits_out) {
+                                               float* all_logits_out, const float* last_block_input_delta) {
     if (seq_len == 0 || seq_len > cfg_.ctx) {
         throw std::runtime_error("Invalid sequence length in forward_sequence");
     }
@@ -727,6 +757,9 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
 
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
+        if (last_block_input_delta && l + 1 == cfg_.layers) {
+            for (std::size_t i = 0; i < seq_len * d; ++i) ws_h_[i] += last_block_input_delta[i];
+        }
         layernorm_forward(blk.ln1, ws_h_.data(), seq_len, ws_ln_.data());
         qlinear_forward(blk.qkv, ws_ln_.data(), seq_len, ws_qkv_.data());
 

@@ -152,7 +152,7 @@ def engine_probe(engine, tokens):
                 packed_probe_bpb=bench.score(actual, probe)/(63*math.log(2)))
 
 
-def session(directory, scratch, threads, row, *, machine=None):
+def session(directory, scratch, threads, row, replay=False, *, machine=None):
     """One continuous load-through-durable-save interval, then offline scoring."""
     started = now()
     torch.set_num_threads(threads)
@@ -161,7 +161,9 @@ def session(directory, scratch, threads, row, *, machine=None):
     before = identity(store)
     incoming = {k: p.detach().clone() for k, p in device.overlay(store.update).items()}
     ready = now()
-    losses = store.advance(raw[:1025])
+    # Every row is an independent, pinned file. Only this boundary drops
+    # unused input from the previous file, preserving moments and reservoir.
+    losses = store.advance(raw[:1025], replay=replay, file_boundary=True)
     trained = now()
     store.save()
     end = now()
@@ -229,7 +231,8 @@ def readme(directory, scratch, threads, arm, offset, stop=8, *, machine=None):
         raise ValueError("wrong README")
     store = machine.attach() if machine else UpdateStore(directory, scratch / arm)
     before = bench.local_bpb(store.model, text, offset)
-    losses = store.advance(text[offset:offset+1025], replay=arm != "fresh", stop=stop)
+    losses = store.advance(text[offset:offset+1025], replay=arm != "fresh", stop=stop,
+                           file_boundary=not store.step % 8)
     store.save()
     scores = [bench.local_bpb(store.model, text, o) for _, o in bench.WINDOWS]
     with torch.no_grad():
@@ -279,7 +282,13 @@ def horizon(drifts, gains):
     return summary, gates
 
 
-def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, standalone=False, source_tree=ROOT):
+def cursor(n, replay):
+    """Use n=i before reading and n=i+1 after saving, with i zero-based."""
+    return 1024 + (n - 1) * 768 if replay and n else n * 1024
+
+
+def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, standalone=False,
+           source_tree=ROOT, replay=False):
     peaks = []
     def call(job, *args):
         cmd = [sys.executable, str(Path(__file__).resolve()), str(directory), str(scratch),
@@ -330,10 +339,10 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
 
     prev = base
     for i, row in enumerate(sources, 1):
-        result = call("session", row)
+        result = call("session", row, replay)
         reloads.append(compare(prev, result["before"]))
         prev = result["after"]
-        if (prev["step"] != i * 8 or prev["byte_cursor"] != i * 1024
+        if (prev["step"] != i * 8 or prev["byte_cursor"] != cursor(i, replay)
                 or result["flips"] or len(result["losses"]) != 8):
             raise ValueError("not a continuous eight-update run")
         drift = prev["held_bpb"] - base["held_bpb"]
@@ -381,7 +390,7 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
                  **learning,
-                 wall=max(times) < (1.5 if standalone else 5), rss=peak < 2_000_000_000, disk=size <= 1_000_000_000)
+                 wall=max(times) < (1.5 if standalone else 5), rss=peak < 2_000_000_000, disk=size <= 50_000_000)
     if standalone:
         gates.update(simd=all(r["update_backend"] in ("avx512", "avx2", "neon") for r in rows),
                      cap=all(0 < r["engine"]["cap_bytes"] <= 9_500_000_000 and
@@ -394,7 +403,7 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                   runtime=dict(torch=torch.__version__, numpy=np.__version__, python=sys.version.split()[0],
                                wait_policy=os.environ.get("OMP_WAIT_POLICY"),
                                mkl_cbwr=os.environ.get("MKL_CBWR")),
-                  standalone=standalone, sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
+                  standalone=standalone, replay=replay, sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
                   p3b_bpb=base["held_bpb"], p3b_export_bpb=reference, final_bpb=final["held_bpb"],
                   **trajectory, slowest_session=times.index(max(times)) + 1,
                   last_ten_strictly_increasing=all(x < y for x,y in zip(drifts[-10:-1], drifts[-9:])),
@@ -413,6 +422,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--sessions", type=int, choices=(25, 100), default=25)
+    parser.add_argument("--replay", action="store_true",
+                        help="after session one, replace the last two windows with reservoir draws")
     parser.add_argument("--standalone", action="store_true",
                         help="use Engine B with SIMD persistence and the 1.5 s cycle gate")
     parser.add_argument("--source-tree", type=Path, default=ROOT,
@@ -440,7 +451,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
         result = verify(args.export, args.output, Path(tmp), args.threads, sessions=args.sessions,
-                        standalone=args.standalone, source_tree=args.source_tree)
+                        standalone=args.standalone, source_tree=args.source_tree, replay=args.replay)
     print(json.dumps(result, indent=2))
     return 0 if result["verdict"] == "KEEP" else 1
 
