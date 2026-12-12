@@ -19,10 +19,41 @@ END = 408005
 STOP = END + 256 * 65
 
 
-def mix(z):
-    """Pair post-GELU features j and j+2d at the same token."""
+SCALE = 2 ** -0.5
+
+
+def transform(z):
+    """Write the two halves directly into a single FP32 output (12 MiB at 2×512×3072)."""
     a, b = z.chunk(2, dim=-1)
-    return torch.cat((a + b, a - b), dim=-1).mul_(2 ** -0.5)
+    y = torch.empty_like(z)
+    u, v = y.chunk(2, dim=-1)
+    torch.add(a, b, out=u)
+    torch.sub(a, b, out=v)
+    return y.mul_(SCALE)
+
+
+class Hadamard(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, z):
+        return transform(z)
+
+    @staticmethod
+    def backward(ctx, grad):
+        # Match autograd's order exactly, scaling before adding. Work on
+        # our own buffer. Save at most 128 rows of one half (0.75 MiB).
+        y = torch.empty_like(grad, memory_format=torch.contiguous_format)
+        torch.mul(grad, SCALE, out=y)
+        for rows in y.view(-1, y.size(-1)).split(128):
+            a, b = rows.chunk(2, dim=-1)
+            saved = a.clone()
+            a.add_(b)
+            torch.sub(saved, b, out=b)
+            del saved
+        return y
+
+
+def mix(z):
+    return Hadamard.apply(z) if torch.is_grad_enabled() else transform(z)
 
 
 class PairedDown(stock.QLinear):

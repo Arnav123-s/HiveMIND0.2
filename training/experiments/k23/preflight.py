@@ -100,7 +100,7 @@ def validate(result, jobs):
                       for n in ast.walk(ast.parse((HERE/file).read_text()))
                       if isinstance(n, ast.FunctionDef) and n.name.startswith("test_"))
     unit = result["unit"]
-    check(len(expected) == 33 and unit["tests"] == expected and unit["on_step30"] != unit["off_step30"],
+    check(len(expected) == 34 and unit["tests"] == expected and unit["on_step30"] != unit["off_step30"],
           "missing tests or inactive treatment")
     d.memory_ok(unit["small"])
     for name in ("text", "forward"):

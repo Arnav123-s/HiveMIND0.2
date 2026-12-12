@@ -67,7 +67,10 @@ with fast sync and batched NS3, evidence, stochastic rounding,
 governors and AdamW unchanged. Gradients flow through both branches.
 There are no new parameters, RNG draws or optimizer slots. The
 84,934,656 full-size switches still occupy 10,616,832 packed bytes.
-The export adds a boolean architecture flag. The mixed-precision
+The export adds a boolean architecture flag. At 2 × 512 × 3072 the
+trainer writes both halves into one 12 MiB tensor. Its backward pass
+scales gradients first and reuses that output buffer with up to 0.75 MiB
+of scratch per 128 rows. No input is saved by the mixer. The mixed-precision
 trainer still uses floating-point activations and row calibration.
 
 ## Frozen experiment

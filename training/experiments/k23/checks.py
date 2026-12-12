@@ -108,6 +108,23 @@ class Checks(unittest.TestCase):
             self.assertEqual(y.nonzero().tolist(), [[0, 1, 2], [0, 1, 2*d+2]])
             self.assertEqual(y[0, 1, 2], -y[0, 1, 2*d+2])
 
+    def test_full_mixer_backward_and_storage(self):
+        # Full training shape. Noncontiguous incoming gradient and repeated
+        # tile boundaries exercise the manual transpose, without mutating it.
+        z = torch.randn(2, 512, 3072, requires_grad=True)
+        before = z.detach().clone()
+        dy = torch.randn(2, 3072, 512).transpose(1, 2)
+        saved = dy.clone()
+        y = mix(z)
+        ref = reference(None, (z,))
+        self.assertTrue(torch.equal(y, ref))
+        self.assertEqual(y.untyped_storage().nbytes(), 12*d.MIB)
+        self.assertEqual(len(y.grad_fn.saved_tensors), 0)
+        dx, = torch.autograd.grad(y, z, dy)
+        expected, = torch.autograd.grad(ref, z, dy)
+        self.assertTrue(torch.equal(dx, expected))
+        self.assertTrue(torch.equal(z, before) and torch.equal(dy, saved))
+
     def test_pair_backward(self):
         m, _ = start(977, True)
         layer = m.blocks[-1].fc2
