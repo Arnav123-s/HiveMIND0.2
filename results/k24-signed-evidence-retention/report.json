@@ -1,0 +1,63 @@
+{
+  "cpu": 0,
+  "job": {
+    "cpu_s": 252.952566482,
+    "peak_bytes": 421466112,
+    "swap_bytes": 0,
+    "wall_s": 238.91423950400002
+  },
+  "mode": "PILOT",
+  "pilot": {
+    "arm_budget_s": {
+      "H": 57.434719165649994,
+      "M": 57.12657367365,
+      "R": 58.55569100145,
+      "S": 62.85873325725,
+      "T": 56.35864794105
+    },
+    "blocked": [
+      "setup or projected job exceeds CPU budget"
+    ],
+    "eligible": false,
+    "incurred_cpu_s": 252.952324423,
+    "pilot_cpu_s": 227.27201287,
+    "projected_cpu_h": 1.181649930815278,
+    "projected_cpu_s": 4253.939750935,
+    "ratios": {
+      "AB": 0.970425396343586,
+      "B": 1.0266651887742635,
+      "forward": 0.713060240600994,
+      "total": 0.9611063653028609
+    }
+  },
+  "preflight": {
+    "meter": {
+      "cpu_s": 10.314567,
+      "peak_bytes": 406024192,
+      "swap_bytes": 0,
+      "wall_s": 10.970628420000025
+    },
+    "passed": 103,
+    "skipped": 0
+  },
+  "python": "3.13.5",
+  "source": {
+    "tests/test_k24_causality.py": "6f3b136fa04c8983ceb660629fa497809aa01d00f580b30df02f598c95a37888",
+    "tests/test_k24_data.py": "94641615eb2a4e129139b13a08499503c9cf28d4ee4794af8cdb25e0c62efe42",
+    "tests/test_k24_meter.py": "2f771d2100b236c9276e612affb1f30f66298522262d13715b30980c4af2de88",
+    "tests/test_k24_runner.py": "37f0d5fac42ef8668026becbb937af11cab8f7598ce5ed956d8839845e09e39a",
+    "tests/test_k24_stats.py": "3342eb9d87cea0e34d06b19ed72f385f06375f026d4b6cc661c825f631bbe6a2",
+    "tests/test_k24_vote.py": "b98524729e5cfde3b3a0d793592291cd9093c9201997b042154ea3cfb158a12a",
+    "training/experiments/k24/__init__.py": "ea0fd986f7a3ad9844a82e9b97f566036b445aef2a9508315775852d02194a99",
+    "training/experiments/k24/__main__.py": "e7da1b81143959bca497bbbb0363b7ab2ddaf1fc551f24d33fb3f29257795777",
+    "training/experiments/k24/core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "training/experiments/k24/data.py": "d386b75e2d3debbeff779ef540149576a48a28dc71a7c1b289c41eb1f0a3720d",
+    "training/experiments/k24/meter.py": "41c37fa3328235cd9f72d76e4c7d12b6db2383b135af4ff625f89cc92855789a",
+    "training/experiments/k24/stats.py": "5d816fbdc4320d1132bf4f7c50e08a98fe41bc472ea300dbb30ffe1674fb2364",
+    "training/experiments/k24/vote.py": "8d6ab51c22885aac7b5136f0a68c18550fa789e6d93bf0ddcc22bdedea26147f",
+    "training/experiments/k24/worker.py": "2b2c55badeb66cee85c71ec856756d04b89d504e999d08cccc9a166fd1b0c9b8",
+    "training/experiments/train.py": "7811416cbbd150303ab7ff3435b72946a103ba95338387c16e11e895cca3b1bc"
+  },
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "utc": "2026-12-12T06:33:39Z"
+}

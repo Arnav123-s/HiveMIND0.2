@@ -329,7 +329,6 @@ class BiVote:
         self.step_n += 1
         frac = min(1.0, self.step_n / self.total) if self.total else min(1.0, max(0.0, done))
         eta = self.eta0 + (self.eta_min - self.eta0) * frac
-        R = LOCKED["reset"]
         # Backward has completed outside autocast; binary state and NS-3 stay FP32.
         with torch.no_grad():
             if self.fast_ns3:
@@ -360,21 +359,12 @@ class BiVote:
                     scale = self.margin_scale
                     gamma_t = 1 - scale * (1 - self.gamma)
                     val = gamma_t * self.evid[i].float() + eta * self.eta_mult[i] * (gt * scale)
-                fl = torch.floor(val)
-                sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
-                           < (val - fl)).float()
-                e = sr.clamp(-127, 127).to(torch.int8)
-                up = (st == 0) & (e >= self.tau)
-                dn = (st == 1) & (e <= -self.tau)
-                self.bits[i] = torch.where(up, torch.ones_like(st),
-                                           torch.where(dn, torch.zeros_like(st), st))
-                e = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
-                self.evid[i] = e
+                flipped = self._commit_evidence(i, val)
                 if self.fast_sync:
-                    counts.append((up | dn).sum())
+                    counts.append(flipped.sum())
                     active.append(i)
                     continue
-                nf = int((up | dn).sum())
+                nf = int(flipped.sum())
                 self.flips += nf
                 rho = nf / st.numel()
                 if rho > 0.015:
@@ -392,6 +382,20 @@ class BiVote:
                     elif rho < 1e-5 and done > 0.2:
                         self.eta_mult[i] *= 1.05
         self._adam_install()
+
+    def _commit_evidence(self, i, val):
+        """Round one proposal, commit every crossing and report the flip mask."""
+        st, R = self.bits[i], LOCKED["reset"]
+        fl = torch.floor(val)
+        sr = fl + (torch.rand(val.shape, generator=self.rng, device=val.device)
+                   < (val - fl)).float()
+        e = sr.clamp(-127, 127).to(torch.int8)
+        up = (st == 0) & (e >= self.tau)
+        dn = (st == 1) & (e <= -self.tau)
+        self.bits[i] = torch.where(up, torch.ones_like(st),
+                                   torch.where(dn, torch.zeros_like(st), st))
+        self.evid[i] = torch.where(up, torch.full_like(e, R), torch.where(dn, torch.full_like(e, -R), e))
+        return up | dn
 
     def _row_gradients(self, i, g):
         # Always use the raw gradient and the bits from this step's forward.

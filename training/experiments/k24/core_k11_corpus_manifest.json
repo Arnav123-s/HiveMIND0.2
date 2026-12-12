@@ -1,0 +1,313 @@
+{
+  "AB_source": {
+    "bytes": 932584,
+    "document_reset_offsets": [
+      0,
+      466292
+    ],
+    "midpoint": 466292,
+    "no_inserted_separator": true,
+    "sha256": "a08eba233a84cd52708b12c24d52c83d2876e3890259db07f4a407eec7390a40"
+  },
+  "corpus": {
+    "archive": {
+      "bytes": 4251829,
+      "git_blob_sha1": "f99e4d857456daefc5ae075d10bdde5f57083a9c",
+      "repository_path": "packages/corpora/gutenberg.zip",
+      "sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+      "url": "https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.zip"
+    },
+    "license_as_declared": "public domain",
+    "name": "NLTK Project Gutenberg Selections",
+    "package_id": "gutenberg",
+    "package_metadata": {
+      "bytes": 201,
+      "git_blob_sha1": "439c04f96d082ea50308dbde1fbb1292aefc3434",
+      "repository_path": "packages/corpora/gutenberg.xml",
+      "sha256": "c55ce954c5651299558f4419551844424b79b2d0074f3b9faf102e317ce4e3c9",
+      "url": "https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/corpora/gutenberg.xml"
+    },
+    "package_name": "Project Gutenberg Selections",
+    "revision": "550b6625bcef1f2abff2ff770a5a0d272c9c6b2a",
+    "revision_ref_at_registration": "refs/heads/gh-pages",
+    "selected_text_language": "English",
+    "upstream_origin": "https://gutenberg.org/",
+    "upstream_readme": {
+      "bytes": 9351,
+      "member": "gutenberg/README",
+      "sha256": "0bbe8db0799fcc3bee6a1dedb20d84477519f4e3c99b1f3156e7ce42c8140fab"
+    },
+    "upstream_repository": "https://github.com/nltk/nltk_data"
+  },
+  "eligibility_and_assignment": {
+    "A_B": "The first two eligible document shards. For each take exactly its start-to-L raw bytes, where L is the smaller of the two full member lengths; concatenate A then B. Its midpoint coincides with the document boundary.",
+    "D": "First structurally eligible unused document shard after excluding BOTH A/B source documents; take full raw member. No unused suffix of A or B can be D.",
+    "minimum_document_bytes": 264192,
+    "structural_rule": ".txt, strict UTF-8, at least 264192 bytes (room for old-v2 32 x 1,024 panels with 8 preceding context bytes and a last-eighth reserve); choose by ZIP order, not by observed training outcomes or payload conflict rates.",
+    "train_eval_split": "For each registered stream of n bytes: train [0,floor(7*n/8)); held-out reserve [floor(7*n/8),n). Train/eval ranges include input context, not only target positions. Reference panel layout is audited separately."
+  },
+  "excluded_unused_AB_suffix": {
+    "eligible_for_D": false,
+    "range_in_shard": [
+      466292,
+      887071
+    ],
+    "shard_id": "gutenberg/austen-emma.txt"
+  },
+  "experiment_status": "Wait for the amended spec; no optimizer update, scored result, model profiling, or ordinary/replay draw schedule.",
+  "roles": {
+    "A": {
+      "combined_AB_range": [
+        0,
+        466292
+      ],
+      "document_bytes": 887071,
+      "heldout_reserve_range_stream_local": [
+        408005,
+        466292
+      ],
+      "member_range": [
+        0,
+        466292
+      ],
+      "shard_id": "gutenberg/austen-emma.txt",
+      "stream_bytes": 466292,
+      "stream_sha256": "ccfff2f02af21b1029087ebe8c89fa2daed104e4e2045e56184687f27667abc4",
+      "train_range_stream_local": [
+        0,
+        408005
+      ],
+      "upstream_document_sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215"
+    },
+    "B": {
+      "combined_AB_range": [
+        466292,
+        932584
+      ],
+      "document_bytes": 466292,
+      "heldout_reserve_range_stream_local": [
+        408005,
+        466292
+      ],
+      "member_range": [
+        0,
+        466292
+      ],
+      "shard_id": "gutenberg/austen-persuasion.txt",
+      "stream_bytes": 466292,
+      "stream_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f",
+      "train_range_stream_local": [
+        0,
+        408005
+      ],
+      "upstream_document_sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f"
+    },
+    "D": {
+      "combined_AB_range": null,
+      "document_bytes": 673022,
+      "heldout_reserve_range_stream_local": [
+        588894,
+        673022
+      ],
+      "member_range": [
+        0,
+        673022
+      ],
+      "shard_id": "gutenberg/austen-sense.txt",
+      "stream_bytes": 673022,
+      "stream_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718",
+      "train_range_stream_local": [
+        0,
+        588894
+      ],
+      "upstream_document_sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718"
+    }
+  },
+  "schema": 1,
+  "serialization": "Exact decompressed member bytes; selected members independently strict UTF-8. No normalization, tokenization, transcoding, synthetic labels, or appended delimiters. A+B is raw prefix concatenation with a mandatory reset seam.",
+  "shard_definition": "One original .txt ZIP member = one whole source document/shard. Manifest order is ZIP central-directory order, excluding directories and non-text README. This package has no official training split; unused source documents form the candidate training pool.",
+  "shards_in_upstream_manifest_order": [
+    {
+      "bytes": 887071,
+      "document_manifest_index": 0,
+      "sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215",
+      "shard_id": "gutenberg/austen-emma.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "1b6c28b6",
+      "zip_member_index": 1
+    },
+    {
+      "bytes": 466292,
+      "document_manifest_index": 1,
+      "sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f",
+      "shard_id": "gutenberg/austen-persuasion.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "aefae9a0",
+      "zip_member_index": 2
+    },
+    {
+      "bytes": 673022,
+      "document_manifest_index": 2,
+      "sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718",
+      "shard_id": "gutenberg/austen-sense.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "4277658d",
+      "zip_member_index": 3
+    },
+    {
+      "bytes": 4332554,
+      "document_manifest_index": 3,
+      "sha256": "3f56c9f0bbc796312aacc5fcb49a799f5c5f729f00db3f86bff26319a93bfede",
+      "shard_id": "gutenberg/bible-kjv.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "977ea461",
+      "zip_member_index": 4
+    },
+    {
+      "bytes": 38153,
+      "document_manifest_index": 4,
+      "sha256": "840897a66e23a47dd1fd56b864f421b2be0af074dc081244f7995bf26939eee9",
+      "shard_id": "gutenberg/blake-poems.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "020a1ce2",
+      "zip_member_index": 5
+    },
+    {
+      "bytes": 249439,
+      "document_manifest_index": 5,
+      "sha256": "c87f2c50a00055010f02edb6bb643aabe2473465da7f62db43cb4cda1a1c768d",
+      "shard_id": "gutenberg/bryant-stories.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "fab459fa",
+      "zip_member_index": 6
+    },
+    {
+      "bytes": 84663,
+      "document_manifest_index": 6,
+      "sha256": "7d8b1648ffeaa7268819c62852e5653f2f295528411c8c895ce3941581146331",
+      "shard_id": "gutenberg/burgess-busterbrown.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "29e5d5d8",
+      "zip_member_index": 7
+    },
+    {
+      "bytes": 144395,
+      "document_manifest_index": 7,
+      "sha256": "5ce9042c0d8536b072b61d4c7c4e6d70c72d9dbb5f3d816261326d9280749266",
+      "shard_id": "gutenberg/carroll-alice.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "62e98012",
+      "zip_member_index": 8
+    },
+    {
+      "bytes": 457450,
+      "document_manifest_index": 8,
+      "sha256": "c6b6d4e8c09a3f49a09f37f4e47663d4d6f048b62d86c70ccafdfd8f27059a58",
+      "shard_id": "gutenberg/chesterton-ball.txt",
+      "strict_utf8": false,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "d316f604",
+      "zip_member_index": 9
+    },
+    {
+      "bytes": 406629,
+      "document_manifest_index": 9,
+      "sha256": "67027976205b4b30e367c704807f56c8ffac3e8ea6037d993e57ab1fe28447ec",
+      "shard_id": "gutenberg/chesterton-brown.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "d8678391",
+      "zip_member_index": 10
+    },
+    {
+      "bytes": 320525,
+      "document_manifest_index": 10,
+      "sha256": "8b431a2a8db84089cd6f83fa66610c3b12c04114609df6e90137c0c58f2c5493",
+      "shard_id": "gutenberg/chesterton-thursday.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "78d363e4",
+      "zip_member_index": 11
+    },
+    {
+      "bytes": 935158,
+      "document_manifest_index": 11,
+      "sha256": "543b2162782f839b9917b88956acbd7507df37c543286c16c228b36dda0cf950",
+      "shard_id": "gutenberg/edgeworth-parents.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "c818950d",
+      "zip_member_index": 12
+    },
+    {
+      "bytes": 1242990,
+      "document_manifest_index": 12,
+      "sha256": "dc2466ee3c2e6e2ea1f86233d142e4b5578fdc1d6f0ca657bee7572202a980c7",
+      "shard_id": "gutenberg/melville-moby_dick.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "79860cfa",
+      "zip_member_index": 13
+    },
+    {
+      "bytes": 468220,
+      "document_manifest_index": 13,
+      "sha256": "49028a77c557de1459e96c026edbe72997be2d9015925f7baefb793cd6fe706f",
+      "shard_id": "gutenberg/milton-paradise.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "5ea8e0ca",
+      "zip_member_index": 14
+    },
+    {
+      "bytes": 112310,
+      "document_manifest_index": 14,
+      "sha256": "7c46bd32fc84d9596bcad55b61ec3c1a390239acb190b286422855aafc2774b3",
+      "shard_id": "gutenberg/shakespeare-caesar.txt",
+      "strict_utf8": false,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "d8a5fe13",
+      "zip_member_index": 16
+    },
+    {
+      "bytes": 162881,
+      "document_manifest_index": 15,
+      "sha256": "1eceab7027ad7e0cc25c6b6aadcb2e6bb070395cb2085f775ac732d63d5db240",
+      "shard_id": "gutenberg/shakespeare-hamlet.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "55986c4c",
+      "zip_member_index": 17
+    },
+    {
+      "bytes": 100351,
+      "document_manifest_index": 16,
+      "sha256": "d4a204352cfe5924cbae76f764225d120e9f7617d39cb8c949dedd3f306353ac",
+      "shard_id": "gutenberg/shakespeare-macbeth.txt",
+      "strict_utf8": true,
+      "structurally_eligible": false,
+      "zip_crc32_hex": "8a20c59b",
+      "zip_member_index": 18
+    },
+    {
+      "bytes": 711215,
+      "document_manifest_index": 17,
+      "sha256": "93ebaf1dccc8f1514b4b1c2f52e64e81829113fc58cff63fb51ada0c72f99c3e",
+      "shard_id": "gutenberg/whitman-leaves.txt",
+      "strict_utf8": true,
+      "structurally_eligible": true,
+      "zip_crc32_hex": "4b618ad0",
+      "zip_member_index": 19
+    }
+  ],
+  "status": "REGISTERED_SOURCE_ONLY_NO_TRAINING",
+  "training_logic_unchanged": true
+}
