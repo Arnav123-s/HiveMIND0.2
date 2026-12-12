@@ -19,8 +19,15 @@ def subspace_ns3(x, dy):
             not x.size(0) or any(v.device.type != 'cpu' or v.dtype != torch.float32
                                 for v in (x, dy))):
         raise ValueError("expected aligned FP32 CPU token matrices")
-    q, r = torch.linalg.qr(dy.T, mode="reduced")
-    return q @ train.ns3(r @ x, train.LOCKED["ns_steps"])
+    # For tall G, factor G.T instead. This also keeps the many zero or
+    # tiny dY columns of the pre-GELU projection out of the Householder
+    # vectors. Roundoff in those rows gets amplified by BiVote's row RMS.
+    # NS-3 commutes with transpose, so the polynomial is unchanged.
+    tall = dy.size(1) > x.size(1)
+    left, right = (x, dy) if tall else (dy, x)
+    q, r = torch.linalg.qr(left.T, mode="reduced")
+    vote = q @ train.ns3(r @ right, train.LOCKED["ns_steps"])
+    return vote.T if tall else vote
 
 
 class Projections:

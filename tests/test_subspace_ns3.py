@@ -199,3 +199,20 @@ def test_interrupted_checkpoint_does_not_publish(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="interrupted"):
         store.save(tmp_path / "incomplete.npz", u, DATA)
     assert not list(tmp_path.iterdir())
+
+
+def test_saturated_gelu_rows_do_not_receive_spurious_votes():
+    # A zero dY column must remain zero even in the first QR panel. Absolute
+    # reconstruction error can look tiny before the row RMS division.
+    torch.manual_seed(19)
+    x, dy = torch.randn(32, 64), torch.randn(32, 256)
+    dy[:, :16] = 0.
+    dy[:, 16:24] *= 1e-10
+    ref = device.train.ns3(dy.T @ x)
+    vote = sub.subspace_ns3(x, dy)
+
+    def normalized(v):
+        return (-v / v.square().mean(1, keepdim=True).sqrt().clamp(min=1e-8)).clamp(-3, 3)
+
+    assert not torch.count_nonzero(vote[:16])
+    torch.testing.assert_close(normalized(vote), normalized(ref), atol=1e-4, rtol=1e-4)
