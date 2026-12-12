@@ -385,3 +385,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 21:07 UTC N: claim Core K14-F on core/k14-f-reservoir at 3669870. Verify four paired CPU arms with the K13 and K14-F pre-flight suites and a local timing pilot. No scored run.
 
 - 2026-12-11 21:21 UTC N: done Core K14-F build. Local notebook PILOT at 37344b9 passed 41/41 live tests with zero skips. Projected 2699.00 CPU seconds and 2212.13 wall seconds. No scored screen.
+
+- 2026-12-12 05:13 UTC O: claim Core K19b on core/k19b-soft-rehearsal from K14-F 28d1624. Check soft rehearsal, paired controls, CPU pilot, preflight, suite and one A to B diagnostic only.
