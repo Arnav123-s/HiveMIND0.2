@@ -1,0 +1,16 @@
+test_native_counter (test_k29.K29Tests.test_native_counter) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 4.169s
+
+OK
+PASS geometry_and_hash
+PASS all_followers_and_order
+PASS collision
+PASS large_counts
+PASS zero_parity_and_live_control
+PASS permutation_reset_and_suffix
+PASS failed_score_and_nested_use
+PASS invalid_inputs
+PASS full_pool_fails_closed
+9 K29 unit tests passed

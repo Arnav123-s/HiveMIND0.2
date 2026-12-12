@@ -1,0 +1,66 @@
+{
+  "charged_bits": 195764160,
+  "charged_bytes": 24470520,
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "counter_object_bytes": 32,
+  "cpu": "x86_64",
+  "cpu_seconds": 8.345045,
+  "decode_B_per_s": 69348.092194,
+  "decode_peak_rss_bytes": 24145920,
+  "decode_seconds": 1.890059205,
+  "decoded_bytes": 131072,
+  "distribution_buffer_bytes": 16384,
+  "executable_bytes": 1177304,
+  "executable_sha256": "06e939cb087d24c19261fdb23e19efada583c27f4ce9678eb6b95c795d373348",
+  "flags": [
+    "-std=c++17",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-O3",
+    "-ffp-contract=off",
+    "-static",
+    "-s",
+    "-fopenmp"
+  ],
+  "frozen_frames": 1602,
+  "gpu_seconds": 0,
+  "host_cgroup_limits": {
+    "cpu.max": "400000 100000",
+    "memory.max": "17179869184",
+    "memory.swap.max": "max"
+  },
+  "kaggle_cpu_seconds": 0,
+  "live_changed_frames": 4404,
+  "max_abs_logit_error": 0,
+  "max_abs_probability_error": 0,
+  "peak_rss_bytes": 24276992,
+  "remaining_static_bytes": 529480,
+  "replay_frames": 1602,
+  "reserved_counter_bytes": 23276832,
+  "scope": "synthetic counter and fixed mixer only",
+  "source_sha256": {
+    "__main__.py": "f989d5333048708835404a97e9b24ce2d5da75cf830c86f490e4ab7f4b94d85b",
+    "counter.hpp": "64170b4eb2008594bcb249d5677db144657c7585057bc21ba53aa6417f9d824b",
+    "preflight.cpp": "92e9fe14deadc644956acbc09bb137c763a8612d83c42e6f86a51b57484c8c10"
+  },
+  "status": "PASS",
+  "suffix_frames": 1412,
+  "table_bytes": 23276800,
+  "table_parts_bytes": {
+    "block_heads": 655360,
+    "counts": 8000000,
+    "full_tags": 8000000,
+    "links": 4000000,
+    "occupancy": 2621440
+  },
+  "trace_sha256": "da5ba29551896d36a64a425859563e99192e1e2aa31b468312355b54c11cafcd",
+  "verified_bytes": 6646,
+  "wall_seconds": 2.18754215499996,
+  "worker_cpus": [
+    0,
+    1,
+    2,
+    3
+  ]
+}

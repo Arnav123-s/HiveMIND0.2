@@ -379,3 +379,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 21:11 K: done K25 build. 107/107 twice, zero seam divergence, 9,201,100 codes recovered. Local seed 4101 T/S 1.0257× train and 0.8469× forward, minimum 3.857× cost headroom. No screen.
 
 - 2026-12-12 23:41 K: claim K29. Build the per-document byte counter and check exact counts, replay, reset, causality, parity, space and speed twice on synthetic fixtures only.
+- 2026-12-12 23:52 K: done K29 build. 9/9 unit cases, two synthetic preflights with exact replay and zero logit error. Four-core decode 51,748 and 69,348 B/s. No scored run.
