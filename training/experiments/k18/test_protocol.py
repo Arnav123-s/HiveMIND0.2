@@ -243,7 +243,7 @@ class Protocol(unittest.TestCase):
 
     def test_budget_stop(self):
         with TemporaryDirectory() as tmp, patch.object(lanes.subprocess, "check_output") as mock:
-            for cores, wall, cpu in (([0, 0], 0, 0), ([0, 1], 4200, 0), ([0, 1], 0, 5300)):
+            for cores, wall, cpu in (([0, 0], 0, 0), ([0, 1], 4200, 0), ([0, 1], 0, 6360)):
                 with self.assertRaises(ValueError):
                     run.pairs(Path(tmp), cores, time.perf_counter()-wall, run.cpu_seconds()-cpu)
             mock.assert_not_called()
@@ -259,7 +259,7 @@ class Protocol(unittest.TestCase):
         serial = d.projection([dict(r, loop_s=6) for r in rows], 1)
         self.assertEqual(serial["wall_s"], 30 + 64*60)
         self.assertEqual(serial["peak_bytes"], 492*d.MIB)
-        for bad in (dict(wall_s=15, loop_s=10), dict(peak_bytes=6*10**9)):
+        for bad in (dict(wall_s=18, loop_s=12), dict(peak_bytes=6*10**9)):
             with self.assertRaises(ValueError):
                 d.projection([dict(rows[0], **bad), rows[1]], 2)
 

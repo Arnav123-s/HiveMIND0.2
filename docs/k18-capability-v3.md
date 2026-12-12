@@ -204,7 +204,7 @@ toward the overall budget.
   at **≤16 MiB**. Use Linux high-water RSS, zero swap and <10 decimal GB
   per arm and for the aggregate screen.
 
-**SCREEN ceiling** is **1.5 CPU-hours** (5,400 aggregate CPU seconds),
+**SCREEN ceiling** is **1.80 CPU-hours** (6,480 aggregate CPU seconds),
 **4,200 s wall, zero GPU**. Preflight is separate. Time two fresh seed-977
 pilots with 128 updates and all scoring work on training bytes. Multiply
 only the update loop by six, pad the slower total 50% and round up to
@@ -214,6 +214,8 @@ plus 64 MiB per lane. Reject excessive projections. Enforce 120 seconds per
 worker. Take the end timestamp on process completion before JSON parsing.
 Reserve each active worker's CPU budget before each phase and check total
 elapsed, aggregate CPU and summed lane peaks plus parent.
+
+2026-12-12 — pre-screen host-class ceiling amendment (0 prior screen runs; Kaggle CPU 2-physical-core projection 5,726 s vs the old 5,400 s cap).
 
 ## Reproduce
 

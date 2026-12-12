@@ -13,7 +13,7 @@ RATIO_CAP = 1.08
 MIB = 1024**2
 EXTRA = 16*MIB
 RAM_LIMIT = 10**10
-CPU_LIMIT_S, WALL_LIMIT_S = 5400, 4200
+CPU_LIMIT_S, WALL_LIMIT_S = 6480, 4200
 WORKER_TIMEOUT_S = 120
 
 # K15 calibration.json (876f661), independently rechecked from the verified ZIP.
