@@ -30,8 +30,11 @@ def _library():
                              C.c_uint64, C.POINTER(_Plan)]
     lib.hmb_swap.argtypes = [handle, floats, C.c_size_t]
     lib.hmb_forward.argtypes = [handle, path, C.c_size_t, floats]
+    lib.hmb_forward_read.argtypes = [handle, path, C.c_size_t, floats, floats]
     lib.hmb_step.argtypes = [handle, C.c_uint8, C.c_size_t, floats]
-    for fn in (lib.hmb_open, lib.hmb_swap, lib.hmb_forward, lib.hmb_step):
+    lib.hmb_step_read.argtypes = [handle, C.c_uint8, C.c_size_t, floats, floats]
+    for fn in (lib.hmb_open, lib.hmb_swap, lib.hmb_forward, lib.hmb_forward_read,
+               lib.hmb_step, lib.hmb_step_read):
         fn.restype = C.c_char_p
         fn.errcheck = _check
     lib.hmb_close.argtypes = [handle]
@@ -68,6 +71,8 @@ class EngineB:
                                threads, modes.index(backend), cap_bytes, C.byref(info))
         self.close = weakref.finalize(self, self._lib.hmb_close, self._handle)
         self._cached = 0
+        self.read = None
+        self._prefix = b""
         self.plan = dict(prefill_threads=info.prefill_threads, decode_threads=info.decode_threads,
                          cap_bytes=info.cap_bytes, autotune_s=info.autotune_s,
                          prefill_backend="avx512" if info.prefill_avx512 else "scalar",
@@ -103,13 +108,22 @@ class EngineB:
             values = np.concatenate(fields)
             self._lib.hmb_swap(self._engine, _floats(values), values.size)
         self._cached = 0
+        self._prefix = b""
 
     def forward(self, data: bytes):
         """Prefill positions 0..len(data)-1. Return all FP32 vocabulary logits."""
         if not isinstance(data, bytes) or not 1 <= len(data) <= 512:
             raise ValueError("expected 1..512 bytes")
         logits = np.empty((len(data), 256), dtype=np.float32)
-        self._lib.hmb_forward(self._engine, data, len(data), _floats(logits))
+        if self.read is None:
+            self._lib.hmb_forward(self._engine, data, len(data), _floats(logits))
+        else:
+            delta = self.read(data)
+            if (delta.shape != (len(data), 768) or delta.dtype != np.float32
+                    or not delta.flags.c_contiguous or not np.isfinite(delta).all()):
+                raise ValueError("invalid read residual")
+            self._lib.hmb_forward_read(self._engine, data, len(data), _floats(logits), _floats(delta))
+            self._prefix = data
         self._cached = len(data)
         return logits
 
@@ -117,6 +131,15 @@ class EngineB:
         if not 0 <= token <= 255 or not 0 <= pos < 512 or pos > self._cached:
             raise ValueError("invalid token or missing KV prefix")
         logits = np.empty(256, dtype=np.float32)
-        self._lib.hmb_step(self._engine, token, pos, _floats(logits))
+        if self.read is None:
+            self._lib.hmb_step(self._engine, token, pos, _floats(logits))
+        else:
+            prefix = self._prefix[:pos] + bytes([token])
+            delta = self.read(prefix, last=True)
+            if (delta.shape != (1, 768) or delta.dtype != np.float32
+                    or not delta.flags.c_contiguous or not np.isfinite(delta).all()):
+                raise ValueError("invalid step read residual")
+            self._lib.hmb_step_read(self._engine, token, pos, _floats(logits), _floats(delta))
+            self._prefix = prefix
         self._cached = pos + 1
         return logits

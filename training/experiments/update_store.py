@@ -6,24 +6,30 @@ from contextlib import contextmanager
 import fcntl
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
 import tempfile
+import zipfile
 
 import numpy as np
 import torch
 
 if __package__:
-    from . import ondevice as device
+    from . import ondevice as device, k20c_champion
 else:
     import ondevice as device
+    import k20c_champion
 
 BASE = device.P3B_HASHES
 SCHEMA = "sw9-1"
 CAPACITY = 64
 HISTORY = 128
 MAX_BYTES = 256 * 1024
+# Experimental objects only. Leave the locked W13 reader and limit intact.
+FULL_MAX_BYTES = 832 * 1024
+ARMS = ("bare", "fixed", "integrated")
 WIDTH, STEPS = device.WIDTH, device.STEPS
 
 
@@ -68,7 +74,14 @@ class UpdateStore:
     visible to other processes. Keep the store private (it contains raw bytes).
     """
 
-    def __init__(self, export, folder, *, engine=None, rollback_to=None, simd=None):
+    def __init__(self, export, folder, *, engine=None, rollback_to=None, simd=None,
+                 arm=None, seed=977, paired=False):
+        if ((arm is not None and arm not in ARMS) or type(seed) is not int or not 0 <= seed < 2**63
+                or type(paired) is not bool or (paired and arm is None)):
+            raise ValueError("invalid K20c configuration")
+        self.arm, self.paired = arm, paired
+        self.max_bytes = FULL_MAX_BYTES if arm == "integrated" else MAX_BYTES
+        self.targets = 2 * device.train.CTX if paired else WIDTH
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.engine = engine
@@ -79,6 +92,15 @@ class UpdateStore:
         self.packed = manifest["packed_sha256"]
         # Limit each projection's RMS change to 1/8 of its fan-in scale.
         self.update.bind_base(max_scale_rms=0.125)
+        self.read = None
+        if arm is not None:
+            # Bind even an empty/rolled-back store to the selected mode.
+            self.identity = json.dumps(dict(schema="k20c-1", export=BASE, packed=self.packed,
+                                            arm=arm, seed=seed, paired=paired), sort_keys=True)
+            self.update.opt = device.ClockAdam(self.update.opt.param_groups)
+            if arm != "bare":
+                self.read = k20c_champion.ReadHead(self.model.tok.weight, arm == "fixed", seed)
+                self.model.read_head = self.read
         self.step = self.cursor = 0
         self.pool = torch.zeros(CAPACITY, WIDTH + 1, dtype=torch.uint8)
         self.source = BASE
@@ -86,6 +108,16 @@ class UpdateStore:
         self.pending = torch.zeros(2, WIDTH + 1, dtype=torch.uint8)
         self.head = BASE
         self._base = self.state()
+        with self._locked():
+            manifest = self.folder / "K20C"
+            if manifest.exists():
+                if arm is None or manifest.read_text() != self.identity:
+                    raise ValueError("wrong K20c mode, seed or base")
+            elif arm is not None:
+                if (self.folder / "HEAD").exists() or any(self.folder.glob("*.npz")):
+                    raise ValueError("K20c requires a separate store")
+                _write(self.folder, "K20C", self.identity.encode(), lambda b: json.loads(b))
+            self._mode = manifest.read_bytes() if arm is not None else None
         if rollback_to is None:
             self.reload()
         else:
@@ -109,6 +141,13 @@ class UpdateStore:
                       schema=np.array(SCHEMA), base=np.array(BASE), packed=np.array(self.packed),
                       source=np.array(self.source), step=np.array(self.step),
                       cursor=np.array(self.cursor), replay=np.array(self.replay))
+        if self.arm is not None:
+            result["schema"] = np.array("k20c-1")
+            result["config"] = np.array(_sha(self.identity.encode()))
+            for k in ("step", "cursor", "replay"):
+                result[k] = np.array(result[k].item(), dtype="<u8")
+        if self.read:
+            result.update(self.read.state())
         return result
 
     @contextmanager
@@ -124,6 +163,9 @@ class UpdateStore:
             os.close(fd)
 
     def _current(self):
+        manifest = self.folder / "K20C"
+        if (manifest.read_bytes() if manifest.exists() else None) != self._mode:
+            raise ValueError("K20c configuration changed")
         path = self.folder / "HEAD"
         if not path.exists():
             if any(self.folder.glob("*.npz")):
@@ -135,8 +177,12 @@ class UpdateStore:
         _write(self.folder, "HEAD", _check_id(key).encode(), lambda b: _check_id(b.decode()))
 
     def _decode(self, data, key):
-        if _sha(data) != key or len(data) > MAX_BYTES:
+        if _sha(data) != key or len(data) > self.max_bytes:
             raise ValueError("bad snapshot hash or size")
+        if self.arm is not None:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                if any(f.compress_type != zipfile.ZIP_STORED for f in archive.infolist()):
+                    raise ValueError("compressed K20c snapshot")
         with np.load(io.BytesIO(data), allow_pickle=False) as z:
             if sorted(z.files) != sorted([*self._base, "parent"]):
                 raise ValueError("wrong snapshot fields")
@@ -148,9 +194,9 @@ class UpdateStore:
             v = state[k]
             if v.dtype != ref.dtype or v.shape != ref.shape:
                 raise ValueError(f"bad snapshot shape or dtype: {k}")
-            if v.dtype == np.float32 and not np.isfinite(v).all():
+            if v.dtype.kind == "f" and not np.isfinite(v).all():
                 raise ValueError(f"nonfinite snapshot: {k}")
-            if k.startswith(("blocks.", "alpha_44", "beta_44")) or k in ("schema", "base", "packed"):
+            if k.startswith(("blocks.", "alpha_44", "beta_44")) or k in ("schema", "base", "packed", "config"):
                 if not np.array_equal(v, ref):
                     raise ValueError(f"wrong base, schema or frozen parameter: {k}")
         step, cursor, replay = (int(state[k]) for k in ("step", "cursor", "replay"))
@@ -158,10 +204,13 @@ class UpdateStore:
         # Earlier sessions replayed either zero or two windows. The first
         # session was all fresh. Account separately for a partial last pair.
         prior, index = divmod(step - 1, STEPS)
-        old = step - cursor // WIDTH - max(0, index + 1 - (STEPS - replay))
+        old = step - cursor // self.targets - max(0, index + 1 - (STEPS - replay))
         if (step <= 0 or replay not in (0, 2) or (not prior and replay)
-                or cursor % WIDTH or old % 2 or not 0 <= old <= 2 * max(0, prior - 1)):
+                or cursor % self.targets or (self.paired and (replay or old))
+                or old % 2 or not 0 <= old <= 2 * max(0, prior - 1)):
             raise ValueError("invalid step or byte cursor")
+        if self.read:
+            self.read.validate(state, step)
         for k in ("cpu_rng", "rng"):
             torch.Generator().set_state(torch.from_numpy(state[k]))
         lo, hi = device.train.LOCKED["alpha_clamp"]
@@ -179,7 +228,7 @@ class UpdateStore:
         if key == BASE:
             return self._base
         with (self.folder / (_check_id(key) + ".npz")).open("rb") as f:
-            return self._decode(f.read(MAX_BYTES + 1), key)
+            return self._decode(f.read(self.max_bytes + 1), key)
 
     @torch.no_grad()
     def _restore(self, key, state):
@@ -189,6 +238,8 @@ class UpdateStore:
         self.source = state["source"].item()
         self.update.step_n = self.step % STEPS
         self.update.install()
+        if self.read:
+            self.read.restore(state, self.step)
         torch.set_rng_state(torch.from_numpy(state["cpu_rng"]))
         self.update.rng.set_state(torch.from_numpy(state["rng"]))
         self.head, self._saved_step = key, self.step
@@ -197,6 +248,8 @@ class UpdateStore:
     def _refresh(self):
         if self.engine is not None:
             self.engine.swap_last_block(None if self.head == BASE else device.overlay(self.update))
+            if self.read:
+                self.engine.read = self.read.serving()
 
     def reload(self):
         with self._locked():
@@ -254,16 +307,30 @@ class UpdateStore:
             self.pool[slot].copy_(row)
         self.cursor += WIDTH
 
-    def advance(self, data, *, replay=False, stop=STEPS, observe=None):
-        """Run up to local step stop, resuming a partial session on the same 1,025 bytes.
+    def advance(self, data, *, replay=False, stop=STEPS, observe=None, before_step=None):
+        """Run up to local step stop, resuming on the same bytes.
+        A paired pilot session uses eight 2 x 512 updates on 8,193 bytes.
+        Its reservoir still records canonical 128-target windows. Replay is
+        available in the ordinary 128-target standalone mode only.
 
         With replay, the final two windows are sampled without replacement
         from the reservoir as it stood *before* this session.
         An optional observe(store) sees the completed state after each update.
         """
         start = self.step % STEPS
-        if len(data) != device.TARGETS + 1 or not start < stop <= STEPS:
+        if before_step is not None and not self.paired:
+            raise ValueError("step timing requires paired mode")
+        if self.paired and replay:
+            raise ValueError("paired K20c batches require fresh input")
+        if len(data) != self.targets * STEPS + 1 or type(stop) is not int or not start < stop <= STEPS:
             raise ValueError("invalid stream length or stop step")
+        if self.arm is not None:
+            if any(s["step"].item() != self.step for s in self.update.opt.state.values()):
+                raise ValueError("inconsistent overlay clock")
+            device.checked_u64(self.step, STEPS - start)
+            device.checked_u64(self.cursor, (STEPS - start) * self.targets)
+            if self.read:
+                self.read.reserve(self.step, STEPS - start)
         source = _sha(data)
         if start and source != self.source:
             raise ValueError("wrong stream for interrupted session")
@@ -281,8 +348,12 @@ class UpdateStore:
 
         def completed(model, update):
             index = self.step % STEPS
+            if self.read:
+                self.read.learn(self.step, update.margin_scale)
             if index < STEPS - self.replay:
-                self._remember(rows[index])
+                n = self.targets // WIDTH
+                for row in rows[n*index:n*(index+1)]:
+                    self._remember(row)
             self.step += 1
             if observe is not None:
                 observe(self)
@@ -292,6 +363,18 @@ class UpdateStore:
             # Sampling and reservoir changes still follow the W9b step order.
             if self.replay:
                 rows = torch.cat((rows[:-self.replay], self.pending[:self.replay]))
+            if self.paired:
+                # Exactly K20c's two independent 513-byte rows per tick. Only
+                # the boundary byte is shared. Never concatenate their context.
+                tokens = torch.tensor(list(data), dtype=torch.long).unfold(0, 513, 512)
+                losses = []
+                for i in range(start, stop):
+                    w = tokens[2*i:2*i+2]
+                    if before_step:
+                        before_step()
+                    losses.append(device.adapt_window(self.model, self.update, w[:, :-1], w[:, 1:]))
+                    completed(self.model, self.update)
+                return losses
             tokens = rows[start:stop].long()
             return device.adapt_windows(self.model, self.update, tokens[:, :-1], tokens[:, 1:],
                                         observe=completed)

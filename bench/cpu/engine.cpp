@@ -566,17 +566,18 @@ void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
     }
 }
 
-void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, float* logits_out) {
+void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, float* logits_out,
+                                           const float* last_block_input_delta) {
     if (pos >= cfg_.ctx) {
         throw std::runtime_error("Position exceeds context window");
     }
     budget_.check();
     activate(plan_.decode);
-    decode(token, pos, logits_out, true);
+    decode(token, pos, logits_out, true, last_block_input_delta);
 }
 
 void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
-                                     float* logits_out, bool write_kv) {
+                                     float* logits_out, bool write_kv, const float* last_block_input_delta) {
     const std::size_t d = cfg_.dim;
     const std::size_t heads = cfg_.heads;
     const std::size_t hd = d / heads;
@@ -593,6 +594,9 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
 
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
+        if (last_block_input_delta && l + 1 == cfg_.layers) {
+            for (std::size_t j = 0; j < d; ++j) ws_h_[j] += last_block_input_delta[j];
+        }
         layernorm_forward(blk.ln1, ws_h_.data(), 1, ws_ln_.data());
         qlinear_forward(blk.qkv, ws_ln_.data(), 1, ws_qkv_.data());
 
@@ -707,7 +711,7 @@ void BinaryTransformerEngine::decode(std::uint8_t token, std::size_t pos,
 
 void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
                                                std::size_t seq_len,
-                                               float* all_logits_out) {
+                                               float* all_logits_out, const float* last_block_input_delta) {
     if (seq_len == 0 || seq_len > cfg_.ctx) {
         throw std::runtime_error("Invalid sequence length in forward_sequence");
     }
@@ -727,6 +731,9 @@ void BinaryTransformerEngine::forward_sequence(const std::uint8_t* tokens,
 
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
+        if (last_block_input_delta && l + 1 == cfg_.layers) {
+            for (std::size_t i = 0; i < seq_len * d; ++i) ws_h_[i] += last_block_input_delta[i];
+        }
         layernorm_forward(blk.ln1, ws_h_.data(), seq_len, ws_ln_.data());
         qlinear_forward(blk.qkv, ws_ln_.data(), seq_len, ws_qkv_.data());
 

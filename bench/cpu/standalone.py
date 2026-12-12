@@ -41,7 +41,9 @@ class Standalone:
     """One owner per live model. Only durable publications change inference."""
 
     def __init__(self, export, folder, *, threads=0, backend="auto", simd="auto",
-                 cap_bytes=DEFAULT_CAP, engine_factory=open_engine, trainer_factory=open_trainer):
+                 cap_bytes=DEFAULT_CAP, engine_factory=open_engine, trainer_factory=open_trainer,
+                 arm=None, seed=977, paired=False):
+        self.options = {} if arm is None and not paired else dict(arm=arm, seed=seed, paired=paired)
         self.export, self.folder = Path(export), Path(folder)
         self.simd, self.trainer_factory = simd, trainer_factory
         self.engine = engine_factory(self.export, threads=threads, backend=backend, cap_bytes=cap_bytes)
@@ -52,7 +54,8 @@ class Standalone:
         if self.store is None:
             import torch
             torch.set_num_threads(self.engine.plan["prefill_threads"])
-            self.store = self.trainer_factory(self.export, self.folder, engine=self.engine, simd=self.simd)
+            self.store = self.trainer_factory(self.export, self.folder, engine=self.engine, simd=self.simd,
+                                              **self.options)
         return self.store
 
     def infer(self, data):
@@ -81,12 +84,15 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("store", type=Path)
     parser.add_argument("--threads", type=int, default=0, help="0 tunes decode and prefill independently")
+    parser.add_argument("--arm", choices=("bare", "fixed", "integrated"), help="opt in to a K20c store")
+    parser.add_argument("--seed", type=int, default=977)
+    parser.add_argument("--paired", action="store_true", help="eight paired 2x512 updates (8,193 input bytes)")
     parser.add_argument("--ram-cap-bytes", type=int, default=DEFAULT_CAP)
     parser.add_argument("--backend", choices=("auto", "scalar", "avx512"), default="auto")
     parser.add_argument("--simd", choices=("auto", "scalar", "avx512", "avx2", "neon"), default="auto")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--infer", type=Path, help="prompt of 1..512 bytes")
-    action.add_argument("--learn", type=Path, help="read 1,025 bytes for eight updates")
+    action.add_argument("--learn", type=Path, help="read 1,025 bytes (8,193 with --paired)")
     action.add_argument("--rollback", help="P3b or a retained snapshot digest")
     parser.add_argument("--offset", type=int, default=0)
     args = parser.parse_args()
@@ -94,14 +100,14 @@ def main():
         parser.error("negative offset")
     cap = limit_process(args.ram_cap_bytes)
     with Standalone(args.export, args.store, threads=args.threads, backend=args.backend,
-                    simd=args.simd, cap_bytes=cap) as machine:
+                    simd=args.simd, cap_bytes=cap, arm=args.arm, seed=args.seed, paired=args.paired) as machine:
         result = dict(plan=machine.engine.plan)
         if args.rollback is not None:
             machine.rollback(None if args.rollback == "P3b" else args.rollback)
         else:
             with (args.infer or args.learn).open("rb") as stream:
                 stream.seek(args.offset)
-                data = stream.read(513 if args.infer else 1025)
+                data = stream.read(513 if args.infer else (8193 if args.paired else 1025))
             if args.infer:
                 logits = machine.infer(data)
                 result.update(next_byte=int(logits[-1].argmax()),

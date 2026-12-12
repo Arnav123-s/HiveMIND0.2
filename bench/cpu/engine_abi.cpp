@@ -119,6 +119,16 @@ const char* hmb_forward(Handle* handle, const std::uint8_t* data, std::size_t co
     return guarded([&] { handle->engine.forward_sequence(data, count, out); });
 }
 
+const char* hmb_forward_read(Handle* handle, const std::uint8_t* data, std::size_t count,
+                             float* out, const float* delta) {
+    return guarded([&] { handle->engine.forward_sequence(data, count, out, delta); });
+}
+
+const char* hmb_step_read(Handle* handle, std::uint8_t token, std::size_t pos,
+                          float* out, const float* delta) {
+    return guarded([&] { handle->engine.forward_step(token, pos, out, delta); });
+}
+
 const char* hmb_step(Handle* handle, std::uint8_t token, std::size_t pos, float* out) {
     return guarded([&] { handle->engine.forward_step(token, pos, out); });
 }

@@ -57,11 +57,13 @@ public:
 
     // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).
     // Writes `vocab` (256) logits into `logits_out`.
-    void forward_step(std::uint8_t token, std::size_t pos, float* logits_out);
+    void forward_step(std::uint8_t token, std::size_t pos, float* logits_out,
+                      const float* last_block_input_delta = nullptr);
 
     // Full causal sequence forward pass for `seq_len` tokens (1 <= seq_len <= ctx).
     // Populates KV cache [0..seq_len-1] and writes `seq_len * vocab` logits.
-    void forward_sequence(const std::uint8_t* tokens, std::size_t seq_len, float* all_logits_out);
+    void forward_sequence(const std::uint8_t* tokens, std::size_t seq_len, float* all_logits_out,
+                          const float* last_block_input_delta = nullptr);
 
     // Compute held-out bits-per-byte (BPB) over `n_blocks` contiguous 512-byte blocks.
     double evaluate_bpb(const std::uint8_t* blocks_512, std::size_t n_blocks,
@@ -88,7 +90,8 @@ private:
 
     void activate(Choice choice);
     void probe(Choice choice, bool prefill);
-    void decode(std::uint8_t token, std::size_t pos, float* logits_out, bool write_kv);
+    void decode(std::uint8_t token, std::size_t pos, float* logits_out, bool write_kv,
+                const float* last_block_input_delta = nullptr);
     void reserve_memory(std::uint64_t json_bytes);
     CpuLimits cpu_;
     DevicePlan plan_;

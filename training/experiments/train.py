@@ -147,7 +147,10 @@ class Tiny(nn.Module):
             rope = rotary_tables(T, self.d // self.heads, x.device)
         else:
             h = h + self.pos(torch.arange(T, device=x.device)[None, :])
-        for b in self.blocks:
+        read = getattr(self, "read_head", None)
+        for i, b in enumerate(self.blocks):
+            if read is not None and i == len(self.blocks) - 1:
+                h = h + read(x)
             h = b(h, rope)
         return self.lnf(h)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import operator
 from pathlib import Path
 import resource
 import sys
@@ -59,6 +60,63 @@ class _CPUAdamW:
                   [s["exp_avg_sq"] for s in states], [], [s["step"] for s in states],
                   foreach=False, amsgrad=False, beta1=b1, beta2=b2, lr=group["lr"],
                   weight_decay=group["weight_decay"], eps=group["eps"], maximize=False)
+
+
+UINT64_MAX = (1 << 64) - 1
+
+
+def checked_u64(value, increment=0):
+    """Check in Python integers before any fixed-width addition or cast."""
+    value, increment = operator.index(value), operator.index(increment)
+    if increment < 0 or not 0 <= value <= UINT64_MAX - increment:
+        raise OverflowError("uint64 learning counter out of range")
+    return value + increment
+
+
+class ClockAdam:
+    """Single-tensor CPU AdamW with persistent, checked uint64 step counts.
+
+    PyTorch's CPU step_t += 1 does not support uint64. Keep the stock FP32
+    operation order for moments and parameters, using integer exponents.
+    All optimized parameters receive gradients on every step.
+    """
+
+    def __init__(self, groups):
+        self.param_groups = groups
+        self.state = {}
+        for group in groups:
+            group.setdefault("betas", (0.9, 0.95))
+            group.setdefault("weight_decay", 0.01)
+            group.setdefault("eps", 1e-8)
+            for p in group["params"]:
+                self.state[p] = dict(step=torch.zeros((), dtype=torch.uint64), exp_avg=torch.zeros_like(p),
+                                     exp_avg_sq=torch.zeros_like(p))
+
+    def zero_grad(self, *, set_to_none):
+        for p in self.state:
+            p.grad = None
+
+    @torch.no_grad()
+    def step(self):
+        # Preflight every group before mutating even the first moment.
+        steps = {p: checked_u64(s["step"].item(), 1) for p, s in self.state.items()}
+        for group in self.param_groups:
+            b1, b2 = group["betas"]
+            lr, decay = group["lr"], group["weight_decay"]
+            for p in group["params"]:
+                state, step = self.state[p], steps[p]
+                state["step"].fill_(step)
+                if decay:
+                    p.mul_(1 - lr * decay)
+                m, v = state["exp_avg"], state["exp_avg_sq"]
+                m.lerp_(p.grad, 1 - b1)
+                v.mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
+                # Both locked betas are <= .99. At 8192 the correction
+                # rounds to exactly one. Never cast a large clock to FP.
+                fix1 = 1 - b1**step if step < 8192 else 1.
+                fix2 = 1 - b2**step if step < 8192 else 1.
+                denom = (v.sqrt() / fix2**0.5).add_(group["eps"])
+                p.addcdiv_(m, denom, value=-lr / fix1)
 
 
 class LastBlock(train.BiVote):
@@ -249,6 +307,8 @@ def adapt_window(model, update, x, y, *, prefix=None, rope=None):
     if prefix is None:
         loss, _, update.margin_scale = train.chunked_margin_gated_loss(model, x, y)
     else:
+        if getattr(model, "read_head", None) is not None:
+            prefix = prefix + model.read_head(x)
         hidden = model.lnf(model.blocks[-1](prefix, rope, project=update.kernels.project))
         loss, _, update.margin_scale = train.margin_loss_from_hidden(model, hidden, y)
     value = loss.item()
