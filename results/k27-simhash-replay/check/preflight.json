@@ -1,0 +1,30 @@
+{
+  "archive": "9b275f9b3b95d7bd66ccfb7cd259f445a13bbe5d1f4107aba09fd3e8364bafa6",
+  "counts": {
+    "data": 6,
+    "decision": 26,
+    "fingerprint": 19,
+    "pilot": 9,
+    "replay": 9
+  },
+  "passed": 69,
+  "python": "3.13.5",
+  "skipped": 0,
+  "sources": {
+    "requirements.txt": "6d82b170a94ba285c26a8258fb87ae3ac43d841ed265cf331350fa87144b5cb9",
+    "tests/test_k27_data.py": "2ef14326c9bf0e7edaa269e84ba4a897cb7958641ada26f91489c2a323ead192",
+    "tests/test_k27_decision.py": "71db797c4799c7264b9157e4cc872a51ca19cac176a7d7809d366be42afa6b33",
+    "tests/test_k27_fingerprint.py": "109691c58bdf1d96aab7ddcafefde1bb1a12105a78a241ad9db409932ca77d5c",
+    "tests/test_k27_pilot.py": "40b650ce639419881dc121ea2889654779cc339a02aaf082cbee4e70fd251469",
+    "tests/test_k27_replay.py": "9d6a5153607512c22b98dc82323e4a85de4a8dd1ffb4099677c096319c434a5f",
+    "training/experiments/k27/__init__.py": "cd5c2a43ce055e1b646c39873c3b1dbc59ae5d09dd27fbb35a3b56036fa6f42a",
+    "training/experiments/k27/__main__.py": "c2587767e044b8549a32234301b4e2a4d1ca69c12b90e5f7db4e88a0f9b5c886",
+    "training/experiments/k27/data.py": "fa04564698da682bb5ea4879fe7062c07883a45d6f4de10a856d0d4ddb75d264",
+    "training/experiments/k27/decision.py": "f682446afb57d1d62c561d3d98a20b5c27852d9414e32841369588d3f0973296",
+    "training/experiments/k27/fingerprint.py": "78f9cd7868e1313a2b51f1c1e809515e3851e306e086fadbdd5300ca8c2bfe8f",
+    "training/experiments/k27/pilot.py": "5980a5f85c57238e6a10ac02364ee7c8333258ba7bb8197c4a8e2e11621f2026",
+    "training/experiments/k27/replay.py": "36ea6dbb5a04e3a74750fa4731c6664004b6df42e827f2f005f090f8f970bf17",
+    "training/experiments/train.py": "5bc8da373f0b487d28b19d73a0c4ab00acfa4ec706709af094a758f503a18df0",
+    "training/experiments/update_store.py": "3a26664763e462f0fa0c39c26e2c0863ff3f4851c3fc2c4ead38b857bc98fcd7"
+  }
+}

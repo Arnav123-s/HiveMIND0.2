@@ -1,0 +1,65 @@
+{
+  "action": "DROP",
+  "arms": {
+    "reservoir": {
+      "acquired_bpb": 3.5570912482773327,
+      "acquisition_gains_bpb": {
+        "belles_lettres": 0.3199610008332856,
+        "editorial": 0.12176040248323972,
+        "fiction": 0.23186364237563817,
+        "learned": 0.08059281222084547,
+        "news": 5.1791903868414675
+      },
+      "cpu_s": 224.053767773,
+      "cycle_s": 197.009161519,
+      "final_bpb": 3.3138081098803114,
+      "forgetting_bpb": -0.24328313839702131,
+      "fresh_targets": 307456,
+      "max_ms": 783.577744,
+      "max_snapshot_bytes": 4188995,
+      "median_ms": 482.3566165,
+      "new_gain_bpb": 0.18854446447825224,
+      "p95_ms": 555.511449,
+      "peak_bytes": 273543168,
+      "replay_targets": 102144,
+      "train_s": 164.722388395
+    },
+    "simhash": {
+      "acquired_bpb": 3.5818022768709126,
+      "acquisition_gains_bpb": {
+        "belles_lettres": 0.3515449087662512,
+        "editorial": 0.17254064884736486,
+        "fiction": 0.20647753320971507,
+        "learned": 0.03331486335551448,
+        "news": 5.154479358247888
+      },
+      "cpu_s": 223.520621739,
+      "cycle_s": 196.878753303,
+      "final_bpb": 3.3778427131588136,
+      "forgetting_bpb": -0.203959563712099,
+      "fresh_targets": 307456,
+      "max_ms": 691.144324,
+      "max_snapshot_bytes": 4190531,
+      "median_ms": 485.5867315,
+      "new_gain_bpb": 0.1909694885447114,
+      "p95_ms": 548.717918,
+      "peak_bytes": 274169856,
+      "replay_targets": 102144,
+      "train_s": 164.809824827
+    }
+  },
+  "cpu": 3,
+  "cycle_total_ratio": 0.9993380601440333,
+  "final_advantage_bpb": -0.06403460327850219,
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "latency_ratio": 1.0066965288533571,
+  "new_gain_loss_bpb": -0.0024250240664591693,
+  "parent_peak_bytes": 300756992,
+  "program_effect_and_gain_ok": false,
+  "reason": "INVALID: reservoir forgetting below 0.030 bpb at 400",
+  "retention_delta_bpb": -0.03932357468492231,
+  "torch": "2.15.0+cpu",
+  "train_ratio": 1.000530810856083,
+  "valid": false,
+  "wall_s": 466.77211928300005
+}
