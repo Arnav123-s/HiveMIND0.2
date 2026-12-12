@@ -5,7 +5,6 @@ checkout's scheduler, warmup, optimizer, voting or checkpoint implementation.
 Use a new private output directory for each arm.
 """
 import argparse
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -108,9 +107,10 @@ def reopen(root, n, u):
     return meta
 
 
-def create(export, seed):
+def create(export, seed, guarded=False):
     torch.manual_seed(seed)
-    return device.load_full(export, seed)[0]
+    kwargs = {"continual": True} if guarded else {}
+    return device.load_full(export, seed, **kwargs)[0]
 
 
 def run_cycle(args, n):
@@ -122,7 +122,7 @@ def run_cycle(args, n):
     data = full48.read_training(args.export, path, 0)
     check(sha(data) == source["train_sha256"], "training bytes changed")
     seed = 1200 + n
-    u = create(args.export, seed)
+    u = create(args.export, seed, args.guarded)
     parent = reopen(root, n-1, u)
     incoming = weights(u)
     ready = perf_counter()
@@ -137,7 +137,7 @@ def run_cycle(args, n):
     saved = perf_counter()
     state = store.fingerprint(u)
     installed = weights(u)
-    restored = create(args.export, seed)
+    restored = create(args.export, seed, args.guarded)
     store.restore(path, digest, restored, data)
     check(state == store.fingerprint(restored) and installed == weights(restored),
           "full restore mismatch")
@@ -171,6 +171,11 @@ def run_cycle(args, n):
         for i, entry in enumerate(layers):
             delta = (u.alpha[i] - u.anchors[i][1]) / u.alpha_0[i]
             entry.update(bits_from_p3b=hamming[i], rms_from_p3b=delta.square().mean().sqrt().item())
+            if args.guarded:
+                budget = int(u.bits[i].numel() * u.radius**2)
+                check(hamming[i] <= budget and entry["rms_from_p3b"] <= u.radius + 1e-7,
+                      "P3b displacement budget exceeded")
+                entry.update(bit_budget=budget, scale_rms_budget=u.radius)
     vote = sum(r["voting_s"] for r in u.records)
     return dict(**meta, source=source, pid=os.getpid(), backend=u.kernels.backend,
                 steps=u.records, flips=u.flips, layers=layers, bits_from_p3b=sum(hamming),
@@ -202,8 +207,12 @@ def source_info(args):
     rev = git("rev-parse", "HEAD")
     check(not git("diff", "--name-only", "HEAD", "--", "training/experiments", "bench/cpu"),
           "dirty trainer")
-    check(rev == REVISIONS["S-W12"], "need untouched S-W12")
-    return dict(revision=rev, manifest_sha256=MANIFEST, driver_sha256=sha(Path(__file__).read_bytes()),
+    if args.guarded:
+        git("merge-base", "--is-ancestor", REVISIONS["S-W12"], rev)
+    else:
+        check(rev == REVISIONS["S-W12"], "need untouched S-W12")
+    return dict(revision=rev, guarded=args.guarded, manifest_sha256=MANIFEST,
+                driver_sha256=sha(Path(__file__).read_bytes()),
                 affinity=sorted(os.sched_getaffinity(0)), threads=THREADS, python=platform.python_version(),
                 snapshot_policy="all packed model boundaries plus latest complete S-W12 checkpoint",
                 schedule="fresh eight-step window, P3b anchors, seed 1200 + session")
@@ -218,6 +227,8 @@ def run(args):
         started = perf_counter()
         cmd = [sys.executable, __file__, args.source, args.export, args.streams,
                args.output, "--worker", str(n)]
+        if args.guarded:
+            cmd.append("--guarded")
         row = json.loads(subprocess.check_output(cmd))
         row["process_wall_s"] = perf_counter()-started
         publish(args.output / f"cycle-{n:02}.json", json.dumps(row, allow_nan=False).encode())
@@ -229,6 +240,7 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "export", "streams", "output"):
         p.add_argument(name, type=Path)
+    p.add_argument("--guarded", action="store_true", help="bound P3b displacement on S-W12b")
     p.add_argument("--worker", type=int, choices=range(1, COUNT+1))
     return p
 

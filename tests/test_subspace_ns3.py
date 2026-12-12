@@ -42,10 +42,10 @@ def test_rectangular_low_rank(m, n):
         sub.subspace_ns3(x.half(), dy.half())
 
 
-def fresh(dense=False, blocks=2):
+def fresh(dense=False, blocks=2, *, continual=False):
     torch.manual_seed(193)
     model = device.train.Tiny(layers=blocks, dim=16)
-    u = device.FullModel(model, 7, UpdateKernels("scalar"), dense=dense)
+    u = device.FullModel(model, 7, UpdateKernels("scalar"), dense=dense, continual=continual)
     layers = []
     for q, a in zip(u.layers, u.alpha_0, strict=True):
         raw = np.packbits((q.weight.detach().numpy() > 0), axis=1)
@@ -216,3 +216,59 @@ def test_saturated_gelu_rows_do_not_receive_spurious_votes():
 
     assert not torch.count_nonzero(vote[:16])
     torch.testing.assert_close(normalized(vote), normalized(ref), atol=1e-4, rtol=1e-4)
+
+
+@torch.no_grad()
+def test_continual_budget_is_from_original_and_uses_signed_votes():
+    u = fresh(continual=True)
+    # A production-size budget on one synthetic matrix. Include both
+    # directions, a tie, and an old reversal with strong opposing votes.
+    base = torch.zeros(2, 65536, dtype=torch.uint8)
+    base[0, 1] = 1
+    u.base_bits[0] = base
+    u.bits[0] = base.clone()
+    u.bits[0][0, :4] ^= 1
+    u.evid[0] = torch.zeros_like(base, dtype=torch.int8)
+    u.evid[0][0, :4] = torch.tensor([48, -60, 48, -100])
+    a0 = u.anchors[0][1]
+    u.alpha[0].add_(.1)
+    u._bound_displacement(0, a0)
+    assert torch.nonzero(u.bits[0] != base).tolist() == [[0, 0], [0, 1]]
+    assert u.evid[0][0, :4].tolist() == [48, -60, 0, 0]
+    assert torch.allclose(u.alpha[0], a0 + u.alpha_0[0]*u.radius)
+    u.bits[0][0, 10] ^= 1
+    u.evid[0][0, 10] = 61
+    u._bound_displacement(0, a0)
+    assert torch.nonzero(u.bits[0] != base).tolist() == [[0, 1], [0, 10]]
+    assert int(base.sum()) == 1
+
+
+def test_continual_guard_after_resume_and_at_publication(tmp_path):
+    u = fresh(continual=True)
+    full48.train_steps(u, DATA, stop=4)
+    path = tmp_path / "guard.npz"
+    digest = store.save(path, u, DATA)
+    with pytest.raises(ValueError, match="version"):
+        store.restore(path, digest, fresh(), DATA)
+    restored = store.restore(path, digest, fresh(continual=True), DATA)
+    for learner in (u, restored):
+        for e, b in zip(learner.evid, learner.bits):
+            e.copy_(torch.where(b.bool(), -100, 100))
+        full48.train_steps(learner, DATA, stop=7)
+        assert any(not torch.equal(b, b0) for b, b0 in zip(learner.bits, learner.base_bits))
+        with torch.no_grad():
+            for a in learner.alpha:
+                a.add_(.1)
+        full48.train_steps(learner, DATA)
+        # These micro matrices have less than a one-bit allowance.
+        for i, (p0, a0, b0) in enumerate(learner.anchors):
+            assert torch.equal(learner.bits[i], learner.base_bits[i])
+            a, b = learner.alpha[i], learner.beta[i]
+            assert ((a-a0)/learner.alpha_0[i]).square().mean().sqrt() <= learner.radius + 1e-7
+            torch.testing.assert_close(a*learner.density[i]+b, p0*a0+b0, rtol=0, atol=1e-7)
+            assert torch.equal(learner.layers[i].weight, a[:, None]*learner.bits[i]+b[:, None])
+    assert store.fingerprint(u) == store.fingerprint(restored)
+    path = tmp_path / "guard-final.npz"
+    digest = store.save(path, u, DATA)
+    nxt = store.restore(path, digest, fresh(continual=True), DATA)
+    assert store.fingerprint(u) == store.fingerprint(nxt)

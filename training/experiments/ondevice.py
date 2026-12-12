@@ -234,7 +234,13 @@ class FullModel(train.BiVote):
     rate_scale = AnchoredLastBlock.rate_scale / 32
     initial_governor = 0.5
 
-    def __init__(self, model, seed, kernels, *, dense=False):
+    # One power-of-two radius just above six nominal residual updates
+    # (6 * .015 * sqrt(8/6) / 32). Binary RMS squared is Hamming fraction.
+    radius = 1 / 256
+
+    def __init__(self, model, seed, kernels, *, dense=False, continual=False):
+        self.continual = continual
+        self.base_bits = []
         if __package__:
             from .subspace_ns3 import Projections
         else:
@@ -270,6 +276,8 @@ class FullModel(train.BiVote):
             if bits.shape != layer.weight.shape:
                 raise ValueError("wrong projection shape")
             self.bits[i] = bits
+            if self.continual:
+                self.base_bits.append(bits.clone())
             self.alpha[i].copy_(a)
             self.beta[i].copy_(b)
             p = bits.float().mean(1)
@@ -310,6 +318,30 @@ class FullModel(train.BiVote):
         return vote
 
     @torch.no_grad()
+    def _bound_displacement(self, i, a0):
+        """Project the completed session around P3b before recentering rows."""
+        a = self.alpha[i]
+        delta = a - a0
+        limit = self.radius * self.alpha_0[i][0]
+        rms = delta.square().mean().sqrt()
+        if rms > limit:
+            a.copy_(a0 + delta * (limit / rms))
+
+        bits, base = self.bits[i].view(-1), self.base_bits[i].view(-1)
+        changed = torch.nonzero(bits != base, as_tuple=True)[0]
+        budget = int(bits.numel() * self.radius**2)
+        if changed.numel() > budget:
+            # Permit replacement. Prefer current signed evidence, breaking
+            # ties by flat index. Do not credit a rejected flip next time.
+            evidence = self.evid[i].view(-1)
+            votes = evidence[changed].int()
+            support = torch.where(bits[changed].bool(), votes, -votes)
+            order = torch.argsort(support, descending=True, stable=True)
+            revert = changed[order[budget:]]
+            bits[revert] = base[revert]
+            evidence[revert] = 0
+
+    @torch.no_grad()
     def _adam_install(self):
         self.voted = time.perf_counter()
         warming = self.step_n <= self.warmup
@@ -322,6 +354,8 @@ class FullModel(train.BiVote):
             lo, hi = train.LOCKED["alpha_clamp"]
             for i, (p0, a0, b0) in enumerate(self.anchors):
                 a, b, init = self.alpha[i], self.beta[i], self.alpha_0[i]
+                if self.continual and self.step_n == STEPS:
+                    self._bound_displacement(i, a0)
                 # Recompute the density AFTER voting. The anchor remains P3b's
                 # original row mean, even after a flip or a checkpoint restart.
                 p = self.density[i] = self.bits[i].float().mean(1)
@@ -365,14 +399,14 @@ class FullModel(train.BiVote):
 
 
 @torch.no_grad()
-def load_full(directory, seed, *, simd="auto", dense=False):
+def load_full(directory, seed, *, simd="auto", dense=False, continual=False):
     """Fresh P3b and CPU-only optimizer state. No generator from pretraining."""
     from update_kernels import UpdateKernels
     kernels = UpdateKernels(simd)
     layers, shared, manifest = load_p3b(directory, simd=kernels.backend == "avx512")
     model = train.Tiny(init_projections=False)
     kernels.allocate_projections(model.qlinears())
-    update = FullModel(model, seed, kernels, dense=dense)
+    update = FullModel(model, seed, kernels, dense=dense, continual=continual)
     model.load_state_dict(shared, strict=False)
     update.restore_base(layers)
     return update, manifest

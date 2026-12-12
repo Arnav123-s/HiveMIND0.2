@@ -89,7 +89,7 @@ def verify(args):
     check(run.usage(root) == rows[-1]["disk"], "store size changed")
     _, manifest, held, info = run.bench.inputs(args.export)
     check(tuple(held.shape) == (256, 512), "expected full official slice")
-    u = run.create(args.export, rows[0]["seed"])
+    u = run.create(args.export, rows[0]["seed"], args.guarded)
     check(run.weights(u) == rows[0]["incoming_sha256"], "wrong frozen model")
     base = score_model(u.model, held)
     check(abs(base["held_bpb"] - manifest["held_bpb_final"]) <= .0005, "P3b parity")
@@ -102,7 +102,7 @@ def verify(args):
     write_json(args.output / "inputs.json", config)
     del u
     for i, row in enumerate(rows, 1):
-        u = run.create(args.export, row["seed"])
+        u = run.create(args.export, row["seed"], args.guarded)
         meta = run.reopen(root, i, u)
         check(all(row[k] == v for k, v in meta.items()), "boundary identity mismatch")
         raw = stream(args.streams, i)[1]
@@ -110,7 +110,7 @@ def verify(args):
         row.update(reopen_bpb=local, reopen_error_bpb=abs(local-row["local_after_bpb"]))
         if i == COUNT:
             # The latest full optimizer checkpoint must reopen independently too.
-            fresh = run.create(args.export, row["seed"])
+            fresh = run.create(args.export, row["seed"], args.guarded)
             run.store.restore(root / f"{i:02}.npz", row["checkpoint_sha256"], fresh, raw[:1025])
             check(run.store.fingerprint(fresh) == row["state_sha256"], "final full reopen")
             del fresh

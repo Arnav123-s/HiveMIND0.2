@@ -84,3 +84,50 @@ voting steps, durable publication, full reload, verification and rotation.
 interval. `process_wall_s` also includes interpreter overhead, local rescoring
 and rollback. Held scoring runs separately. RSS is the maximum Linux
 per-process high-water mark across cycles and independent verification.
+
+## Guarded arm
+
+After a breach on the unmodified build, run from a clean S-W12b checkout
+with exactly the same export, CPU settings, workers, streams and order.
+The original baseline driver is pinned at faaa36a. The guarded driver can
+also launch the original trainer by omitting `--guarded` and passing the
+original worktree. Always verify an arm with the same driver that ran it.
+
+```sh
+make -C bench/cpu check-engine
+taskset -c 0,1,2,4 python bench/cpu/bench_full48_continual.py \
+    . "$P3B" "$WORK/streams" "$WORK/guarded" --guarded
+taskset -c 0,1,2,4 python bench/cpu/verify_full48_continual.py \
+    . "$P3B" "$WORK/streams" "$WORK/guarded" --guarded
+```
+
+Use `ondevice.load_full(export, seed, continual=True)` for this policy.
+S-W12's original entry points retain the old default. At the end of step
+eight, the learner projects each of its 48 scale and bit arrays back into
+a fixed neighborhood of the original P3b. The radius is 1/256, the first
+power of two above six nominal residual-scale increments
+(6 × 0.015 × √(8/6) / 32). Both comparisons are per matrix.
+
+* Limit RMS displacement of the scale vector to this radius times
+  2/√fan-in. Shrink the displacement vector to fit, preserving direction.
+* For zero/one bits, squared RMS displacement equals Hamming fraction.
+  Allow at most one differing bit per 65,536, or 1,296 across all matrices.
+  Where the candidate exceeds the limit, keep changes with the strongest
+  signed vote evidence for the proposed bit, breaking ties by index.
+  Restore the remaining positions to P3b and clear their evidence.
+  New changes can displace old ones. Recompute density and the row offset
+  as in S-W12.
+
+The logged flips count raw voting events. `bits_from_p3b` counts installed
+differences after projection. The optimizer and voting steps still run on
+every matrix. The bound applies to session outputs, not intermediate
+weights. Guarded resumable snapshots use version 3 to prevent accidental
+cross-policy resumes. P3b anchors are reloaded from the authenticated
+export. The benchmark checks both caps and all 48 matrices on every cycle.
+There is no loss threshold, drift feedback or candidate search. The bound
+on drift in bpb is an empirical test.
+
+For the separate diagnostic on 32 blocks, run
+`python bench/cpu/diagnose_full48_continual.py "$WORK/base" "$P3B" "$WORK/baseline" "$WORK/diagnosis.json"`.
+This isolates bit and scale changes in the final unmodified model. The
+verdict uses all 256 blocks at every session.

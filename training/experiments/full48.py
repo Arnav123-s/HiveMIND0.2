@@ -41,7 +41,7 @@ def rollback(directory, active):
     """Discard a candidate by rebuilding from the immutable, checked base."""
     torch.manual_seed(active.seed)
     return device.load_full(directory, active.seed, simd=active.kernels.backend,
-                            dense=active.project.dense)[0]
+                            dense=active.project.dense, continual=active.continual)[0]
 
 
 def cycle(directory, stream, output, *, offset=0, seed=7, threads=4, simd="auto", dense=False):

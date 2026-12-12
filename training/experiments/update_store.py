@@ -17,7 +17,7 @@ from checkpoint_inputs import P3B_HASHES, sha256_file
 def _identity(update, data):
     if len(data) != device.TARGETS + 1:
         raise ValueError("wrong session input size")
-    return dict(version=2, base=P3B_HASHES, seed=update.seed,
+    return dict(version=3 if update.continual else 2, base=P3B_HASHES, seed=update.seed,
                 stream=hashlib.sha256(data).hexdigest(), dense=update.project.dense,
                 governor0=update.initial_governor, rate_scale=update.rate_scale,
                 threads=torch.get_num_threads(), backend=update.kernels.backend)
