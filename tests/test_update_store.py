@@ -18,10 +18,15 @@ OTHER = DATA[::-1]
 
 
 def _tiny_store(tmp_path, monkeypatch):
-    def load(directory, *, rescue):
+    def load(directory, *, rescue, simd=None, lazy_prefix=False):
         assert rescue
         m = device.train.Tiny(layers=2, dim=32)
-        u = device.AnchoredLastBlock(m, 7)
+        kernels = None
+        if simd is not None:
+            from update_kernels import UpdateKernels
+            assert lazy_prefix
+            kernels = UpdateKernels(simd)
+        u = device.AnchoredLastBlock(m, 7, kernels=kernels)
         with torch.no_grad():
             for b in u.bits:
                 b.random_(2)
@@ -285,3 +290,30 @@ def test_pre_guard_snapshot_rolls_back_exactly_and_is_bounded_on_update(factory)
     assert displacement(factory().update) <= .125001
     current.rollback(key)
     check(factory(), original)
+
+
+def test_simd_state_matches_each_step_and_cross_backend_resume(factory):
+    import subprocess
+    cpu = Path(__file__).resolve().parents[1] / "bench" / "cpu"
+    subprocess.run(["make", "-C", str(cpu), "libhm_cpu.so"], check=True)
+    reference = factory("ref")
+    expected = []
+    losses = reference.advance(DATA, observe=lambda s: expected.append(s.state()))
+    losses += reference.advance(OTHER, replay=True, observe=lambda s: expected.append(s.state()))
+
+    def compare(store):
+        check(store, expected[store.step - 1])
+
+    s = factory(simd="auto")
+    got = s.advance(DATA, observe=compare)
+    first = s.save()
+    got += s.advance(OTHER, replay=True, stop=4, observe=compare)
+    s.save()
+    resumed = factory(simd="scalar")
+    compare(resumed)
+    got += resumed.advance(OTHER, observe=compare)
+    assert got == losses
+    resumed.save()
+    check(factory(), expected[-1])
+    resumed.rollback(first)
+    check(factory(simd="auto"), expected[7])

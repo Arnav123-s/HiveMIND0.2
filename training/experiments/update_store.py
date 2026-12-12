@@ -68,12 +68,13 @@ class UpdateStore:
     visible to other processes. Keep the store private (it contains raw bytes).
     """
 
-    def __init__(self, export, folder, *, engine=None, rollback_to=None):
+    def __init__(self, export, folder, *, engine=None, rollback_to=None, simd=None):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.engine = engine
         torch.manual_seed(7)
-        self.model, self.update, manifest = device.load(export, rescue=True)
+        self.model, self.update, manifest = device.load(
+            export, rescue=True, simd=simd, lazy_prefix=simd is not None)
         self.held = (Path(export) / "p3b_eval_slice.bin").read_bytes()
         self.packed = manifest["packed_sha256"]
         # Limit each projection's RMS change to 1/8 of its fan-in scale.
@@ -253,11 +254,12 @@ class UpdateStore:
             self.pool[slot].copy_(row)
         self.cursor += WIDTH
 
-    def advance(self, data, *, replay=False, stop=STEPS):
+    def advance(self, data, *, replay=False, stop=STEPS, observe=None):
         """Run up to local step stop, resuming a partial session on the same 1,025 bytes.
 
         With replay, the final two windows are sampled without replacement
         from the reservoir as it stood *before* this session.
+        An optional observe(store) sees the completed state after each update.
         """
         start = self.step % STEPS
         if len(data) != device.TARGETS + 1 or not start < stop <= STEPS:
@@ -276,20 +278,26 @@ class UpdateStore:
                 count = min(CAPACITY, self.cursor // WIDTH)
                 indices = torch.randperm(count, generator=self.update.rng)[:2]
                 self.pending.copy_(self.pool[indices])
-        losses = []
+
+        def completed(model, update):
+            index = self.step % STEPS
+            if index < STEPS - self.replay:
+                self._remember(rows[index])
+            self.step += 1
+            if observe is not None:
+                observe(self)
+
         try:
-            for i in range(start, stop):
-                fresh = i < STEPS - self.replay
-                row = rows[i] if fresh else self.pending[i - (STEPS - self.replay)]
-                tokens = row.long().unsqueeze(0)
-                losses.append(device.adapt_window(self.model, self.update, tokens[:, :-1], tokens[:, 1:]))
-                if fresh:
-                    self._remember(row)
-                self.step += 1
+            # The frozen prefix can batch all eight inputs, including replay.
+            # Sampling and reservoir changes still follow the W9b step order.
+            if self.replay:
+                rows = torch.cat((rows[:-self.replay], self.pending[:self.replay]))
+            tokens = rows[start:stop].long()
+            return device.adapt_windows(self.model, self.update, tokens[:, :-1], tokens[:, 1:],
+                                        observe=completed)
         except Exception:
             self.reload()
             raise
-        return losses
 
 
 if __name__ == "__main__":
@@ -302,10 +310,11 @@ if __name__ == "__main__":
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--replay", action="store_true")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--simd", choices=["auto", "scalar", "avx512", "avx2", "neon"])
     args = parser.parse_args()
     torch.set_num_threads(args.threads)
     target = BASE if args.rollback == "P3b" else args.rollback
-    store = UpdateStore(args.export, args.store, rollback_to=target)
+    store = UpdateStore(args.export, args.store, rollback_to=target, simd=args.simd)
     if target is not None:
         print(store.head)
     else:

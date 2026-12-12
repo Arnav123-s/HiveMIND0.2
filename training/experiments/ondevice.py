@@ -197,9 +197,9 @@ class AnchoredLastBlock(LastBlock):
         self.install()
 
 
-def load(directory, seed=7, *, control=False, rescue=False, simd=None):
-    """Return a fully restored model for inspection, replay or adaptation."""
-    return _load(directory, seed, control=control, rescue=rescue, simd=simd, lazy_prefix=False)
+def load(directory, seed=7, *, control=False, rescue=False, simd=None, lazy_prefix=False):
+    """Restore P3b. Opt-in lazy loads defer frozen FP32 weights until dense forward."""
+    return _load(directory, seed, control=control, rescue=rescue, simd=simd, lazy_prefix=lazy_prefix)
 
 
 @torch.no_grad()
@@ -223,7 +223,7 @@ def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
     for i, (layer, (raw, alpha, beta)) in enumerate(zip(model.qlinears(), layers, strict=True)):
         if i < 44 and simd is not None:
             # Block zero supplies the dense oracle for every projection shape.
-            # Only the private one-shot run may keep blocks 1..10 packed.
+            # Opt-in SIMD sessions can keep blocks 1..10 packed until dense use.
             kernels.install_frozen(layer, raw, alpha, beta, defer=lazy_prefix and i >= 4)
             continue
         bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
