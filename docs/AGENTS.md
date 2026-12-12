@@ -369,3 +369,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 08:00 R: claim S-W3. FP16 tensor-core GEMMs off the S-W1 sync branch; matched 2,000-step three-seed race.
 
 - 2026-12-12 04:46 S: claim S-W19. Stack opt-in S-W7 BiVote fusion on 4e8c4da, check deterministic FP32 state on CPU and prepare the paired FP16 T4 notebook without launching it.
+
+- 2026-12-12 05:02 S: S-W19 build fdcf31e on 4e8c4da. FP32 CPU parity exact for both 200-step configurations, 201/201 checkpoints and 9,600 fused calls each. Added tests 41 passed, 8 CUDA skipped. Same three historical reference failures and four collection errors as W3. Offline SM75 16/16. S-W19-T4.ipynb prepared and unrun. See training/experiments/SPEED_W19.md.
