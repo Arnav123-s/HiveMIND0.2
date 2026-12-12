@@ -30,7 +30,9 @@ def sha(x):
     return isinstance(x, str) and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
 
 
-def validate(pair, cpus, index, *, pilot=False, scale=False):
+def validate(pair, cpus, index, *, pilot=False, scale=False, falsifier=False):
+    if falsifier:
+        check(pilot and not scale and index == 0, "frozen comparison is pilot-only")
     seed = 901 if scale else (PILOT_SEED if pilot else SEEDS[index])
     steps, forwards, waits = (8, 12, 33) if scale else (2 * UPDATES, 96, 387)
     r = pair["resources"]
@@ -50,7 +52,8 @@ def validate(pair, cpus, index, *, pilot=False, scale=False):
               and a["placements"] == [x, y] * (3 if scale else 5) + [x], "placement or barriers")
         check(type(a["seed"]) is int and a["seed"] == seed and a["treated"] is bool(side)
               and sha(a["initial"]) and sha(a["rng"]), "wrong seed or arm")
-        check(a["capacity"] == ((144+side)*768**2 if scale else (48+side)*128**2),
+        has_head = bool(side) or falsifier
+        check(a["capacity"] == ((144+side)*768**2 if scale else (48+has_head)*128**2),
               "wrong switch capacity")
         c = a["clocks"]
         check(c["step_n"] == c["adam"] == steps and 0 < c["flips"] <= a["capacity"] * steps,
@@ -70,13 +73,18 @@ def validate(pair, cpus, index, *, pilot=False, scale=False):
         vector(a["a_after_a"], n)
         vector(a["a_after_b"], n)
         vector(a["b_c"], 2*n)
-        if side:
+        if has_head:
             sizes = [128**2 * n for n in (3, 1, 4, 4, 1)]
             check([m["size"] for m in a["reach"]] == sizes and
                   all(0 < m["changed"] <= m["size"] and positive(m["delta_norm"])
                       for m in a["reach"]), "no far gradient")
             diag = a["ablation"]
-            vector(diag["changes"], 2)
+            if side:
+                vector(diag["changes"], 2)
+            else:
+                check(diag["changes"] == [0, 0] and all(
+                    diag["trained" + s] == diag["reset" + s] for s in ("", "_near", "_far_shuffle")),
+                    "frozen reset mismatch")
             check(diag["trained"] == a["b_c"], "wrong intact reference")
             for label in ("trained_near", "trained_far_shuffle", "reset_far_shuffle",
                           "reset", "reset_near", "rotated", "rotated_near", "off"):

@@ -44,7 +44,7 @@ For each screen contrast use separate one-sided 95% paired t bounds, sample SD w
 
 After all training and timing, cache the output of the first three unchanged blocks for one row pair at a time, require exact intact scores and discard the prefix before the next pair. For the interventions, hold the trained backbone, embeddings, row parameters and inputs fixed. Re-score the primary panel under the following interventions.
 
-1. Bypass the new read. Separately keep the head and restrict only its softmax to slots with t−s < 128. This also drops the null at t ≥ 128. All ordinary heads still see the full prefix. Let D be near-only loss minus intact loss.
+1. Bypass the new read. Separately keep the head and restrict only its softmax to the null slot (s = 0) and slots s ≥ 1 with 0 ≤ t−s < 128. All ordinary heads still see the full prefix. Let D be near-only loss minus intact loss.
 2. Restore only the new matrix's initial bits. Repeat full and near scoring. Repeat with the trained bits rotated one column within each row, preserving each row's exact density. Compute D for each intervention. Require positive intact D, positive intact D minus each altered D, and positive penalties from bypass, reset and rotation.
 3. To remove renormalization as an explanation, reverse only the values assigned to slots 1…t−128, keeping the same key scores, null slot, nearby values and probability mass. Require positive shuffle cost and positive trained minus reset shuffle cost. A test checks identity permutation against the original read. Restore the original state and require exact rescoring.
 

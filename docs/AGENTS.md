@@ -378,3 +378,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 09:47 K: claim K20b. Test one learned context-512 mechanism against the untreated binary trainer on held-out text with matched CPU timing and switch ablations. Local pilot only.
 
 - 2026-12-12 10:04 K: done K20b design and local checks. Seed 977 gained 0.059150 bpb across Persuasion and Alice. Replay mean step ratio 1.06772, 45/45 preflight. The 32-pair screen is unrun. See results/k20b-learned-long-range/.
+
+- 2026-12-12 17:03 K: claim K20b-falsifier. Compare trained and frozen head switches on the seed 977 pilot only and preserve slot zero in near-only scoring.

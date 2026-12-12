@@ -27,7 +27,7 @@ def _oracle(x, embedding, weight, span):
     k = q[:, (t - 1).clamp(min=0)] * (t > 0)[:, None]
     v = z.reshape(*x.shape, 2, -1).mean(-2) * gate.tanh() * (t > 0)[:, None]
     lag = t[:, None] - t[None]
-    valid = (lag >= 0) & (lag < (span or len(t)))
+    valid = (lag >= 0) & ((t == 0) | (lag < (span or len(t))))
     scores = 18 * (q @ k.transpose(-1, -2))
     return scores.masked_fill(~valid, -torch.inf).softmax(-1) @ v
 
@@ -97,6 +97,20 @@ def test_boundaries_and_exact_stock_submodel():
     tr.bits[-1][m.d//2, 0] = 1
     tr.install()
     assert not torch.equal(m(x), base)
+
+
+def test_near_keeps_null_and_age_127_but_drops_age_128():
+    m, _ = start(44, True)
+    m.span = 128
+    x = _tokens(1, 130)
+    q = torch.zeros(1, 130, m.d // 2)
+    v = torch.zeros_like(q)
+    v[0, 1, 0] = v[0, 2, 1] = 1
+    # With equal scores, all 128 recent slots and the null each get weight 1/129.
+    with patch.object(m, "features", return_value=(q, v)):
+        read = m.read(x)
+    torch.testing.assert_close(read[0, 128:130, :2],
+                               torch.tensor([[1., 1.], [0., 1.]]) / 129)
 
 
 def test_no_position_phase_and_last_query_reads_first_address():

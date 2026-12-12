@@ -42,6 +42,7 @@ class Induction(train.Tiny):
             i = torch.arange(tokens.size(1))
             age = i[:, None] - i
             mask = (age >= 0) & (age < self.span)
+            mask[:, 0] = True  # The null slot has no age.
         return F.scaled_dot_product_attention(
             q[:, None], k[:, None], v[:, None], attn_mask=mask,
             is_causal=mask is None, scale=18.)[:, 0]

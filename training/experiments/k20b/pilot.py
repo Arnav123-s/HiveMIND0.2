@@ -77,16 +77,36 @@ def intervene(model, tr, initial, panel, intact):
     return out
 
 
+def freeze_head(model, tr):
+    """Suppress only the head's binary votes. Keep its row gradients and RNG draws."""
+    if tr.extra_rng is None or tr.layers[-1] is not model.memory or tr.step_n:
+        raise ValueError("expected a fresh head in the last projection")
+    # Evidence starts in [-32,32]. Leak and stochastic rounding alone cannot
+    # leave that interval or reach +/-64. The governor only multiplies eta.
+    tr.eta_mult[-1] = 0.
+
+
 def worker(seed, treated, barrier, args):
+    falsifier = args.get("falsifier", False)
+    if falsifier and (args["pilot"] is not True or seed != PILOT_SEED):
+        raise ValueError("frozen comparison is pilot-only")
     timer = Timer(args["cpus"], barrier)
     pilot = args["pilot"]
     train, panels = load_data(args["archive"], pilot=pilot)
-    model, tr = start(seed, treated)
+    has_head = treated or falsifier
+    model, tr = start(seed, has_head)
     result = dict(seed=seed, treated=treated, pilot=pilot, initial=identity(model, tr),
                   capacity=tr.capacity, batches=digest(*(w[:UPDATES] for w in train.values())),
                   panels=digest(*panels.values()), targets=len(panels["B"]) * (CTX - BURN) * 2)
-    if treated:
+    if has_head:
         initial = tr.bits[-1].clone()
+    if falsifier:
+        alpha, beta = tr.alpha[-1].detach().clone(), tr.beta[-1].detach().clone()
+        result.update(arm="trained" if treated else "frozen", head_changes_by_step=[],
+                      initial_head=digest(initial, tr.evid[-1], alpha, beta, tr.extra_rng.get_state()),
+                      initial_head_bits=digest(initial))
+        if not treated:
+            freeze_head(model, tr)
     losses = []
     eval_cpu = 0.
     for j, role in enumerate("AB"):
@@ -94,6 +114,11 @@ def worker(seed, treated, barrier, args):
             if i % 32 == 0:
                 timer.pin((i // 32) % 2)
             losses.append(timer.step(model, tr, w, j * UPDATES + i))
+            if falsifier:  # outside the timed interval, on both lanes
+                changed = int((tr.bits[-1] != initial).sum())
+                result["head_changes_by_step"].append(changed)
+                if not treated and changed:
+                    raise RuntimeError("frozen switches moved")
         barrier.wait()
         tick = process_time()
         result["a_after_" + role.lower()] = score(model, panels["A"])
@@ -104,7 +129,11 @@ def worker(seed, treated, barrier, args):
     tick = process_time()
     primary = torch.cat((panels["B"], panels["C"]))
     result["b_c"] = score(model, primary)
-    if treated:
+    if falsifier:
+        result.update(final_head_bits=digest(tr.bits[-1]), extra_rng=digest(tr.extra_rng.get_state()),
+                      alpha_changed=int((alpha != tr.alpha[-1]).sum()),
+                      beta_changed=int((beta != tr.beta[-1]).sum()))
+    if has_head:
         result["reach"] = reach(model, train["A"][0])
         result["ablation"] = intervene(model, tr, initial, primary, result["b_c"])
     result["eval_cpu_s"] = eval_cpu + process_time() - tick
