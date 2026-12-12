@@ -1,0 +1,19 @@
+{
+  "binary": "6a6146bb14d45d0baa65b3b7fa19ebb44475d5229015f990cc55287f71b87f83",
+  "boot_id": "f587b53c-1054-479d-81a0-8217ae1c7a9c",
+  "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+  "image": "ubuntu24",
+  "image_version": "20261129.29.1",
+  "job_id": "48905487138:1:all-seeds-matched-blocks",
+  "os": "Linux",
+  "ram_bytes": 16464277504,
+  "runner_environment": "github-hosted",
+  "runner_id": "GitHub Actions 1000004172",
+  "thread_settings": {
+    "MKL": 4,
+    "OMP": 4,
+    "interop": 1,
+    "torch": 4
+  },
+  "vcpu": 4
+}

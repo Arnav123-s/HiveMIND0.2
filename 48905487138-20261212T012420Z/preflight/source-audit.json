@@ -1,0 +1,105 @@
+{
+  "D_payload_filter_used": false,
+  "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+  "certificate_sha256": "0a6571a138aee9d5334f788408e8d79267962d49f75076eecb802b8445a1a8cf",
+  "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "natural_ambiguous_targets_retained": true,
+  "panel_payload_hashes": {
+    "A": "0b8ba2eb10a044a71f18ef1ace64ddcb07d9dfc5bbec7575495ee172033ce65c",
+    "B": "fc1a49fcc81d7674ec8f3a3fd62c9cc3f9017c45376503c9c6be2e57f9019f47",
+    "D": "53dee7ceb4696bae29894460033d8c783df3179dabb92adaf6e2ebd5a61d7dfc"
+  },
+  "raw_D_train_starts": 588886,
+  "shards": [
+    {
+      "bytes": 887071,
+      "sha256": "71b0923d75fcf2f1faa897b22da8de8e2476d7478a2b22388eb58a3420e00215",
+      "shard_id": "gutenberg/austen-emma.txt"
+    },
+    {
+      "bytes": 466292,
+      "sha256": "cec097657cbfeb62aafe178973f514fa07ab66a5e28ea025ebd5d51ca870e40f",
+      "shard_id": "gutenberg/austen-persuasion.txt"
+    },
+    {
+      "bytes": 673022,
+      "sha256": "57b169c7cfa502896dee25bd66616f61cc1d21084caf31f015176ee46fda9718",
+      "shard_id": "gutenberg/austen-sense.txt"
+    },
+    {
+      "bytes": 4332554,
+      "sha256": "3f56c9f0bbc796312aacc5fcb49a799f5c5f729f00db3f86bff26319a93bfede",
+      "shard_id": "gutenberg/bible-kjv.txt"
+    },
+    {
+      "bytes": 38153,
+      "sha256": "840897a66e23a47dd1fd56b864f421b2be0af074dc081244f7995bf26939eee9",
+      "shard_id": "gutenberg/blake-poems.txt"
+    },
+    {
+      "bytes": 249439,
+      "sha256": "c87f2c50a00055010f02edb6bb643aabe2473465da7f62db43cb4cda1a1c768d",
+      "shard_id": "gutenberg/bryant-stories.txt"
+    },
+    {
+      "bytes": 84663,
+      "sha256": "7d8b1648ffeaa7268819c62852e5653f2f295528411c8c895ce3941581146331",
+      "shard_id": "gutenberg/burgess-busterbrown.txt"
+    },
+    {
+      "bytes": 144395,
+      "sha256": "5ce9042c0d8536b072b61d4c7c4e6d70c72d9dbb5f3d816261326d9280749266",
+      "shard_id": "gutenberg/carroll-alice.txt"
+    },
+    {
+      "bytes": 457450,
+      "sha256": "c6b6d4e8c09a3f49a09f37f4e47663d4d6f048b62d86c70ccafdfd8f27059a58",
+      "shard_id": "gutenberg/chesterton-ball.txt"
+    },
+    {
+      "bytes": 406629,
+      "sha256": "67027976205b4b30e367c704807f56c8ffac3e8ea6037d993e57ab1fe28447ec",
+      "shard_id": "gutenberg/chesterton-brown.txt"
+    },
+    {
+      "bytes": 320525,
+      "sha256": "8b431a2a8db84089cd6f83fa66610c3b12c04114609df6e90137c0c58f2c5493",
+      "shard_id": "gutenberg/chesterton-thursday.txt"
+    },
+    {
+      "bytes": 935158,
+      "sha256": "543b2162782f839b9917b88956acbd7507df37c543286c16c228b36dda0cf950",
+      "shard_id": "gutenberg/edgeworth-parents.txt"
+    },
+    {
+      "bytes": 1242990,
+      "sha256": "dc2466ee3c2e6e2ea1f86233d142e4b5578fdc1d6f0ca657bee7572202a980c7",
+      "shard_id": "gutenberg/melville-moby_dick.txt"
+    },
+    {
+      "bytes": 468220,
+      "sha256": "49028a77c557de1459e96c026edbe72997be2d9015925f7baefb793cd6fe706f",
+      "shard_id": "gutenberg/milton-paradise.txt"
+    },
+    {
+      "bytes": 112310,
+      "sha256": "7c46bd32fc84d9596bcad55b61ec3c1a390239acb190b286422855aafc2774b3",
+      "shard_id": "gutenberg/shakespeare-caesar.txt"
+    },
+    {
+      "bytes": 162881,
+      "sha256": "1eceab7027ad7e0cc25c6b6aadcb2e6bb070395cb2085f775ac732d63d5db240",
+      "shard_id": "gutenberg/shakespeare-hamlet.txt"
+    },
+    {
+      "bytes": 100351,
+      "sha256": "d4a204352cfe5924cbae76f764225d120e9f7617d39cb8c949dedd3f306353ac",
+      "shard_id": "gutenberg/shakespeare-macbeth.txt"
+    },
+    {
+      "bytes": 711215,
+      "sha256": "93ebaf1dccc8f1514b4b1c2f52e64e81829113fc58cff63fb51ada0c72f99c3e",
+      "shard_id": "gutenberg/whitman-leaves.txt"
+    }
+  ]
+}

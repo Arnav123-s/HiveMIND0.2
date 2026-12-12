@@ -1,0 +1,39 @@
+{
+  "D_separation_sha256": "79b7a6ff5ff1952b23b5d224e1054c8a5601b595cb6fdecf7865812069fbb982",
+  "D_separation_status": "PASS",
+  "archive_sha256": "2d3c3ab548c653944310f37f536443ec85d0a0ad855fcae217a0c9efdce2d611",
+  "audited_panel_prefix_targets": {
+    "A": 262144,
+    "B": 262144,
+    "D": 262144
+  },
+  "code_fingerprint": "6a6146bb14d45d0baa65b3b7fa19ebb44475d5229015f990cc55287f71b87f83",
+  "code_sha256": {
+    "tests/test_core_k11b_preflight.py": "0522dee98fedf21dc02ee7213457acba6d9e0ac231a6958873472c5176c31452",
+    "tests/test_core_k11b_reconcile.py": "4e92dd1e511f7f668da83a95e8ab9392c30d80f30637bac2a8b0d2148eebcdbf",
+    "training/experiments/CORE_K1.md": "3cf973bdfb52d126771c3caf2e91777116a1ce57fa9b1c4d5cef32b28049cc80",
+    "training/experiments/K12_V5_K11B.md": "b52eea05c752d2a31f957922238f5d41a75a55b4d0b97106b284dc5417882a53",
+    "training/experiments/core_k1.py": "f81f985a01655b2c9a6c0183c76056f603ec5d1d8a3e3f4a387706b21ffb96b9",
+    "training/experiments/core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "training/experiments/core_k11_disjointness.json": "0a6571a138aee9d5334f788408e8d79267962d49f75076eecb802b8445a1a8cf",
+    "training/experiments/core_k11_pin_corpus.py": "11e0ff2ad293fe633df557ad033765472f6b9463674309da78545e59b7c3a24c",
+    "training/experiments/core_k11b_preset.json": "6c64309ca92cdca5f8bdf59e9c1049b3c7daeb0a3955ae74420b587a46f2cbfb",
+    "training/experiments/core_k1_manifest.json": "4a02e3d6416c50cad60005efbdde4c74c7f36065cd1935bea1bae844b1a40c7e",
+    "training/experiments/k11b/__init__.py": "cd51a6e0f3c39ff985bbd110dece9a9c5fec0e1c330e9fd1d7f5d6f26e9a66bd",
+    "training/experiments/k11b/data.py": "19717702a5533390051127453b29fc71f8f3ab34aa6a42c6ec109abdb0e199da",
+    "training/experiments/k11b/gates.py": "80e6534ecd1db01d48568bd8b7ceaf02f6f18e4dcc7b469022164c6380f2e447",
+    "training/experiments/k11b/lifecycle.py": "2ea418de13f544ca7b0c1d1e2138b4295abc73259aadbe6b4c8a073c2e749839",
+    "training/experiments/k11b/preflight.py": "b6c99a851051d63c54770b510dbd474d8bddada613afb3a757132ad29a804339",
+    "training/experiments/k11b/run.py": "58f6a6296b844eede16c144164c774a506c6bfe536b2c9f34dc8e8fed40133a9",
+    "training/experiments/k11b/separation.py": "952d2a3cee6e35ac0417357b8640fdafa172cb5c069e3daaf01a2737d7ae278a",
+    "training/experiments/k11b/trainer.py": "e4bb6606fb3fcf0c8ab95e40acd288bde2c17274a838851f2ff38ad465ad5b5c",
+    "training/experiments/micro_lab.py": "69cf564a4bfaafc946ae0b0ec2c9b75ce4cad8742d0e8d00a9f8029f65cf7553"
+  },
+  "elapsed_s": 8.373692126000037,
+  "manifest_sha256": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+  "preset_sha256": "6c64309ca92cdca5f8bdf59e9c1049b3c7daeb0a3955ae74420b587a46f2cbfb",
+  "status": "PASS",
+  "training_updates": 0,
+  "unit_test_exit": 0,
+  "unit_tests_sha256": "57c4724de0e8f8d8b7a380f2cdb9b607a2f296138ddd4aecd71d4b4e969cd09b"
+}

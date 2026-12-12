@@ -1,0 +1,24 @@
+test_11_all_pinned_archive_and_shards_match_manifest (test_core_k11b_preflight.ActualCorpus.test_11_all_pinned_archive_and_shards_match_manifest) ... CORPUS PIN: archive SHA-256 + Git blob, metadata, all 18 document shard hashes, A/B/D stream hashes and certificate: PASS
+ok
+test_12_occurrence_and_matched_bank_receipts (test_core_k11b_preflight.ActualCorpus.test_12_occurrence_and_matched_bank_receipts) ... MATCHED BANKS: raw D pool; R/C/P Algorithm R and exact shared slot tape; occurrence provenance: PASS
+ok
+test_01_textbook_trace_and_generic_boost (test_core_k11b_preflight.LockedV5.test_01_textbook_trace_and_generic_boost) ... ok
+test_02_locked_section_4_3_trace_3_KILL (test_core_k11b_preflight.LockedV5.test_02_locked_section_4_3_trace_3_KILL) ... LOCKED §4.3 Trace 3 (0.5-point tie, P eligible): KILL: not A-specific
+ok
+test_03_attack_ceiling_saturation_INCONCLUSIVE (test_core_k11b_preflight.LockedV5.test_03_attack_ceiling_saturation_INCONCLUSIVE) ... ATTACK ceiling (M=18942,N=947,C=18941,R=18942): INCONCLUSIVE; q_mean=3031, q_trough=190
+ok
+test_04_harmful_C_and_small_L (test_core_k11b_preflight.LockedV5.test_04_harmful_C_and_small_L) ... ok
+test_05_sawtooth_and_B_cliff (test_core_k11b_preflight.LockedV5.test_05_sawtooth_and_B_cliff) ... ok
+test_06_swap_and_provenance (test_core_k11b_preflight.LockedV5.test_06_swap_and_provenance) ... ok
+test_07_rotation_missing_double_and_slot_mismatch (test_core_k11b_preflight.LockedV5.test_07_rotation_missing_double_and_slot_mismatch) ... ok
+test_08_C_B_gate_P_per_tick_and_floors (test_core_k11b_preflight.LockedV5.test_08_C_B_gate_P_per_tick_and_floors) ... ok
+test_09_p_clipping_and_unassessed (test_core_k11b_preflight.LockedV5.test_09_p_clipping_and_unassessed) ... ok
+test_10_cpu_timing_unanimous_split_and_direct_bank (test_core_k11b_preflight.LockedV5.test_10_cpu_timing_unanimous_split_and_direct_bank) ... ok
+test_13_full_cpu_receipt (test_core_k11b_reconcile.Reconcile.test_13_full_cpu_receipt) ... ok
+test_14_original_selection_accepted (test_core_k11b_selection.ArchivedSelection.test_14_original_selection_accepted) ... ok
+test_15_tampered_selection_rejected (test_core_k11b_selection.ArchivedSelection.test_15_tampered_selection_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 2.670s
+
+OK

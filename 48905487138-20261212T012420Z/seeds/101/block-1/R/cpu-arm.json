@@ -1,0 +1,2739 @@
+{
+  "a_elapsed_diagnostic_ns": 22714562511,
+  "a_end_ns": 626572134945,
+  "a_updates": 400,
+  "arm": "R",
+  "b_ended_ns": 650731070577,
+  "b_ns": 24132312159,
+  "b_started_ns": 626598758418,
+  "b_updates": 425,
+  "bank": {
+    "allocated_bytes_with_staging_bound": 111274,
+    "byte_histogram": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      705,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6152,
+      43,
+      164,
+      0,
+      0,
+      0,
+      0,
+      48,
+      4,
+      3,
+      0,
+      0,
+      447,
+      274,
+      344,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      11,
+      104,
+      0,
+      0,
+      0,
+      24,
+      0,
+      19,
+      29,
+      34,
+      13,
+      46,
+      13,
+      9,
+      86,
+      163,
+      21,
+      15,
+      2,
+      140,
+      11,
+      14,
+      10,
+      1,
+      5,
+      29,
+      44,
+      2,
+      7,
+      49,
+      2,
+      10,
+      0,
+      0,
+      0,
+      0,
+      0,
+      34,
+      2,
+      2263,
+      436,
+      637,
+      1213,
+      3445,
+      610,
+      514,
+      1710,
+      1825,
+      29,
+      158,
+      1142,
+      735,
+      1924,
+      2203,
+      472,
+      35,
+      1685,
+      1825,
+      2386,
+      858,
+      321,
+      611,
+      56,
+      628,
+      8,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "capacity": 4096,
+    "distinct_payloads": 3992,
+    "hash": "75413432f90d16bf584dc5936add0a7db15b8e39f9af2fe47dd8c5194e7cd3d6",
+    "occurrences": 25600,
+    "offset_hash": "d1dbfadbd19d704267479ae28d1b379a5b895390464d4d7ed04170b4ee3250e2",
+    "payload_bytes": 36864,
+    "persistent_python_allocated_bytes": 97113,
+    "replay_batch_staging_bound_bytes": 14161,
+    "reservation_decisions_hash": null
+  },
+  "bank_events": 402,
+  "bank_hash": "75413432f90d16bf584dc5936add0a7db15b8e39f9af2fe47dd8c5194e7cd3d6",
+  "bank_intervals": [
+    {
+      "end_ns": 603857603713,
+      "kind": "allocate",
+      "occurrences": 0,
+      "start_ns": 603857573637
+    },
+    {
+      "end_ns": 603927577127,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 603927501240
+    },
+    {
+      "end_ns": 603995952673,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 603995885993
+    },
+    {
+      "end_ns": 604052851478,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604052787714
+    },
+    {
+      "end_ns": 604109834434,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604109771319
+    },
+    {
+      "end_ns": 604167576744,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604167511875
+    },
+    {
+      "end_ns": 604223327373,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604223262658
+    },
+    {
+      "end_ns": 604279037730,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604278948918
+    },
+    {
+      "end_ns": 604335244331,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604335179876
+    },
+    {
+      "end_ns": 604391090622,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604391027332
+    },
+    {
+      "end_ns": 604448585581,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604448521936
+    },
+    {
+      "end_ns": 604504258849,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604504197894
+    },
+    {
+      "end_ns": 604560468638,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604560406171
+    },
+    {
+      "end_ns": 604616308871,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604616247412
+    },
+    {
+      "end_ns": 604672585259,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604672522201
+    },
+    {
+      "end_ns": 604728636602,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604728577994
+    },
+    {
+      "end_ns": 604785615800,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604785550943
+    },
+    {
+      "end_ns": 604841285961,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604841224102
+    },
+    {
+      "end_ns": 604899722848,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604899657814
+    },
+    {
+      "end_ns": 604956575961,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 604956515688
+    },
+    {
+      "end_ns": 605014994217,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605014932424
+    },
+    {
+      "end_ns": 605070639497,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605070579217
+    },
+    {
+      "end_ns": 605127117461,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605127058998
+    },
+    {
+      "end_ns": 605184444971,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605184382806
+    },
+    {
+      "end_ns": 605241210685,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605241147845
+    },
+    {
+      "end_ns": 605297989015,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605297927271
+    },
+    {
+      "end_ns": 605354797977,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605354736208
+    },
+    {
+      "end_ns": 605410408697,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605410348154
+    },
+    {
+      "end_ns": 605467226740,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605467164504
+    },
+    {
+      "end_ns": 605522802909,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605522743929
+    },
+    {
+      "end_ns": 605579085257,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605579026688
+    },
+    {
+      "end_ns": 605636437550,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605636374681
+    },
+    {
+      "end_ns": 605693119385,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605693059146
+    },
+    {
+      "end_ns": 605748821882,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605748760703
+    },
+    {
+      "end_ns": 605805838945,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605805780294
+    },
+    {
+      "end_ns": 605861787734,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605861727501
+    },
+    {
+      "end_ns": 605919765393,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605919704087
+    },
+    {
+      "end_ns": 605975569255,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 605975508418
+    },
+    {
+      "end_ns": 606031033043,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606030948029
+    },
+    {
+      "end_ns": 606088557277,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606088494550
+    },
+    {
+      "end_ns": 606145846542,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606145783225
+    },
+    {
+      "end_ns": 606205234611,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606205172772
+    },
+    {
+      "end_ns": 606262242990,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606262185224
+    },
+    {
+      "end_ns": 606319256547,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606319196780
+    },
+    {
+      "end_ns": 606374573695,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606374513429
+    },
+    {
+      "end_ns": 606430420121,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606430360173
+    },
+    {
+      "end_ns": 606487167848,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606487105815
+    },
+    {
+      "end_ns": 606545092949,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606545030899
+    },
+    {
+      "end_ns": 606600485364,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606600421864
+    },
+    {
+      "end_ns": 606657322061,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606657259781
+    },
+    {
+      "end_ns": 606713407191,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606713344357
+    },
+    {
+      "end_ns": 606768961622,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606768898909
+    },
+    {
+      "end_ns": 606828112498,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606828051061
+    },
+    {
+      "end_ns": 606884431366,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606884369191
+    },
+    {
+      "end_ns": 606940836040,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606940773632
+    },
+    {
+      "end_ns": 606997447823,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 606997384328
+    },
+    {
+      "end_ns": 607053170654,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607053107747
+    },
+    {
+      "end_ns": 607110612461,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607110549742
+    },
+    {
+      "end_ns": 607167625717,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607167566089
+    },
+    {
+      "end_ns": 607223041854,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607222956040
+    },
+    {
+      "end_ns": 607279601660,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607279539773
+    },
+    {
+      "end_ns": 607337073795,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607336993241
+    },
+    {
+      "end_ns": 607392460491,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607392400086
+    },
+    {
+      "end_ns": 607450038084,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607449950863
+    },
+    {
+      "end_ns": 607505827401,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607505767083
+    },
+    {
+      "end_ns": 607561807495,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607561718326
+    },
+    {
+      "end_ns": 607617276368,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607617189488
+    },
+    {
+      "end_ns": 607673412890,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607673323903
+    },
+    {
+      "end_ns": 607730441877,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607730355131
+    },
+    {
+      "end_ns": 607787101780,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607786997279
+    },
+    {
+      "end_ns": 607844130336,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607844043738
+    },
+    {
+      "end_ns": 607900449390,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607900364373
+    },
+    {
+      "end_ns": 607956302078,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 607956219225
+    },
+    {
+      "end_ns": 608013133385,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608013049028
+    },
+    {
+      "end_ns": 608068755935,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608068669566
+    },
+    {
+      "end_ns": 608125085937,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608124978913
+    },
+    {
+      "end_ns": 608182817045,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608182732610
+    },
+    {
+      "end_ns": 608238936199,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608238851424
+    },
+    {
+      "end_ns": 608294498327,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608294415258
+    },
+    {
+      "end_ns": 608350788546,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608350703535
+    },
+    {
+      "end_ns": 608407194228,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608407111742
+    },
+    {
+      "end_ns": 608463806548,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608463721529
+    },
+    {
+      "end_ns": 608519514798,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608519414009
+    },
+    {
+      "end_ns": 608577344071,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608577259459
+    },
+    {
+      "end_ns": 608633220844,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608633137620
+    },
+    {
+      "end_ns": 608688841232,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608688757513
+    },
+    {
+      "end_ns": 608744390572,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608744307465
+    },
+    {
+      "end_ns": 608800167105,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608800083986
+    },
+    {
+      "end_ns": 608857902446,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608857817421
+    },
+    {
+      "end_ns": 608913864228,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608913781509
+    },
+    {
+      "end_ns": 608969071635,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 608968968579
+    },
+    {
+      "end_ns": 609024767700,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609024687498
+    },
+    {
+      "end_ns": 609080909273,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609080826452
+    },
+    {
+      "end_ns": 609138550641,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609138469012
+    },
+    {
+      "end_ns": 609195860183,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609195779843
+    },
+    {
+      "end_ns": 609252124747,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609252041425
+    },
+    {
+      "end_ns": 609307993855,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609307912683
+    },
+    {
+      "end_ns": 609364803136,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609364724496
+    },
+    {
+      "end_ns": 609420498780,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609420419865
+    },
+    {
+      "end_ns": 609477676461,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609477595845
+    },
+    {
+      "end_ns": 609534541706,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609534462972
+    },
+    {
+      "end_ns": 609590303125,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609590224068
+    },
+    {
+      "end_ns": 609656793860,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609656711923
+    },
+    {
+      "end_ns": 609712815662,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609712739375
+    },
+    {
+      "end_ns": 609768116078,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609768036760
+    },
+    {
+      "end_ns": 609823848328,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609823766462
+    },
+    {
+      "end_ns": 609880159313,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609880078675
+    },
+    {
+      "end_ns": 609935831205,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609935751316
+    },
+    {
+      "end_ns": 609991438646,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 609991357679
+    },
+    {
+      "end_ns": 610048702886,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610048620688
+    },
+    {
+      "end_ns": 610108663135,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610108581596
+    },
+    {
+      "end_ns": 610166163439,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610166086614
+    },
+    {
+      "end_ns": 610221519636,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610221442013
+    },
+    {
+      "end_ns": 610279120973,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610279041990
+    },
+    {
+      "end_ns": 610336310443,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610336231470
+    },
+    {
+      "end_ns": 610391765758,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610391683742
+    },
+    {
+      "end_ns": 610447860381,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610447782662
+    },
+    {
+      "end_ns": 610504520128,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610504441251
+    },
+    {
+      "end_ns": 610560826094,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610560751261
+    },
+    {
+      "end_ns": 610617564951,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610617483769
+    },
+    {
+      "end_ns": 610673406836,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610673327891
+    },
+    {
+      "end_ns": 610730320886,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610730241855
+    },
+    {
+      "end_ns": 610786213693,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610786134073
+    },
+    {
+      "end_ns": 610842085597,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610841989960
+    },
+    {
+      "end_ns": 610901577220,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610901500851
+    },
+    {
+      "end_ns": 610956972729,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 610956893383
+    },
+    {
+      "end_ns": 611012255439,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611012181415
+    },
+    {
+      "end_ns": 611068728517,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611068652777
+    },
+    {
+      "end_ns": 611125947396,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611125869901
+    },
+    {
+      "end_ns": 611183162171,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611183085176
+    },
+    {
+      "end_ns": 611238914571,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611238837353
+    },
+    {
+      "end_ns": 611295659854,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611295583773
+    },
+    {
+      "end_ns": 611351315841,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611351236193
+    },
+    {
+      "end_ns": 611406482601,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611406401600
+    },
+    {
+      "end_ns": 611461819742,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611461743808
+    },
+    {
+      "end_ns": 611517295264,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611517214926
+    },
+    {
+      "end_ns": 611575039301,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611574936468
+    },
+    {
+      "end_ns": 611631106539,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611631028210
+    },
+    {
+      "end_ns": 611686702223,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611686624273
+    },
+    {
+      "end_ns": 611743859244,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611743778039
+    },
+    {
+      "end_ns": 611800125899,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611800047552
+    },
+    {
+      "end_ns": 611855969788,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611855894545
+    },
+    {
+      "end_ns": 611915627042,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611915548797
+    },
+    {
+      "end_ns": 611971054440,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 611970955960
+    },
+    {
+      "end_ns": 612027678961,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612027601050
+    },
+    {
+      "end_ns": 612084695884,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612084619430
+    },
+    {
+      "end_ns": 612140924802,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612140847814
+    },
+    {
+      "end_ns": 612204705636,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612204626821
+    },
+    {
+      "end_ns": 612260626140,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612260548127
+    },
+    {
+      "end_ns": 612316665218,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612316589652
+    },
+    {
+      "end_ns": 612374086222,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612373984256
+    },
+    {
+      "end_ns": 612430041327,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612429941859
+    },
+    {
+      "end_ns": 612486450997,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612486370028
+    },
+    {
+      "end_ns": 612542129673,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612542049059
+    },
+    {
+      "end_ns": 612597876072,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612597793391
+    },
+    {
+      "end_ns": 612653656204,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612653573411
+    },
+    {
+      "end_ns": 612710505328,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612710426858
+    },
+    {
+      "end_ns": 612766123629,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612766047247
+    },
+    {
+      "end_ns": 612823765804,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612823685766
+    },
+    {
+      "end_ns": 612879960357,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612879882230
+    },
+    {
+      "end_ns": 612935647449,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612935566965
+    },
+    {
+      "end_ns": 612992711940,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 612992631194
+    },
+    {
+      "end_ns": 613049420454,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613049342357
+    },
+    {
+      "end_ns": 613106412922,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613106331233
+    },
+    {
+      "end_ns": 613173226924,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613173147642
+    },
+    {
+      "end_ns": 613230587190,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613230505610
+    },
+    {
+      "end_ns": 613286083745,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613285982093
+    },
+    {
+      "end_ns": 613341778652,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613341699952
+    },
+    {
+      "end_ns": 613397552780,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613397475959
+    },
+    {
+      "end_ns": 613453363388,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613453290143
+    },
+    {
+      "end_ns": 613509196232,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613509118763
+    },
+    {
+      "end_ns": 613565323021,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613565243845
+    },
+    {
+      "end_ns": 613623795344,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613623716835
+    },
+    {
+      "end_ns": 613679590266,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613679511541
+    },
+    {
+      "end_ns": 613736594046,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613736513638
+    },
+    {
+      "end_ns": 613793777562,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613793697799
+    },
+    {
+      "end_ns": 613850344533,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613850270671
+    },
+    {
+      "end_ns": 613906797235,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613906719736
+    },
+    {
+      "end_ns": 613962664096,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 613962588268
+    },
+    {
+      "end_ns": 614018990516,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614018913904
+    },
+    {
+      "end_ns": 614074902588,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614074830444
+    },
+    {
+      "end_ns": 614131829598,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614131756549
+    },
+    {
+      "end_ns": 614196041526,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614195942304
+    },
+    {
+      "end_ns": 614251916497,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614251841727
+    },
+    {
+      "end_ns": 614307137636,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614307061834
+    },
+    {
+      "end_ns": 614362530502,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614362454909
+    },
+    {
+      "end_ns": 614417950560,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614417876953
+    },
+    {
+      "end_ns": 614475637170,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614475562899
+    },
+    {
+      "end_ns": 614531738572,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614531664380
+    },
+    {
+      "end_ns": 614587233195,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614587153017
+    },
+    {
+      "end_ns": 614643475210,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614643398139
+    },
+    {
+      "end_ns": 614699357987,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614699280404
+    },
+    {
+      "end_ns": 614756804168,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614756726587
+    },
+    {
+      "end_ns": 614813086292,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614812989173
+    },
+    {
+      "end_ns": 614868934197,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614868859810
+    },
+    {
+      "end_ns": 614926624916,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614926548145
+    },
+    {
+      "end_ns": 614982778420,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 614982700161
+    },
+    {
+      "end_ns": 615038426059,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615038346073
+    },
+    {
+      "end_ns": 615095743851,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615095667888
+    },
+    {
+      "end_ns": 615153207051,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615153130057
+    },
+    {
+      "end_ns": 615217484170,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615217410568
+    },
+    {
+      "end_ns": 615274291560,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615274215083
+    },
+    {
+      "end_ns": 615330061765,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615329964841
+    },
+    {
+      "end_ns": 615386049928,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615385950650
+    },
+    {
+      "end_ns": 615441557848,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615441485565
+    },
+    {
+      "end_ns": 615498737868,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615498661845
+    },
+    {
+      "end_ns": 615554542475,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615554469597
+    },
+    {
+      "end_ns": 615612391593,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615612315640
+    },
+    {
+      "end_ns": 615668152368,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615668079880
+    },
+    {
+      "end_ns": 615725526226,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615725450074
+    },
+    {
+      "end_ns": 615781138430,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615781064714
+    },
+    {
+      "end_ns": 615839299808,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615839223951
+    },
+    {
+      "end_ns": 615895796254,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615895719419
+    },
+    {
+      "end_ns": 615951216773,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 615951142229
+    },
+    {
+      "end_ns": 616006426128,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616006350218
+    },
+    {
+      "end_ns": 616061994327,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616061919896
+    },
+    {
+      "end_ns": 616119108362,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616119030633
+    },
+    {
+      "end_ns": 616176216183,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616176142329
+    },
+    {
+      "end_ns": 616240197198,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616240123663
+    },
+    {
+      "end_ns": 616295105925,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616295029769
+    },
+    {
+      "end_ns": 616352676826,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616352604035
+    },
+    {
+      "end_ns": 616408484532,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616408416102
+    },
+    {
+      "end_ns": 616463820713,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616463747693
+    },
+    {
+      "end_ns": 616519286551,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616519217352
+    },
+    {
+      "end_ns": 616575102740,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616575028996
+    },
+    {
+      "end_ns": 616633591338,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616633518162
+    },
+    {
+      "end_ns": 616689997715,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616689924197
+    },
+    {
+      "end_ns": 616746418195,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616746343070
+    },
+    {
+      "end_ns": 616802495580,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616802422006
+    },
+    {
+      "end_ns": 616858753645,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616858679107
+    },
+    {
+      "end_ns": 616914112418,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616914041302
+    },
+    {
+      "end_ns": 616969928688,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 616969855481
+    },
+    {
+      "end_ns": 617028789306,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617028718043
+    },
+    {
+      "end_ns": 617084597903,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617084525891
+    },
+    {
+      "end_ns": 617141959743,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617141886369
+    },
+    {
+      "end_ns": 617203647846,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617203575702
+    },
+    {
+      "end_ns": 617263481024,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617263409573
+    },
+    {
+      "end_ns": 617319119433,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617319044769
+    },
+    {
+      "end_ns": 617376866801,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617376796425
+    },
+    {
+      "end_ns": 617432501915,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617432431001
+    },
+    {
+      "end_ns": 617488544825,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617488473829
+    },
+    {
+      "end_ns": 617544575045,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617544503410
+    },
+    {
+      "end_ns": 617601384905,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617601310462
+    },
+    {
+      "end_ns": 617656956029,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617656881819
+    },
+    {
+      "end_ns": 617712202333,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617712129130
+    },
+    {
+      "end_ns": 617768046794,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617767948332
+    },
+    {
+      "end_ns": 617824313561,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617824241746
+    },
+    {
+      "end_ns": 617881392694,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617881321485
+    },
+    {
+      "end_ns": 617937033793,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617936936295
+    },
+    {
+      "end_ns": 617992756594,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 617992682616
+    },
+    {
+      "end_ns": 618048084624,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618047992276
+    },
+    {
+      "end_ns": 618104425591,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618104355793
+    },
+    {
+      "end_ns": 618160123043,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618160052049
+    },
+    {
+      "end_ns": 618223305393,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618223235237
+    },
+    {
+      "end_ns": 618278495508,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618278421498
+    },
+    {
+      "end_ns": 618333855966,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618333785710
+    },
+    {
+      "end_ns": 618389270020,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618389198184
+    },
+    {
+      "end_ns": 618444967049,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618444889004
+    },
+    {
+      "end_ns": 618500904446,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618500831025
+    },
+    {
+      "end_ns": 618557585612,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618557512207
+    },
+    {
+      "end_ns": 618613841104,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618613764055
+    },
+    {
+      "end_ns": 618669279708,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618669204989
+    },
+    {
+      "end_ns": 618727179962,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618727102541
+    },
+    {
+      "end_ns": 618784931122,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618784855225
+    },
+    {
+      "end_ns": 618842488733,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618842412589
+    },
+    {
+      "end_ns": 618898620122,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618898541180
+    },
+    {
+      "end_ns": 618954312530,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 618954234778
+    },
+    {
+      "end_ns": 619009972063,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619009898012
+    },
+    {
+      "end_ns": 619066079631,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619065986183
+    },
+    {
+      "end_ns": 619123965202,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619123890804
+    },
+    {
+      "end_ns": 619180728622,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619180653188
+    },
+    {
+      "end_ns": 619243139125,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619243064940
+    },
+    {
+      "end_ns": 619300595135,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619300520169
+    },
+    {
+      "end_ns": 619356519954,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619356447642
+    },
+    {
+      "end_ns": 619411916081,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619411843528
+    },
+    {
+      "end_ns": 619467400497,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619467325288
+    },
+    {
+      "end_ns": 619525407197,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619525332125
+    },
+    {
+      "end_ns": 619581162999,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619581085793
+    },
+    {
+      "end_ns": 619636744494,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619636669456
+    },
+    {
+      "end_ns": 619692970936,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619692898778
+    },
+    {
+      "end_ns": 619749899885,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619749827969
+    },
+    {
+      "end_ns": 619805617436,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619805543762
+    },
+    {
+      "end_ns": 619861249659,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619861177436
+    },
+    {
+      "end_ns": 619916982668,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619916908182
+    },
+    {
+      "end_ns": 619973774370,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 619973699971
+    },
+    {
+      "end_ns": 620029968012,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620029895897
+    },
+    {
+      "end_ns": 620087091200,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620087017471
+    },
+    {
+      "end_ns": 620144312350,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620144238955
+    },
+    {
+      "end_ns": 620200032419,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620199932661
+    },
+    {
+      "end_ns": 620261621102,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620261547895
+    },
+    {
+      "end_ns": 620321309227,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620321236483
+    },
+    {
+      "end_ns": 620377544321,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620377469852
+    },
+    {
+      "end_ns": 620433174806,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620433103231
+    },
+    {
+      "end_ns": 620490396144,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620490321996
+    },
+    {
+      "end_ns": 620546025540,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620545930154
+    },
+    {
+      "end_ns": 620601813820,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620601738730
+    },
+    {
+      "end_ns": 620657665308,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620657593750
+    },
+    {
+      "end_ns": 620714025221,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620713927894
+    },
+    {
+      "end_ns": 620771982661,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620771911432
+    },
+    {
+      "end_ns": 620828201072,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620828131583
+    },
+    {
+      "end_ns": 620884622575,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620884549853
+    },
+    {
+      "end_ns": 620940603150,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620940530359
+    },
+    {
+      "end_ns": 620995954678,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 620995880949
+    },
+    {
+      "end_ns": 621052492060,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621052414561
+    },
+    {
+      "end_ns": 621108454209,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621108384044
+    },
+    {
+      "end_ns": 621164463248,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621164391002
+    },
+    {
+      "end_ns": 621227458557,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621227388244
+    },
+    {
+      "end_ns": 621283814929,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621283741680
+    },
+    {
+      "end_ns": 621339229187,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621339156192
+    },
+    {
+      "end_ns": 621396487922,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621396413349
+    },
+    {
+      "end_ns": 621452102632,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621452030039
+    },
+    {
+      "end_ns": 621507893974,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621507821162
+    },
+    {
+      "end_ns": 621563922041,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621563849644
+    },
+    {
+      "end_ns": 621620044255,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621619944428
+    },
+    {
+      "end_ns": 621676207832,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621676136869
+    },
+    {
+      "end_ns": 621732293798,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621732223231
+    },
+    {
+      "end_ns": 621788275478,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621788202531
+    },
+    {
+      "end_ns": 621845233440,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621845157575
+    },
+    {
+      "end_ns": 621909307109,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621909230526
+    },
+    {
+      "end_ns": 621966077428,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 621965977347
+    },
+    {
+      "end_ns": 622028657856,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622028570649
+    },
+    {
+      "end_ns": 622085297093,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622085214651
+    },
+    {
+      "end_ns": 622148137157,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622148054863
+    },
+    {
+      "end_ns": 622203992342,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622203913115
+    },
+    {
+      "end_ns": 622266872213,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622266796816
+    },
+    {
+      "end_ns": 622323125597,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622323050231
+    },
+    {
+      "end_ns": 622379537544,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622379452266
+    },
+    {
+      "end_ns": 622436486715,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622436409607
+    },
+    {
+      "end_ns": 622493609862,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622493535349
+    },
+    {
+      "end_ns": 622550052020,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622549951748
+    },
+    {
+      "end_ns": 622607779383,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622607706963
+    },
+    {
+      "end_ns": 622663881236,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622663809359
+    },
+    {
+      "end_ns": 622721617700,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622721544330
+    },
+    {
+      "end_ns": 622777550804,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622777478447
+    },
+    {
+      "end_ns": 622833946245,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622833872275
+    },
+    {
+      "end_ns": 622889724928,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622889651662
+    },
+    {
+      "end_ns": 622946143987,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 622946067661
+    },
+    {
+      "end_ns": 623002363867,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623002292272
+    },
+    {
+      "end_ns": 623057824984,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623057752002
+    },
+    {
+      "end_ns": 623114431984,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623114357703
+    },
+    {
+      "end_ns": 623170769879,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623170689901
+    },
+    {
+      "end_ns": 623226544230,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623226468992
+    },
+    {
+      "end_ns": 623289398832,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623289315066
+    },
+    {
+      "end_ns": 623346209545,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623346126347
+    },
+    {
+      "end_ns": 623402126902,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623402050079
+    },
+    {
+      "end_ns": 623458499221,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623458425290
+    },
+    {
+      "end_ns": 623514659447,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623514584056
+    },
+    {
+      "end_ns": 623571101174,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623571025607
+    },
+    {
+      "end_ns": 623628930532,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623628855155
+    },
+    {
+      "end_ns": 623685056633,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623684961807
+    },
+    {
+      "end_ns": 623741503332,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623741428693
+    },
+    {
+      "end_ns": 623797333081,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623797258273
+    },
+    {
+      "end_ns": 623852996966,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623852925302
+    },
+    {
+      "end_ns": 623908760599,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623908688985
+    },
+    {
+      "end_ns": 623964499124,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 623964429196
+    },
+    {
+      "end_ns": 624020653378,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624020580424
+    },
+    {
+      "end_ns": 624076464345,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624076390180
+    },
+    {
+      "end_ns": 624133445067,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624133372148
+    },
+    {
+      "end_ns": 624189420398,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624189345043
+    },
+    {
+      "end_ns": 624245974644,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624245903772
+    },
+    {
+      "end_ns": 624308816792,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624308742821
+    },
+    {
+      "end_ns": 624364527156,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624364455737
+    },
+    {
+      "end_ns": 624420533537,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624420460032
+    },
+    {
+      "end_ns": 624477117078,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624477041154
+    },
+    {
+      "end_ns": 624533053490,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624532960132
+    },
+    {
+      "end_ns": 624588962902,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624588893242
+    },
+    {
+      "end_ns": 624646186784,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624646110868
+    },
+    {
+      "end_ns": 624702963401,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624702885268
+    },
+    {
+      "end_ns": 624758800515,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624758724642
+    },
+    {
+      "end_ns": 624816621897,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624816544917
+    },
+    {
+      "end_ns": 624872163013,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624872087452
+    },
+    {
+      "end_ns": 624928203474,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624928129753
+    },
+    {
+      "end_ns": 624984129390,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 624984058880
+    },
+    {
+      "end_ns": 625040800842,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625040725716
+    },
+    {
+      "end_ns": 625097258347,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625097184787
+    },
+    {
+      "end_ns": 625153755807,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625153686933
+    },
+    {
+      "end_ns": 625209708861,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625209639583
+    },
+    {
+      "end_ns": 625270574348,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625270502583
+    },
+    {
+      "end_ns": 625328205190,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625328129220
+    },
+    {
+      "end_ns": 625384460457,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625384387715
+    },
+    {
+      "end_ns": 625442225098,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625442153908
+    },
+    {
+      "end_ns": 625498084748,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625497984574
+    },
+    {
+      "end_ns": 625553846171,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625553776401
+    },
+    {
+      "end_ns": 625609661537,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625609591134
+    },
+    {
+      "end_ns": 625666235064,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625666162100
+    },
+    {
+      "end_ns": 625721933339,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625721863714
+    },
+    {
+      "end_ns": 625777794939,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625777723279
+    },
+    {
+      "end_ns": 625834575983,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625834505328
+    },
+    {
+      "end_ns": 625891314004,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625891241385
+    },
+    {
+      "end_ns": 625948132264,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 625948060730
+    },
+    {
+      "end_ns": 626003808215,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626003735272
+    },
+    {
+      "end_ns": 626060364575,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626060293873
+    },
+    {
+      "end_ns": 626117237475,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626117165700
+    },
+    {
+      "end_ns": 626174515665,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626174443386
+    },
+    {
+      "end_ns": 626231032191,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626230939166
+    },
+    {
+      "end_ns": 626293472107,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626293398959
+    },
+    {
+      "end_ns": 626349982517,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626349909998
+    },
+    {
+      "end_ns": 626405306153,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626405232179
+    },
+    {
+      "end_ns": 626461104943,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626461035452
+    },
+    {
+      "end_ns": 626516604504,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626516535466
+    },
+    {
+      "end_ns": 626572112956,
+      "kind": "insert",
+      "occurrences": 64,
+      "start_ns": 626572043251
+    },
+    {
+      "end_ns": 626572134527,
+      "kind": "freeze",
+      "occurrences": 0,
+      "start_ns": 626572130421
+    }
+  ],
+  "bank_ns": 30317851,
+  "bank_occurrences": 25600,
+  "boot_id": "f587b53c-1054-479d-81a0-8217ae1c7a9c",
+  "boundary_hash": "eac620c3c0f763ce3fc14485774c578dcae3978c45b042ae1c1ac3e5646abe32",
+  "charged_B_ns": 24162630010,
+  "dim": 192,
+  "draw_tape_hash": "35ee80f36ae81228f034ea7f6c7bb5761ccf1a97ea4edfb17afbeb930de35cec",
+  "ended_ns": 650731070577,
+  "execution_environment": {
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+    "binary": "6a6146bb14d45d0baa65b3b7fa19ebb44475d5229015f990cc55287f71b87f83",
+    "cpu_threads": 4,
+    "cuda": "None",
+    "deterministic": true,
+    "device": "CPU",
+    "interop_threads": 1,
+    "platform": "Linux-7.0.0-1018-aws-x86_64",
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "tf32": false,
+    "torch": "2.5.1+cpu"
+  },
+  "flips_total": 1379743,
+  "job_id": "48905487138:1:all-seeds-matched-blocks",
+  "memory_peak_verified": true,
+  "optimizer_updates": 825,
+  "ordinary_tape_hash": "3c6d6dd71a2122013bfaf8a13e40f7a31beb822ebcf84b7d2cb6dbd4f570e724",
+  "peak_host_bytes": 398184448,
+  "pid": 2358,
+  "process_tree": {
+    "descendants_seen": 0,
+    "elapsed_s": 48.808662465,
+    "exit_code": 0,
+    "log": "/tmp/k11b-cpu-receipt/seeds/101/block-1/R.log",
+    "peak_root_hwm_sampled_bytes": 398184448,
+    "peak_tree_sampled_bytes": 398184448,
+    "pid": 2358,
+    "stopped": null
+  },
+  "research_probes": false,
+  "runner_id": "GitHub Actions 1000004172",
+  "seed": 101,
+  "started_ns": 603842269742,
+  "warmup_reset": true
+}
