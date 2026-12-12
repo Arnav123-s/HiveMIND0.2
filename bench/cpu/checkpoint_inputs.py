@@ -84,3 +84,24 @@ def directory_inputs(directory, prefix=None):
         "heldout": first_file("eval_slice.bin", "heldout.bin"),
         "manifest": first_file("summary.json"),
     }
+
+
+# Original 5,000-step export. Pin the hash list too, so that replacing both a
+# tensor file and its adjacent digest cannot silently change the benchmark.
+P3B_HASHES = "f73f0600aebc82eeb6eea3d9f6953f2b3e7062b903bf0deb709e41b06f35078c"
+
+
+def p3b_inputs(directory):
+    """Verify the six S-W8 artifacts. Never execute the archived runner."""
+    files = directory_inputs(directory, "p3b")
+    hashes = Path(directory) / "p3b_hashes.txt"
+    if sha256_file(hashes) != P3B_HASHES:
+        raise ValueError("P3b hash list mismatch")
+    expected = {name: digest for digest, name in
+                (line.split() for line in hashes.read_text().splitlines())}
+    for suffix in ("summary.json", "packed_weights.bin", "scales.json",
+                   "fp32_tensors.npz", "eval_slice.bin", "run.py"):
+        path = Path(directory) / ("p3b_" + suffix)
+        if sha256_file(path) != expected[path.name]:
+            raise ValueError(f"{path.name} SHA-256 mismatch")
+    return files, read_manifest(files["manifest"])

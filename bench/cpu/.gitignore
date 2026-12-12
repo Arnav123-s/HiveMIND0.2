@@ -2,3 +2,5 @@
 /binary_engine
 /*.o
 /test_device_plan
+/libhm_cpu.so
+/check_hm_cpu
