@@ -123,6 +123,21 @@ int main() {
         assert(placement.decode.threads == (decisive ? 4 : 3));
     }
 
+    // Three workers win the isolated projection by more than the tie
+    // margin. Four win once the missing parallel work is accounted for.
+    auto sequence = tune(uneven, ExecBackend::Scalar, "sequence", [](Choice c, bool prefill) {
+        const int us[] = {0, 8000, 5100, 3000, 3600};
+        const int decode = c.threads == 2 ? 1000 : 3000;
+        std::this_thread::sleep_for(std::chrono::microseconds(prefill ? us[c.threads] : decode));
+    });
+    assert(sequence.prefill.threads == 4 && sequence.decode.threads == 2);
+
+    // A machine without measured speedup must be allowed to stay serial.
+    auto serial = tune(uneven, ExecBackend::Scalar, "no-scaling", [](Choice c, bool) {
+        std::this_thread::sleep_for(std::chrono::microseconds(c.threads == 1 ? 1500 : 2200));
+    });
+    assert(serial.prefill.threads == 1 && serial.decode.threads == 1);
+
     // A vector-free two-core process still needs independent thread tuning.
     auto scalar = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
         assert(c.backend == ExecBackend::Scalar);

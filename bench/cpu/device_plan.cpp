@@ -335,11 +335,29 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     };
     if (trials.size() > 2) {
         for (auto& t : trials) sample(t);
+        // On mixed caches a compact team can win a short projection
+        // while losing the full sequence. Attention, GELU and the output
+        // head also split across workers. Estimate that missing work with
+        // one serial chunk, shared across ISAs so equal widths retain their
+        // measured order. Only apply the estimate after observing scaling,
+        // and bound the influence of a stalled serial measurement.
+        double parallel_work = 0;
+        if (cpu.private_workers > 0 && cpu.private_workers < cpu.workers) {
+            double serial = std::numeric_limits<double>::max(), fastest = serial;
+            for (const auto& t : trials) {
+                if (!t.prefill || t.times.empty()) continue;
+                if (t.choice.threads == 1) serial = std::min(serial, t.latency());
+                fastest = std::min(fastest, t.latency());
+            }
+            if (serial < std::numeric_limits<double>::max() && serial > 1.25 * fastest)
+                parallel_work = std::min(serial, 3 * fastest);
+        }
         // Decode repeatedly streams weights and synchronizes small teams.
         // Require a clear measured gain before adding workers that share L2.
         const auto cost = [&](const Trial* t) {
+            if (t->prefill) return t->latency() + parallel_work / t->choice.threads;
             const bool shared = cpu.private_workers && t->choice.threads > cpu.private_workers;
-            return t->latency() * (!t->prefill && shared ? 1.12 : 1.0);
+            return t->latency() * (shared ? 1.12 : 1.0);
         };
         const auto faster = [&](const Trial* a, const Trial* b) {
             return cost(a) < cost(b);
@@ -382,9 +400,7 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
             if (group.empty()) continue;
             auto* best = *std::min_element(group.begin(), group.end(), faster);
             const auto* fastest = best;
-            // A chunk omits parallel attention, GELU and the output head.
-            // Allow modest scaling headroom within the winning prefill ISA,
-            // without trading away a faster backend or biasing decode.
+            // Break close prefill ties within the winning ISA only.
             const double tie = cost(fastest) * (prefill ? 1.12 : 1.01);
             for (auto* t : group) {
                 if (prefill && t->choice.backend != fastest->choice.backend) continue;
