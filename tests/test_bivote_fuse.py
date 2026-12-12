@@ -1,5 +1,6 @@
 """One-pass S-W7 formula, layout, flag isolation and generator-order checks."""
 import copy
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -157,3 +158,44 @@ def test_runner_rejects_fusion_on_non_bivote_arm():
     p = subprocess.run([sys.executable, str(runner), "--arm", "direct", "--bivote-fuse"],
                        capture_output=True, text=True, timeout=60)
     assert p.returncode == 2 and "--bivote-fuse requires --arm bivote" in p.stderr
+
+
+def test_triton_device_coefficients_and_alarms_in_cpu_interpreter():
+    """Exercise the actual T4 kernel without a CUDA context or CUDA driver."""
+    pytest.importorskip("triton")
+    env = dict(os.environ, TRITON_INTERPRET="1")
+    check = "import runpy; runpy.run_path('tests/test_bivote_fuse.py')['_interpreter_check']()"
+    subprocess.run([sys.executable, "-c", check],
+                   cwd=Path(__file__).resolve().parents[1], env=env, check=True)
+
+
+def _interpreter_check():
+    from training.experiments.bivote_fuse_triton import _update
+
+    torch.manual_seed(1234)
+    st = torch.randint(0, 2, (29, 37), dtype=torch.uint8)
+    ev = torch.randint(-127, 128, st.shape, dtype=torch.int8)
+    amount = torch.tensor(11.73102, dtype=torch.float64)
+    for gt in (torch.randn(29, 37), torch.randn(37, 29).T):
+        for margin in (False, True):
+            scale = torch.tensor(.350000012817, dtype=torch.float64) if margin else 1.
+            gamma = 1 - scale * (1 - .98) if margin else .98
+            val = gamma * ev.float() + amount * (gt * scale)
+            rnd = (val - val.floor()).contiguous()
+            rnd[:, ::2] = torch.nextafter(rnd[:, ::2], torch.zeros_like(rnd[:, ::2]))
+            bits, evidence = torch.empty_like(st), torch.empty_like(ev)
+            count = torch.zeros((), dtype=torch.int32)
+            alarms = torch.zeros(2, dtype=torch.int32)
+            def launch():
+                _update[(2,)](st, ev, gt, rnd, bits, evidence, count, alarms,
+                               st.numel(), st.shape[1], *gt.stride(), gamma, amount, scale,
+                               margin, True, margin, 64, -64, 32, margin, BLOCK=1024,
+                               num_warps=4, enable_fp_fusion=False)
+            launch()
+            expected = reference(st, ev, gt, rnd, gamma, amount, scale if margin else None, 64, 32)
+            assert all(torch.equal(x, y) for x, y in zip(expected, (bits, evidence, count)))
+            assert alarms.tolist() == [0, 0]
+            gt[0, 0], gt[-1, -1] = float("inf"), float("nan")
+            launch()
+            assert alarms.tolist() == [1, 1]
+            gt[0, 0], gt[-1, -1] = 0., 0.

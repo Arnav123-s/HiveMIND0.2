@@ -3,6 +3,7 @@
 The command line only runs CPU parity. Colab calls the three stages explicitly.
 """
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -129,9 +130,12 @@ def paired(rows, mode, candidate):
         speed = statistics.median(p["speedup"] for p in pairs)
         return dict(pairs=pairs, median_paired_speedup=speed, minimum=SPEED_LINE,
                     status="PASS" if speed >= SPEED_LINE else "FAIL")
-    a, b = (statistics.mean(p[k] for p in pairs) for k in ("A_bpb", "B_bpb"))
-    return dict(pairs=pairs, A_mean_bpb=a, B_mean_bpb=b, delta_mean_bpb=b-a,
-                absolute_limit=QUALITY_LINE, status="PASS" if abs(b-a) <= QUALITY_LINE else "FAIL")
+    # Keep the inclusive decimal boundary inclusive even for e.g. 2.02 - 2.01.
+    a, b = (sum(Decimal(str(p[k])) for p in pairs) for k in ("A_bpb", "B_bpb"))
+    ok = abs(b-a) <= len(pairs) * Decimal(str(QUALITY_LINE))
+    return dict(pairs=pairs, A_mean_bpb=float(a/3), B_mean_bpb=float(b/3),
+                delta_mean_bpb=float((b-a)/3), absolute_limit=QUALITY_LINE,
+                status="PASS" if ok else "FAIL")
 
 
 class Race:
@@ -140,7 +144,8 @@ class Race:
         git("merge-base", "--is-ancestor", BASE, self.candidate)
         self.out = Path(out).resolve()
         self.out.mkdir(parents=True, exist_ok=False)
-        self.summary = dict(control=BASE, candidate=self.candidate, decision="PENDING")
+        self.summary = dict(control=BASE, candidate=self.candidate, decision="PENDING",
+                            health=dict(nan_events=0, inf_events=0, overflow_events=0))
         self.runtime = None
         self.write()
 
@@ -174,8 +179,12 @@ class Race:
                               cwd=folder, env=env)
         if proc.returncode:
             self.summary.update(decision="STOP", failed_worker=name)
-            if output.exists() and json.loads(output.read_text())["status"] == "NONFINITE":
-                self.summary.update(decision="DROP", numerical_failure=name)
+            if output.exists():
+                failed = json.loads(output.read_text())
+                if failed["status"] == "NONFINITE":
+                    self.summary.update(decision="DROP", numerical_failure=name)
+                    for key in self.summary["health"]:
+                        self.summary["health"][key] += failed[key]
             self.write()
             proc.check_returncode()
         row = json.loads(output.read_text())
@@ -198,7 +207,8 @@ class Race:
             raise RuntimeError(f"DROP at {mode}, see {self.out}")
 
     def parity(self, mode="parity"):
-        if mode not in ("cpu", "cpu_plain", "parity") or self.summary["decision"] != "PENDING" or mode in self.summary:
+        if (mode not in ("cpu", "cpu_plain", "parity")
+                or self.summary["decision"] != "PENDING" or mode in self.summary):
             raise ValueError("Start a fresh run for a new parity check")
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -250,4 +260,6 @@ if __name__ == "__main__":
     run = Race(args.candidate, args.out)
     run.parity("cpu")
     run.parity("cpu_plain")
+    run.summary.update(cpu_parity="PASS", decision="T4_NOT_RUN")
+    run.write()
     print("FP32 CPU PARITY PASS", run.out)
