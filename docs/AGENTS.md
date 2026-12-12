@@ -386,3 +386,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-11 21:21 UTC N: done Core K14-F build. Local notebook PILOT at 37344b9 passed 41/41 live tests with zero skips. Projected 2699.00 CPU seconds and 2212.13 wall seconds. No scored screen.
 - 2026-12-12 03:59 UTC S: claim Core K19 on core/k19-forever-retention from K14-F. Build a fixed-space continual learner, test causal controls and paired gates, and size an unscored CPU pilot.
+- 2026-12-12 04:25 UTC S: done Core K19 design and build at df0ec3a. Two unscored pilots passed 76/76 checks each. Larger projection 1.3536 CPU-h, 4008.73 s wall, 585957376 bytes. B–D ratios 1.290 and 1.245 against 1.25. Lean suite 1269 passed, 19 skipped, one inherited arithmetic failure passing separately with AVX-512 MKL dispatch. No scored screen.
