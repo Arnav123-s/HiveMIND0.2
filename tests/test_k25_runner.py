@@ -17,9 +17,11 @@ def inputs():
 
 def test_orders_balance_position_and_predecessor():
     rows = [order(s) for s in SEEDS]
-    assert all(Counter(col) == dict.fromkeys(ARMS, 3) for col in zip(*rows))
-    assert Counter(r[i:i+2] for r in rows for i in range(3)) == {
-        c + d: 3 for c in ARMS for d in ARMS if c != d}
+    assert all(Counter(r) == Counter(ARMS) for r in rows)
+    assert all(sorted(Counter(col).values()) == [2, 2, 2, 3, 3] for col in zip(*rows))
+    counts = Counter(r[i:i+2] for r in rows for i in range(len(ARMS) - 1))
+    assert set(counts) == {c + d for c in ARMS for d in ARMS if c != d}
+    assert set(counts.values()) == {2, 3}
 
 
 def test_projection_includes_setup_pilot_and_every_arm():

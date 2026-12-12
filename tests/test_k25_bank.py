@@ -6,8 +6,9 @@ import torch
 
 from training.experiments import train
 from training.experiments.k25 import SEEDS, data, worker
-from training.experiments.k25.bank import Bank, keys
+from training.experiments.k25.bank import Bank, BankFull, keys
 from training.experiments.k25.learner import MAX, make_vote, u64, update
+from training.experiments.k25.retention import fill_to
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -44,6 +45,40 @@ def test_twenty_books_all_addresses_and_payloads_survive():
         assert torch.equal(memory[:, 7:], -.375 * grad[:, 7:])
         checked += len(x) * 505
     assert checked == bank.size
+    assert checked * 64 == 588_870_400
+
+    # Continue in the same real table, after verifying every original sign.
+    fill_to(bank, bank.capacity - 1, np.random.default_rng(25021))
+    assert bank.size == 10_485_759
+    new = torch.zeros((2, 8), dtype=torch.long)
+    new[1, 0] = 1
+    assert not bank.read(new).any()
+    before = worker.digest(bank.rows, bank.index, bank.size)
+    with pytest.raises(BankFull):
+        bank.learn(new, torch.ones(2, 8, 64))
+    v = make_vote(4101, "T")
+    v.model.bank = bank
+    old_weights = v.model.tok.weight.detach().clone()
+    update(v, torch.nn.functional.pad(new, (0, 1)))
+    assert v.step_n == v.opt.clock == 1 and v.targets == 16
+    assert not torch.equal(v.model.tok.weight, old_weights)
+    assert worker.digest(bank.rows, bank.index, bank.size) == before
+
+    # One hundred hits and two conflicting occurrences of the same new key
+    # consume exactly one row. The earlier (negative gradient) occurrence wins.
+    existing = bank.live[:100, 0].copy().view(np.uint8).reshape(100, 8)
+    x = torch.cat([torch.from_numpy(existing).long(), new[[0, 0]]])
+    g = torch.ones(len(x), 8, 64)
+    g[-2].neg_()
+    bank.learn(x, g)
+    assert bank.size == bank.capacity == 10_485_760
+    assert bank.live[-1].tolist() == [0, MAX]
+    assert torch.all(bank.read(new[:1])[:, 7] == .375)
+    bank.learn(x, -g)  # a full table still accepts an all-hit batch
+    with pytest.raises(BankFull):
+        bank.learn(new[1:], g[:1])
+    assert bank.live[-1].tolist() == [0, MAX] and not bank.read(new[1:]).any()
+    assert bank.size == bank.capacity
 
 
 def test_exact_key_collision_zero_duplicate_capacity_and_no_eviction():
@@ -57,8 +92,9 @@ def test_exact_key_collision_zero_duplicate_capacity_and_no_eviction():
     assert np.array_equal(keys(x), np.arange(10))
     assert np.count_nonzero(bank.index) == bank.size == 10
     assert torch.equal(bank.read(x)[:, -1], -.375 * g[:, -1])
+    assert bank.index[0] == 1 and bank.live[0, 0] == 0
     with pytest.raises(ValueError, match="capacity"):
-        bank.learn(x[:1], -g[:1])
+        bank.learn(x[:1] + 1, -g[:1])
     assert torch.equal(bank.read(x)[:, -1], -.375 * g[:, -1])
     bank.clear()
     assert bank.size == bank.read(x).count_nonzero() == 0
@@ -67,6 +103,26 @@ def test_exact_key_collision_zero_duplicate_capacity_and_no_eviction():
     assert bank.size == 1
     assert torch.equal(bank.read(x[:1])[:, -1], -.375 * g[:1, -1])
     assert not bank.read(x[1:]).any()
+
+
+def test_frozen_random_first_sight():
+    v = make_vote(4101, "F")
+    bank = v.model.bank
+    rows = torch.zeros(2, 9, dtype=torch.long)
+    rows[1, 0] = 1
+    x = rows[:, :-1]
+    assert bank.reserved_bytes == 234881032 and not bank.read(x).any()
+    update(v, rows)
+    # First SplitMix64 output at each of seeds 0 and 1, little-endian bits.
+    codes = np.array([0xe220a8397b1dcdaf, 0x910a2dec89025cc1], dtype=np.uint64)
+    signs = np.unpackbits(codes.view(np.uint8), bitorder="little").reshape(2, 64)
+    assert np.array_equal(bank.live[:, 1], codes)
+    assert np.array_equal(bank.read(x)[:, -1].numpy(), .75 * signs - .375)
+    assert not bank.read(x)[:, :7].any()
+    update(v, rows.flip(0))
+    assert bank.size == 2 and np.array_equal(bank.live[:, 1], codes)
+    update(v, rows + 1)
+    assert bank.size == 4 and np.array_equal(bank.live[:2, 1], codes)
 
 
 def test_shared_suffix_different_long_keys_and_shuffle():
@@ -168,13 +224,19 @@ def test_zero_pre_seam_divergence_all_256_updates():
     a, b = data.load_books(os.environ["K13_ARCHIVE"])
     traces, first_b, seam = {}, {}, {}
     seed = SEEDS[0]
-    for arm in "TRH":
+    for arm in "TRHF":
         v = make_vote(seed, arm)
         traces[arm] = [(update(v, rows), worker.state(v)) for rows in data.batches(a, 0, 256)]
         seam[arm] = worker.seam(v, arm, seed)
         assert seam[arm]["seam"] == traces[arm][-1][1]
         update(v, next(data.batches(b, 0, 1)))
         first_b[arm] = worker.state(v, common=True)
+        if arm == "F":
+            assert seam[arm]["seam"] == seam[arm]["after"]
+            assert seam[arm]["seam_keys"] == seam["T"]["seam_keys"]
+            assert seam[arm]["remaining"] == seam["T"]["entries"] == 156_994
+            assert seam[arm]["common"] != seam["T"]["common"]
+            assert worker.digest(v.model.bank.live[:156_994]) == seam[arm]["retained_hash"]
     assert len(traces["T"]) == 256 and traces["T"] == traces["R"] == traces["H"]
     assert seam["R"]["remaining"] == 0 < seam["T"]["remaining"] == seam["H"]["remaining"]
-    assert len(set(first_b.values())) == 3
+    assert len(set(first_b.values())) == 4

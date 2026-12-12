@@ -17,10 +17,11 @@ def arm(seed, c):
                   AB=panel(4.), BA=panel(3.3 if t else 3.4, 1500), BB=panel(3.))
     scores.update({f"return{i}": panel(3.1 if t else 3.25) for i in PROBE})
     label = str(ARMS.index(c)) * 64
-    seam = "0" * 64 if c == "S" else "1" * 64
+    seam = label if c in "SF" else "1" * 64
     return dict(seed=seed, arm=c, pid=100 + ARMS.index(c), pilot=False, torch="cpu", scores=scores,
                 init="a"*64, panels="b"*64, tape="c"*64, rng="d"*64, trajectory=seam,
                 seam=seam, common=seam, after=label, backbone_B=label, final=label,
+                seam_keys="2"*64, final_keys="3"*64,
                 retained_hash=label, final_old_hash=label, panel_hits=[100, 101],
                 targets=458752, entries=200000, remaining=0 if c == "R" else 200000,
                 bank_bytes=234881032, final_entries=91000 if c == "R" else 300000, changed=.99,
@@ -42,7 +43,14 @@ def decide(pairs, valid=True, **changes):
 def test_valid_complete_pairs_pass(pairs):
     result = decide(pairs)
     assert result["valid"] and result["overall"] == "PASS" and result["reasons"] == []
-    assert len(result["bounds"]) == 27
+    assert len(result["bounds"]) == 36
+    assert sum(x["kill_alpha"] for x in result["bounds"].values()) == pytest.approx(.05)
+    assert {k for k, x in result["bounds"].items() if not x["kill_alpha"]} == stats.REDUNDANT
+    for key in ("seam_keys", "final_keys", "after"):
+        f = pairs[0]["F"]
+        old, f[key] = f[key], "9" * 64
+        assert not decide(pairs)["valid"]
+        f[key] = old
 
 
 @pytest.mark.parametrize("control", CONTROLS)
@@ -170,8 +178,9 @@ def test_latency_means_gated_and_equality_allowed(pairs, clock):
 
 
 def test_kill_tail_only_multiplicity_and_uncertain_zone(pairs):
-    assert len(stats.LINES) == 27 and stats.LOWER_T == pytest.approx(1.795884818704044)
-    assert stats.UPPER_T == pytest.approx(3.6678178112747304)
+    assert len(stats.LINES) == 36 and stats.LOWER_T == pytest.approx(1.795884818704044)
+    assert stats.PRIMARY_T == pytest.approx(2.7180791838138627)
+    assert stats.UPPER_T == pytest.approx(4.59656489954665)
     for i, arms in enumerate(pairs):
         arms["S"]["scores"]["BB"]["bpb"] = 2.98 + (-.01 if i % 2 else .01)
     result = decide(pairs)
@@ -182,12 +191,30 @@ def test_kill_tail_only_multiplicity_and_uncertain_zone(pairs):
     assert result["valid"] and result["overall"] == "INCONCLUSIVE"
 
 
+def test_noisy_zero_ba_effect_killed_at_twelve_pairs(pairs):
+    # Same zero mean and sample SD = floor for every primary comparison.
+    # Keep the unrelated gates satisfied so only BA can decide the outcome.
+    for c in CONTROLS:
+        floor = stats.LINES[f"BA_{c}"]
+        for i, arms in enumerate(pairs):
+            p = arms[c]["scores"]
+            p["BA"]["bpb"] = 3.3 + (-1 if i % 2 else 1) * floor * math.sqrt(11/12)
+        result = decide(pairs)
+        bound = result["bounds"][f"BA_{c}"]
+        assert bound["mean"] == pytest.approx(0, abs=1e-14)
+        assert bound["se"] == pytest.approx(floor / math.sqrt(12))
+        assert bound["upper"] < floor < bound["mean"] + 3.6678178112747304 * bound["se"]
+        assert result["overall"] == "KILL" and result["reasons"] == [f"BA_{c}"]
+        for arms in pairs:
+            arms[c]["scores"]["BA"]["bpb"] = 3.4
+
+
 def test_one_floor_for_pass_and_kill(pairs, monkeypatch):
     # Feed equal bounds to exercise exact equality without FP subtraction noise.
     original = stats.bounds
     for delta, expected in [(0, "PASS"), (-1e-10, "KILL")]:
-        def fixed(values):
-            result = original(values)
+        def fixed(values, **kwargs):
+            result = original(values, **kwargs)
             if result["mean"] == 0:
                 result.update(lower=-.005 + delta, upper=-.005 + delta)
             return result

@@ -4,7 +4,7 @@ import torch
 
 from .. import train
 from . import require
-from .bank import Bank
+from .bank import Bank, BankFull
 
 
 MAX = (1 << 64) - 1
@@ -66,9 +66,9 @@ class Vote(train.BiVote):
 
 
 class KeyedTiny(train.Tiny):
-    def __init__(self):
+    def __init__(self, *, frozen=False):
         super().__init__(3, 64, heads=4)
-        self.bank = Bank()
+        self.bank = Bank(frozen=frozen)
 
     def residual(self, x):
         h = self.tok(x)
@@ -84,7 +84,7 @@ class KeyedTiny(train.Tiny):
 
 def make_vote(seed, arm):
     torch.manual_seed(seed)
-    model = train.Tiny(3, 64, heads=4) if arm == "S" else KeyedTiny()
+    model = train.Tiny(3, 64, heads=4) if arm == "S" else KeyedTiny(frozen=arm == "F")
     return Vote(model, seed)
 
 
@@ -97,9 +97,9 @@ def update(vote, rows):
     targets = u64(int(vote.targets) + y.numel())
     u64(int(vote.flips) + sum(b.numel() for b in vote.bits))
     if isinstance(model, KeyedTiny):
-        model.bank.check_room(x)
         h, rope = model.residual(x)
-        h.retain_grad()
+        if not model.bank.frozen:
+            h.retain_grad()
         hidden = model.lnf(model.blocks[-1](h, rope))
     else:
         hidden = model.hidden(x)
@@ -109,5 +109,8 @@ def update(vote, rows):
     vote.targets = targets
     if isinstance(model, KeyedTiny):
         # No target or gradient can enter the bank before this batch is finished.
-        model.bank.learn(x, h.grad)
+        try:
+            model.bank.learn(x, None if model.bank.frozen else h.grad)
+        except BankFull:
+            pass  # Refuse only the bank write. The minibatch still trains the decoder.
     return loss.detach().item()

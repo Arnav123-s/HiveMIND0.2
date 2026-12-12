@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -18,8 +19,11 @@ def check():
     pre, pilot, arms = map(read, ("preflight.json", "report.json", "pilot-arms.json"))
     assert pre["mode"] == "PREFLIGHT" and pilot["mode"] == "PILOT" and "decision" not in pilot
     assert len(pre["source"]) == 16 and pre["source"] == pilot["source"]
+    # The archived four-arm pilot predates the gated patch.
     for path, expected in pre["source"].items():
-        assert sha256((ROOT / path).read_bytes()).hexdigest() == expected, path
+        original = subprocess.check_output(["git", "show", f"cce4b8fb9685aaed19dad84f08aefe07066e0d80:{path}"],
+                                           cwd=ROOT)
+        assert sha256(original).hexdigest() == expected, path
     for record, log in ((pre, "preflight.log"), (pilot, "pilot-preflight.log")):
         assert record["preflight"]["passed"] == 107 and not record["preflight"]["skipped"]
         assert (HERE / log).read_text().count(" PASSED") == 107
@@ -67,6 +71,25 @@ def check():
         assert all(math.isclose(t/s, r) for r in sizing["ratios"][key].values())
     assert sizing["eligible"] and sizing["local_margin_ok"] and not sizing["blocked"]
     print("Verified source, both preflights, paired pilot, cost ratios and all seven margins.")
+
+    gated = read("gated/report.json")
+    assert gated["mode"] == "PREFLIGHT" and "decision" not in gated
+    assert pre["source"].keys() <= gated["source"].keys()
+    for path, expected in gated["source"].items():
+        assert sha256((ROOT / path).read_bytes()).hexdigest() == expected, path
+
+    def passed(log):
+        return {line.split()[0] for line in (HERE / log).read_text().splitlines()
+                if line.startswith("tests/test_k25_") and " PASSED" in line}
+
+    old, new = passed("preflight.log"), passed("gated/preflight.log")
+    assert len(old) == 107 and old <= new
+    assert len(new) == gated["preflight"]["passed"] == 116 and gated["preflight"]["skipped"] == 0
+    timing = read("gated/timing.json")
+    assert timing["eligible"] and timing["ratios"] == gated["preflight"]["high_load"]
+    assert min(timing["rows"]) >= 9_700_000 and max(timing["rows"]) <= 10_000_000
+    assert all(max(r["pooled"], r["paired"]) <= 1.15 for r in timing["ratios"].values())
+    print("Verified gated source, all 107 original cases, 9 additions and high-load timing.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,82 @@
+{
+  "cpu": 1,
+  "job": {
+    "cpu_s": 919.817679807,
+    "peak_bytes": 692711424,
+    "swap_bytes": 0,
+    "wall_s": 923.396613592
+  },
+  "mode": "PREFLIGHT",
+  "preflight": {
+    "high_load": {
+      "AB": {
+        "S_ns": 106518732125,
+        "T_ns": 110026269419,
+        "paired": 1.0514731478512611,
+        "pooled": 1.032928830676316,
+        "within_limit": true
+      },
+      "B": {
+        "S_ns": 52195709101,
+        "T_ns": 50763138729,
+        "paired": 0.9767857722169384,
+        "pooled": 0.9725538670386116,
+        "within_limit": true
+      },
+      "forward": {
+        "S_ns": 38705331037,
+        "T_ns": 40710981413,
+        "paired": 1.0578098326886092,
+        "pooled": 1.0518184529692491,
+        "within_limit": true
+      },
+      "total": {
+        "S_ns": 117810375533,
+        "T_ns": 121579342355,
+        "paired": 1.049376229497929,
+        "pooled": 1.0319918072151826,
+        "within_limit": true
+      }
+    },
+    "meter": {
+      "cpu_s": 470.790385,
+      "peak_bytes": 677347328,
+      "swap_bytes": 0,
+      "wall_s": 512.3479506010001
+    },
+    "passed": 116,
+    "skipped": 0,
+    "timing_meter": {
+      "cpu_s": 370.37081500000005,
+      "peak_bytes": 626601984,
+      "swap_bytes": 0,
+      "wall_s": 394.6128820429999
+    }
+  },
+  "prior_cpu_s": 15.0,
+  "prior_wall_s": 15.0,
+  "python": "3.12.14",
+  "source": {
+    "tests/test_k25_bank.py": "b206334f3fab96bdf02e0c5f31f34b0b6f99521d4ae88382c161baa449273d2d",
+    "tests/test_k25_data.py": "731b22e93f2be5f8705cbdb951009817a73eb234566495b33cf69df1ba2ceb2b",
+    "tests/test_k25_meter.py": "df422ce640c0ebbc413ac9b3e674e6f975638189735f8dfc8382cfcdeb357584",
+    "tests/test_k25_runner.py": "c8d48b211bc540a9d9134b4bc3bf255e74c1f002a6ec1b85b2182ff0946a3128",
+    "tests/test_k25_stats.py": "3796560927e75cda81a0dae9c4d236c2baf7be3e826ffa3893ba2015f1954bfe",
+    "training/experiments/k25/__init__.py": "e5f29aef977510b722a8e02c629584e2e7e35922b06c2bafe38b8574c6f5b1b4",
+    "training/experiments/k25/__main__.py": "a3087c0e8ecb6efbc112a9c1dfd5cc5e53d6d3f269ecc90bcf17981f7567b6e3",
+    "training/experiments/k25/bank.cpp": "f9588abe16dcfef6e83818ea32efd932031b2e21054588cbb9b46adf9eae0cb4",
+    "training/experiments/k25/bank.py": "4556764e09bac98726a06805107acd0be4c8a91811e374555c03b834eb4029ba",
+    "training/experiments/k25/core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "training/experiments/k25/data.py": "8ab465352425395b70d70b1b0d66cd81ff19fa80e7e29fe473ec777c7d296337",
+    "training/experiments/k25/divergence.py": "318c6e924d56f6c6d833818854a07db80c944b5ee37cd6b600110bb576921596",
+    "training/experiments/k25/learner.py": "498f41263614ab9fefa7d09cbcc0149311c6cc0c36fe931cd6972223d2a4593e",
+    "training/experiments/k25/meter.py": "dfcc1872ddef0b5b61d558b9dfafa80a6342f199044293da5bf99260144f5b4f",
+    "training/experiments/k25/retention.py": "5e717b3f714afd17684f9c88698e0223ef1f24d541547a2c1f3e8a0e09199ac0",
+    "training/experiments/k25/stats.py": "5ff4331b7f4416bf7c15ef4ebc52b5e253c4a94e0d48d322de0f32a33666c16d",
+    "training/experiments/k25/timing.py": "63a7cbee873754c57f53abfa43ee0023945f79219048d5dad710d210903c52f8",
+    "training/experiments/k25/worker.py": "f1d018521f783798de1b6dc82f49f6c3efcd6002efdcec57488ff56b6704494e",
+    "training/experiments/train.py": "5bc8da373f0b487d28b19d73a0c4ab00acfa4ec706709af094a758f503a18df0"
+  },
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "utc": "2026-12-12T21:58:36Z"
+}

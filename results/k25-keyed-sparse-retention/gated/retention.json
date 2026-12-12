@@ -1,0 +1,209 @@
+{
+  "seed": 4101,
+  "arm": "T",
+  "pilot_panel": true,
+  "targets": 32768,
+  "acquired": 12458,
+  "capacity": 10485760,
+  "first_book_rows_sha256": "1f970b507d0dfc45e50963bcbaeb652652c6c682a81ffe712097cc713d48286b",
+  "observations": [
+    {
+      "stage": "Emma",
+      "step": 256,
+      "rows": 156994,
+      "bpb": 2.8641052293250766,
+      "bpb_minus_AA": 0.0,
+      "correct": 14552,
+      "retained": 12458
+    },
+    {
+      "stage": "gutenberg/austen-persuasion.txt",
+      "step": 288,
+      "rows": 173829,
+      "bpb": 2.806209710048713,
+      "bpb_minus_AA": -0.057895519276363494,
+      "correct": 15197,
+      "retained": 12005
+    },
+    {
+      "stage": "gutenberg/austen-sense.txt",
+      "step": 320,
+      "rows": 189064,
+      "bpb": 2.7670172119158414,
+      "bpb_minus_AA": -0.09708801740923523,
+      "correct": 15057,
+      "retained": 11833
+    },
+    {
+      "stage": "gutenberg/blake-poems.txt",
+      "step": 352,
+      "rows": 211561,
+      "bpb": 3.0500186863700582,
+      "bpb_minus_AA": 0.18591345704498163,
+      "correct": 14097,
+      "retained": 10831
+    },
+    {
+      "stage": "gutenberg/bryant-stories.txt",
+      "step": 384,
+      "rows": 228046,
+      "bpb": 2.975580702344673,
+      "bpb_minus_AA": 0.11147547301959637,
+      "correct": 14483,
+      "retained": 11147
+    },
+    {
+      "stage": "gutenberg/burgess-busterbrown.txt",
+      "step": 416,
+      "rows": 243960,
+      "bpb": 2.9770475798552147,
+      "bpb_minus_AA": 0.11294235053013812,
+      "correct": 14560,
+      "retained": 11054
+    },
+    {
+      "stage": "gutenberg/carroll-alice.txt",
+      "step": 448,
+      "rows": 261568,
+      "bpb": 2.915263645900343,
+      "bpb_minus_AA": 0.05115841657526632,
+      "correct": 14775,
+      "retained": 11300
+    },
+    {
+      "stage": "gutenberg/chesterton-ball.txt",
+      "step": 480,
+      "rows": 279722,
+      "bpb": 2.7905989161323377,
+      "bpb_minus_AA": -0.07350631319273893,
+      "correct": 15311,
+      "retained": 11570
+    },
+    {
+      "stage": "gutenberg/chesterton-brown.txt",
+      "step": 512,
+      "rows": 297202,
+      "bpb": 2.774433568714429,
+      "bpb_minus_AA": -0.08967166061064757,
+      "correct": 15273,
+      "retained": 11289
+    },
+    {
+      "stage": "gutenberg/chesterton-thursday.txt",
+      "step": 544,
+      "rows": 315187,
+      "bpb": 2.7716249921189093,
+      "bpb_minus_AA": -0.09248023720616727,
+      "correct": 15337,
+      "retained": 11477
+    },
+    {
+      "stage": "gutenberg/edgeworth-parents.txt",
+      "step": 576,
+      "rows": 330304,
+      "bpb": 2.84044045747784,
+      "bpb_minus_AA": -0.023664771847236477,
+      "correct": 15333,
+      "retained": 11371
+    },
+    {
+      "stage": "gutenberg/melville-moby_dick.txt",
+      "step": 608,
+      "rows": 351108,
+      "bpb": 2.9127826076439485,
+      "bpb_minus_AA": 0.04867737831887187,
+      "correct": 15124,
+      "retained": 11288
+    },
+    {
+      "stage": "gutenberg/milton-paradise.txt",
+      "step": 640,
+      "rows": 373737,
+      "bpb": 2.9517520992705935,
+      "bpb_minus_AA": 0.08764686994551685,
+      "correct": 14651,
+      "retained": 10973
+    },
+    {
+      "stage": "gutenberg/shakespeare-caesar.txt",
+      "step": 672,
+      "rows": 395656,
+      "bpb": 2.949007630357247,
+      "bpb_minus_AA": 0.08490240103217017,
+      "correct": 14526,
+      "retained": 10872
+    },
+    {
+      "stage": "gutenberg/shakespeare-hamlet.txt",
+      "step": 704,
+      "rows": 417216,
+      "bpb": 2.980968528677414,
+      "bpb_minus_AA": 0.11686329935233752,
+      "correct": 14369,
+      "retained": 10432
+    },
+    {
+      "stage": "gutenberg/shakespeare-macbeth.txt",
+      "step": 736,
+      "rows": 438229,
+      "bpb": 3.0128325630985353,
+      "bpb_minus_AA": 0.1487273337734587,
+      "correct": 14396,
+      "retained": 10388
+    },
+    {
+      "stage": "gutenberg/whitman-leaves.txt",
+      "step": 768,
+      "rows": 457596,
+      "bpb": 2.9263171100249576,
+      "bpb_minus_AA": 0.06221188069988104,
+      "correct": 14950,
+      "retained": 10949
+    },
+    {
+      "stage": "20 books of occupied rows",
+      "step": 768,
+      "rows": 9201100,
+      "bpb": 2.9263171100249576,
+      "bpb_minus_AA": 0.06221188069988104,
+      "correct": 14950,
+      "retained": 10949
+    },
+    {
+      "stage": "before high-load training",
+      "step": 768,
+      "rows": 10453440,
+      "bpb": 2.9263171100249576,
+      "bpb_minus_AA": 0.06221188069988104,
+      "correct": 14950,
+      "retained": 10949
+    },
+    {
+      "stage": "after high-load training",
+      "step": 800,
+      "rows": 10467075,
+      "bpb": 3.004810954786709,
+      "bpb_minus_AA": 0.14070572546163218,
+      "correct": 14452,
+      "retained": 10599
+    },
+    {
+      "stage": "full",
+      "step": 800,
+      "rows": 10485760,
+      "bpb": 3.004810954786709,
+      "bpb_minus_AA": 0.14070572546163218,
+      "correct": 14452,
+      "retained": 10599
+    },
+    {
+      "stage": "after 32 more updates at capacity",
+      "step": 832,
+      "rows": 10485760,
+      "bpb": 2.9385132787073243,
+      "bpb_minus_AA": 0.07440804938224765,
+      "correct": 14684,
+      "retained": 10644
+    }
+  ]
+}

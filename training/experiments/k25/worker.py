@@ -85,6 +85,7 @@ def seam(v, arm, seed):
     if arm != "S":
         bank = v.model.bank
         record["entries"] = int(bank.size)
+        record["seam_keys"] = digest(bank.live[:, 0])
         if arm == "R":
             bank.clear()
         elif arm == "H":
@@ -174,6 +175,7 @@ def run(seed, arm, archive, *, pilot):
             # Count actual address hits only. No scoring or changes to the learner.
             hit_counts = [int(model.bank.read(p[:, :-1])[:, :, 0].count_nonzero()) for p in (a, b)]
         output.update(final_entries=int(model.bank.size), bank_bytes=model.bank.reserved_bytes,
+                      final_keys=digest(model.bank.live[:, 0]),
                       final_old_hash=digest(old), panel_hits=hit_counts)
     return output
 

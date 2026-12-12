@@ -16,8 +16,16 @@ RELEARNING = {**{f"return32_{c}": .010 for c in CONTROLS},
 PLASTICITY = {f"{cell}_{metric}_{c}": floor for c in CONTROLS
               for cell in ("AA", "BB") for metric, floor in (("bpb", -.020), ("top1", -.005))}
 LINES = {**RETENTION, **RELEARNING, **PLASTICITY}
-# Student t(df=11), one-sided .05 for intersection and .05/27 for union.
-LOWER_T, UPPER_T = 1.795884818704044, 3.6678178112747304
+# One-sided t(11). Keep the complete PASS intersection at .05 per line.
+# For KILL, reserve .04 for the four BA comparisons and .01 for the
+# remaining 26 distinct, nonconstant contrasts. No pilot-based selection.
+LOWER_T = 1.795884818704044
+PRIMARY = {f"BA_{c}" for c in CONTROLS}
+# AA_R = AA_H = AA_T is audited in pair(). Their AA contrasts are constants,
+# and their absolute forgetting contrasts are exactly the BA contrasts.
+REDUNDANT = {f"{metric}_{c}" for c in "RH" for metric in ("AA_bpb", "AA_top1", "forgetting")}
+SECONDARY = LINES.keys() - PRIMARY - REDUNDANT
+PRIMARY_T, UPPER_T = 2.7180791838138627, 4.59656489954665
 CELLS = {"A0", "B0", "A240", "AA", "AB", "BA", "BB"} | {f"return{i}" for i in PROBE}
 
 
@@ -71,7 +79,7 @@ def pair(seed, arms, *, pilot):
                 all(finite(b["loss"]) and b["loss"] >= 0 and type(b["flips"]) is int
                     and b["flips"] >= 0 for b in x["bins"]) and
                 sum(b["flips"] for b in x["bins"]) == x["flips"] > 0, "invalid trajectory")
-        require((x["after"] == x["seam"]) == (c in "ST"), "missing or unexpected intervention")
+        require((x["after"] == x["seam"]) == (c in "STF"), "missing or unexpected intervention")
         if c != "S":
             require(sha(x["retained_hash"]) and x["retained_hash"] == x["final_old_hash"]
                     and len(x["panel_hits"]) == 2 and all(type(n) is int and 0 < n <= 64 * 505
@@ -93,9 +101,13 @@ def pair(seed, arms, *, pilot):
                 arms[c]["bins"][:16] == arms["T"]["bins"][:16] and
                 all(scores[c][k] == scores["T"][k] for k in ("A240", "AA", "AB")),
                 f"pre-seam divergence in {c}")
-    require(arms["T"]["panel_hits"] == arms["H"]["panel_hits"] and
-            arms["T"]["final_entries"] == arms["H"]["final_entries"], "sham changed access")
-    require(arms["T"]["common"] != arms["S"]["common"] and
+    for key in ("seam_keys", "final_keys"):
+        require(sha(arms["T"][key]) and all(arms[c][key] == arms["T"][key] for c in "HF"),
+                "mismatched keys")
+    for c in "HF":
+        require(all(arms["T"][k] == arms[c][k] for k in ("panel_hits", "entries", "final_entries")),
+                "control changed access")
+    require(len({arms[c]["common"] for c in "STF"}) == 3 and
             len({arms[c]["backbone_B"] for c in ARMS}) == len(ARMS), "inert training path")
     row = dict(seed=seed, timing=timing, peak=peak)
     if pilot:
@@ -110,7 +122,7 @@ def pair(seed, arms, *, pilot):
     for c in CONTROLS:
         p = scores[c]
         effects[f"BA_{c}"] = p["BA"]["bpb"] - t["BA"]["bpb"]
-        effects[f"forgetting_{c}"] = f[c] - f["T"]
+        effects[f"forgetting_{c}"] = effects[f"BA_{c}"] if c in "RH" else f[c] - f["T"]
         # 3% relative reduction without dividing by tiny or negative forgetting.
         effects[f"relative_{c}"] = .97 * f[c] - f["T"]
         effects[f"return32_{c}"] = p["return32"]["bpb"] - t["return32"]["bpb"]
@@ -139,9 +151,9 @@ def costs(rows):
     return ratios, reasons
 
 
-def bounds(values):
+def bounds(values, *, upper_t=UPPER_T):
     m, se = mean(values), stdev(values) / math.sqrt(len(values))
-    lo, hi = m - LOWER_T * se, m + UPPER_T * se
+    lo, hi = m - LOWER_T * se, m + upper_t * se
     require(finite(lo) and finite(hi), "nonfinite bound")
     return dict(mean=m, se=se, lower=lo, upper=hi)
 
@@ -149,7 +161,8 @@ def bounds(values):
 def decide(pairs, *, job, valid):
     """Recompute all contrasts from audited raw records. No pilot or subset verdict."""
     try:
-        require(valid is True and len(pairs) == len(SEEDS) == 12 and len(LINES) == 27,
+        require(valid is True and len(pairs) == len(SEEDS) == 12 and len(LINES) == 36
+                and len(PRIMARY) == 4 and len(SECONDARY) == 26,
                 "invalid evidence or seed count")
         check_meter(job, arm=False)
         require(finite(job["setup_s"]) and 0 < job["setup_s"] < SETUP_LIMIT, "invalid setup")
@@ -158,8 +171,13 @@ def decide(pairs, *, job, valid):
             require(mean(r[key] for r in rows) >= .05, f"weak stock {key}")
         require(bounds([r["forgetting"] for r in rows])["lower"] >= .030,
                 "weak stock bpb forgetting")
-        limits = {k: dict(floor=v, **bounds([r["effects"][k] for r in rows]))
-                  for k, v in LINES.items()}
+        limits = {}
+        for k, floor in LINES.items():
+            primary = k in PRIMARY or k in ("forgetting_R", "forgetting_H")
+            interval = bounds([r["effects"][k] for r in rows],
+                              upper_t=PRIMARY_T if primary else UPPER_T)
+            alpha = .01 if k in PRIMARY else .01 / 26 if k in SECONDARY else 0.
+            limits[k] = dict(floor=floor, kill_alpha=alpha, **interval)
         ratios, reasons = costs(rows)
     except (KeyError, ValueError, TypeError, ArithmeticError, AttributeError, IndexError) as exc:
         return dict(overall="INCONCLUSIVE", valid=False, reasons=[str(exc)], bounds={})
@@ -168,7 +186,7 @@ def decide(pairs, *, job, valid):
     result = dict(cost="KILL" if reasons else "PASS")
     for name, lines in (("retention", RETENTION), ("relearning", RELEARNING),
                         ("plasticity", PLASTICITY)):
-        failed = [k for k in lines if limits[k]["upper"] < lines[k]]
+        failed = [k for k in lines if k not in REDUNDANT and limits[k]["upper"] < lines[k]]
         reasons.extend(failed)
         passed = all(limits[k]["lower"] >= lines[k] for k in lines)
         result[name] = "KILL" if failed else "PASS" if passed else "INCONCLUSIVE"

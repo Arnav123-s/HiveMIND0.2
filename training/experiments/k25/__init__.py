@@ -1,7 +1,7 @@
 """K25 keyed binary residual memory. No production hooks or remote runner."""
 
-ARMS = "STRH"
-CONTROLS = "SRH"
+ARMS = "STRHF"
+CONTROLS = "SRHF"
 SEEDS = tuple(range(4101, 4113))
 STEPS = (256, 160, 32)
 PROBE = (8, 16, 24, 32)
@@ -14,5 +14,8 @@ def require(condition, message):
 
 
 def order(seed):
-    # Balanced position and carry-over across twelve pairs (Williams design).
-    return ("STHR", "TRSH", "RHTS", "HSRT")[SEEDS.index(seed) % 4]
+    # Five-arm Williams design, then two rows with disjoint positions and
+    # directed transitions. Each position and predecessor occurs 2 or 3 times.
+    return ("STFRH", "TRSHF", "RHTFS", "HFRST", "FSHTR",
+            "HRFTS", "FHSRT", "SFTHR", "TSRFH", "RTHSF",
+            "STFRH", "TRSHF")[SEEDS.index(seed)]

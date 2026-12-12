@@ -41,10 +41,15 @@ def keys(x):
     return windows.copy().view(np.uint64).reshape(-1)
 
 
+class BankFull(ValueError):
+    """The entire write set was refused. Reads and training can continue."""
+
+
 class Bank:
-    def __init__(self, bits=24):
+    def __init__(self, bits=24, *, frozen=False):
         require(type(bits) is int and 4 <= bits <= 24, "invalid index size")
         self.dll = native()
+        self.frozen = frozen
         self.slots = 1 << bits
         self.capacity = self.slots * 5 // 8
         self.index = np.zeros(self.slots, dtype=np.uint32)
@@ -59,11 +64,6 @@ class Bank:
     def reserved_bytes(self):
         return self.index.nbytes + self.rows.nbytes + self.size.nbytes
 
-    def check_room(self, x):
-        # Reserve the worst case up front, before changing any optimizer state.
-        require(int(self.size) + len(x) * max(0, x.shape[1] - 7) <= self.capacity,
-                "bank capacity exhausted")
-
     def read(self, x):
         k = keys(x)
         out = torch.empty((*x.shape, 64), dtype=torch.float32, device="cpu")
@@ -72,16 +72,25 @@ class Bank:
         return out
 
     def learn(self, x, gradient):
-        self.check_room(x)
         k = keys(x)
-        require(gradient.shape == (*x.shape, 64) and gradient.dtype == torch.float32
-                and gradient.device.type == "cpu", "invalid gradient")
-        grad = gradient.detach().numpy()[:, 7:]
-        require(np.isfinite(grad).all(), "nonfinite gradient")
-        codes = np.packbits(grad < 0, axis=-1, bitorder="little").view(np.uint64).reshape(-1)
+        room = self.capacity - int(self.size)
+        if len(k) > room:
+            # Only the edge needs exact counting. A hit always has a nonzero
+            # lane, even for key or code zero. Keep the original insertion order.
+            missing = self.read(x)[:, 7:, 0].reshape(-1).numpy() == 0
+            if np.unique(k[missing]).size > room:
+                raise BankFull("bank capacity exhausted")
+        code_ptr = None
+        if not self.frozen:
+            require(gradient.shape == (*x.shape, 64) and gradient.dtype == torch.float32
+                    and gradient.device.type == "cpu", "invalid gradient")
+            grad = gradient.detach().numpy()[:, 7:]
+            require(np.isfinite(grad).all(), "nonfinite gradient")
+            codes = np.packbits(grad < 0, axis=-1, bitorder="little").view(np.uint64).reshape(-1)
+            code_ptr = codes.ctypes.data
         self.size = np.uint64(self.dll.insert_rows(
             self.index.ctypes.data, self.slots, self.rows.ctypes.data, int(self.size),
-            k.ctypes.data, codes.ctypes.data, len(k)))
+            k.ctypes.data, code_ptr, len(k)))
 
     def clear(self):
         self.index.fill(0)

@@ -14,7 +14,7 @@ from .stats import costs, decide, finite, pair
 
 HERE = Path(__file__).resolve().parent
 TESTS = Path("tests")
-EXPECTED = {"bank": 15, "meter": 9, "data": 9, "stats": 52, "runner": 22}
+EXPECTED = {"bank": 16, "meter": 9, "data": 9, "stats": 59, "runner": 23}
 
 
 def write(path, obj):
@@ -34,7 +34,13 @@ def preflight(meter, archive, out):
                 f"preflight inventory or result mismatch {name}")
     n = sum(EXPECTED.values())
     require(re.search(rf"\b{n} passed\b", log) is not None, "preflight incomplete")
-    return dict(passed=n, skipped=0, meter=usage)
+    raw, timing_usage = meter.run([sys.executable, "-m", "training.experiments.k25.timing",
+                                   str(archive)], setup=True)
+    timing = json.loads(raw)
+    write(out / "timing.json", dict(timing, meter=timing_usage))
+    require(timing["eligible"] is True, "high-load latency exceeds 1.15x")
+    return dict(passed=n, skipped=0, meter=usage, high_load=timing["ratios"],
+                timing_meter=timing_usage)
 
 
 def one_seed(meter, archive, out, seed, *, pilot):
