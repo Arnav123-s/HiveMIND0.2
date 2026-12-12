@@ -546,6 +546,19 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
 
     std::vector<float> scores(pos + 1);
 
+    // One head advances by dim floats per position in B's cache. Bring
+    // upcoming lines into L1 without repacking or reading past this prefix.
+    // The value accumulation consumes rows faster than the FP64 key reduction,
+    // so give it more lead time. These distances were measured on P3b.
+    const bool prefetch = using_subset_sum() && hd == 64;
+    auto prefetch_head = [&](const float* row, std::size_t s, std::size_t ahead) {
+        if (prefetch && pos - s >= ahead) {
+            for (std::size_t j = 0; j < 64; j += 64 / sizeof(float)) {
+                __builtin_prefetch(row + ahead * d + j);
+            }
+        }
+    };
+
     for (std::size_t l = 0; l < cfg_.layers; ++l) {
         const auto& blk = blocks_[l];
         layernorm_forward(blk.ln1, ws_h_.data(), 1, ws_ln_.data());
@@ -582,6 +595,7 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
             float max_score = -1e30f;
             for (std::size_t s = 0; s <= pos; ++s) {
                 const float* kh = kc_layer + s * d + h * hd;
+                prefetch_head(kh, s, 8);
                 double dot = 0.0;
                 for (std::size_t j = 0; j < hd; ++j) {
                     dot += static_cast<double>(qh[j]) * static_cast<double>(kh[j]);
@@ -601,6 +615,7 @@ void BinaryTransformerEngine::forward_step(std::uint8_t token, std::size_t pos, 
             for (std::size_t s = 0; s <= pos; ++s) {
                 const float p = scores[s] * inv_sum;
                 const float* vh = vc_layer + s * d + h * hd;
+                prefetch_head(vh, s, 32);
                 for (std::size_t j = 0; j < hd; ++j) {
                     out_h[j] += p * vh[j];
                 }

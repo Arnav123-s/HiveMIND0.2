@@ -61,7 +61,7 @@ static void check_engine(std::size_t dim) {
     EngineConfig cfg;
     cfg.dim = dim;
     cfg.heads = cfg.layers = 2;
-    cfg.ctx = 33;
+    cfg.ctx = 49;  // Exercise both sides of the 8- and 32-position prefetch bounds.
     BinaryTransformerEngine engine, baseline;
     try {
         engine.load("packed.bin", "bad_shapes.json", "shared.bin", cfg);

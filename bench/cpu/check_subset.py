@@ -10,7 +10,7 @@ import tempfile
 
 def check(d):
     rng = random.Random(507)
-    layers, ctx = 2, 33
+    layers, ctx = 2, 49
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         weights = bytearray()

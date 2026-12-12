@@ -71,6 +71,13 @@ four projections inside Engine B's `forward_step(token, position, out)`.
 The position-major K/V arrays, attention loop, reset and `forward_sequence`
 remain Engine B's. S-W4's prefix API is used only by its benchmark worker.
 
+The direct table-only port is at `e6e5174`. A follow-up adds prefetch
+hints to the same cached step when tables are active and each head has
+64 floats. The hints look eight positions ahead for keys and 32 for values,
+always within the current prefix. The cache addresses, loop order and
+arithmetic stay unchanged. Use `--candidate e6e5174` in the paired driver
+to measure the table-only change separately.
+
 On compatible AVX-512 VPOPCNTDQ systems, loading a model also packs the same
 binary weights in 128-row tiles. At each projection, the kernel builds all
 16 subset sums of each four quantized activations. A nibble of weights selects
