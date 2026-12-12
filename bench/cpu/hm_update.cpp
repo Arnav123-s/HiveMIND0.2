@@ -81,12 +81,16 @@ HM_AVX_TARGET void project(const float* x, const float* w, float* y,
                            int m, int n, int k, int threads,
                            const uint8_t* raw = nullptr, const float* alpha = nullptr,
                            const float* beta = nullptr) {
-#pragma omp parallel for num_threads(threads) schedule(static)
+    // Schedule disjoint output tiles. A slow worker cannot stall an entire
+    // column stripe and each dot retains its original panel order.
+    constexpr int rows = 256;
+#pragma omp parallel for num_threads(threads) collapse(2) schedule(dynamic, 1)
+    for (int first = 0; first < m; first += rows)
     for (int i = 0; i < n; i += width) {
         alignas(64) float cache[panel * width];
         for (int j = 0; j < k; j += panel) {
             if constexpr (binary) expand(raw+(i*k+j)/8, alpha+i, beta+i, k, cache);
-            for (int r = 0; r < m; r += 8) {
+            for (int r = first; r < m && r < first + rows; r += 8) {
                 const float* a = x + r*k + j;
                 const float* b = binary ? cache : w + i*k + j*width;
                 __m512 c[8][3] = {};

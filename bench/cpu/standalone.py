@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +24,12 @@ def limit_process(request=DEFAULT_CAP):
     if vm >= cap:
         raise MemoryError("RAM cap exceeded by process")
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+    # Torch's import graph is long lived. On fresh CPython workers the
+    # default nursery can trigger a full graph scan during the first learn.
+    # Keep automatic collection and inherited generation ratios intact.
+    threshold, *older = gc.get_threshold()
+    if 0 < threshold < 4096:
+        gc.set_threshold(4096, *older)
     return cap
 
 

@@ -15,9 +15,14 @@ HERE = Path(__file__).resolve().parent
 
 
 def test_worker_limit():
-    code = """import json, resource
+    code = """import gc, json, resource
 from standalone import limit_process
+gc.set_threshold(700, 12, 13)
 limit_process(11_000_000_000)
+assert gc.isenabled() and gc.get_threshold() == (4096, 12, 13)
+gc.set_threshold(5000, 12, 13)
+limit_process()
+assert gc.get_threshold() == (5000, 12, 13)
 print(json.dumps(resource.getrlimit(resource.RLIMIT_AS)))
 try:
     limit_process(1)

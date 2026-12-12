@@ -111,7 +111,11 @@ class Block(nn.Module):
             q, k = apply_rotary(q, *rope), apply_rotary(k, *rope)
         h = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         x = x + linear(self.proj, h.transpose(1, 2).reshape(B, T, d))
-        return x + linear(self.fc2, F.gelu(linear(self.fc1, self.ln2(x))))
+        hidden = linear(self.fc1, self.ln2(x))
+        # During packed, frozen forwards the FC1 output has no other reader.
+        if project is not None and not torch.is_grad_enabled():
+            return x + linear(self.fc2, F.gelu(hidden, out=hidden))
+        return x + linear(self.fc2, F.gelu(hidden))
 
 
 class Tiny(nn.Module):
