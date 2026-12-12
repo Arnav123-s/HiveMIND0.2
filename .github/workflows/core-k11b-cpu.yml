@@ -9,7 +9,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   all-seeds-matched-blocks:
@@ -66,6 +66,32 @@ jobs:
                       cost = entry['cost'][arm]
                       print(f"| {seed} | {arm} | {cost['wall']} | {cost['memory']} | {cost['peak_host_bytes']} |", file=summary)
           PY
+      - name: Publish CPU receipt to k11b-receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          folder="${GITHUB_RUN_ID}-$(date -u +%Y%m%dT%H%M%SZ)"
+          cd "$(mktemp -d)"
+          git init -b k11b-receipts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config credential.helper '!gh auth git-credential'
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          existing=$(git ls-remote --heads origin refs/heads/k11b-receipts)
+          if [[ -n "$existing" ]]; then
+            git pull --ff-only --depth=1 origin k11b-receipts
+          fi
+          mkdir "$folder"
+          cp -a /tmp/k11b-cpu-receipt/. "$folder/"
+          git add -f -- "$folder"
+          git commit -m "Publish K11b CPU receipt $folder"
+          if ! git push origin HEAD:refs/heads/k11b-receipts; then
+            # Another run may have published while we were committing.
+            git pull --rebase origin k11b-receipts
+            git push origin HEAD:refs/heads/k11b-receipts
+          fi
+          echo "[CPU receipt files]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/k11b-receipts/$folder)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
