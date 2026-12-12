@@ -151,7 +151,7 @@ def check_seed(directory, seed, worker, archive, *, pilot):
     }
 
 
-def check_phase(directory, seed, arm, streams, shared, pilot):
+def check_phase(directory, seed, arm, streams, shared, pilot, *, probe_keys=None):
     """Consume the exact event sequence, including the short timing-only B prefix."""
     short = pilot and arm in "RLF"
     tick, flips = (0, 0) if arm == "A" else (400, shared["flips"])
@@ -200,6 +200,9 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
         )
 
     def probe(key, stage=None):
+        # K19 target-only controls reuse the complete K14 tape audit.
+        if probe_keys is not None and key not in probe_keys:
+            return
         row = event("probe")
         require(row["key"] == key and key not in probes, "panel order")
         check_state(row["state"], stage)
@@ -306,7 +309,10 @@ def check_phase(directory, seed, arm, streams, shared, pilot):
             "prep_ns": prep,
         }
     if not short:
-        result = metrics(probes)
+        if probe_keys is not None:
+            require(probes.keys() == shared["probes"].keys() | set(probe_keys),
+                    "control panel coverage")
+        result = metrics(probes) if probe_keys is None else {}
         # B-D excludes A preparation entirely. The end-to-end charge
         # includes it once for each replay arm, and A's mask for L.
         total = (
