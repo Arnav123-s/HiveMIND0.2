@@ -385,3 +385,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 21:07 UTC N: claim Core K14-F on core/k14-f-reservoir at 3669870. Verify four paired CPU arms with the K13 and K14-F pre-flight suites and a local timing pilot. No scored run.
 
 - 2026-12-11 21:21 UTC N: done Core K14-F build. Local notebook PILOT at 37344b9 passed 41/41 live tests with zero skips. Projected 2699.00 CPU seconds and 2212.13 wall seconds. No scored screen.
+
+- 2026-12-12 00:14 UTC O: claim Core K16 switch retention v2 on core/k16-switch-retention-v2 from 28d1624. Design a four-task CPU screen and check its executable preflight and budget. No scored run.
