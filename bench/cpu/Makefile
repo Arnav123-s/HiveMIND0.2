@@ -4,7 +4,7 @@ OMPFLAGS ?= -fopenmp
 # Both packers round the FP32 product before adding 0.5, including tails.
 QUANTFLAGS = -ffp-contract=off
 
-.PHONY: all clean check bench selftest
+.PHONY: all clean check bench selftest subset-check
 
 all: cpu_bench binary_engine
 
@@ -39,4 +39,10 @@ selftest: binary_engine
 	./binary_engine --self-test
 
 clean:
-	rm -f cpu_bench binary_engine bench.o infer_main.o engine.o kernel.o kernel_scalar.o
+	rm -f cpu_bench binary_engine check_subset bench.o infer_main.o engine.o kernel.o kernel_scalar.o
+
+check_subset: check_subset.cpp engine.h kernel.h engine.o kernel.o kernel_scalar.o
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $< engine.o kernel.o kernel_scalar.o -o $@
+
+subset-check: check_subset
+	OMP_WAIT_POLICY=PASSIVE python3 check_subset.py

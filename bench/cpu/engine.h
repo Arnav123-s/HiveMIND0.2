@@ -19,6 +19,7 @@ struct LayerNormParams {
 struct BinaryLinearLayer {
     std::size_t out_features = 0; // N
     std::size_t in_features = 0;  // K
+    std::vector<std::uint32_t> decode_words; // tiled 32-bit indices for subset sums
     Words packed_b;               // PR #36 NR=5, KB=512 packed {0,1} weights
     std::vector<std::uint32_t> row_popcnt; // [N] sum_c B[r, c]
     std::vector<float> alpha;     // [N] per-row scale
@@ -43,6 +44,7 @@ struct EngineConfig {
     int bitplanes = 16; // 1..24 bit-planes for {0,1} binary GEMM decomposition
     int num_threads = 1;
     ExecBackend backend = ExecBackend::Auto;
+    bool subset_sum = true; // decode only, subject to backend, shape and overflow checks
 };
 
 class BinaryTransformerEngine {
@@ -71,10 +73,12 @@ public:
                         double* total_nll_out = nullptr, std::string* logits_sha = nullptr);
 
     const EngineConfig& config() const { return cfg_; }
+    bool using_subset_sum() const;
     bool using_avx512() const { return active_avx512_; }
     const std::string& packed_sha256() const { return packed_sha256_; }
 
 private:
+    void qlinear_decode(const BinaryLinearLayer& layer, const float* x, float* y);
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,
                          std::size_t m, float* y);
     void layernorm_forward(const LayerNormParams& ln, const float* x,
@@ -98,6 +102,7 @@ private:
     // Preallocated scratch workspaces (zero heap allocations during inference)
     static constexpr std::size_t MAX_CHUNK_M = 32;
     static constexpr int MAX_BITPLANES = 24;
+    std::vector<std::uint32_t> ws_tables_;
     Words ws_packed_a_;
     std::vector<std::uint32_t> ws_gemm_c_;
     std::vector<TokenQuantMeta> ws_meta_;
