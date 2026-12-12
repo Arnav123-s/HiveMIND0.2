@@ -1,5 +1,7 @@
 """End-to-end checks of the K24 evaluator and unscored pilot boundary."""
+import json
 import math
+from pathlib import Path
 
 import pytest
 import torch
@@ -28,7 +30,7 @@ def arms():
 
 
 def test_cycled_order():
-    assert len(SEEDS) == 16 and set(SEEDS) == set(range(3101, 3117))
+    assert SEEDS == tuple(range(3101, 3113))
     for i, seed in enumerate(SEEDS):
         assert sorted(order(seed)) == sorted("STMRH")
         assert "".join(c for c in order(seed) if c in "STH") == "STH THS HST HTS TSH SHT".split()[i%6]
@@ -52,11 +54,29 @@ def test_plasticity_and_retention_use_every_control(arms):
     for i, c in enumerate("SMRH", 1):
         arms[c]["scores"]["BB"]["bpb"] -= .1*i
         arms[c]["scores"]["BA"]["bpb"] += .2*i
+        arms[c]["scores"]["return32"]["bpb"] += .04*i
     effects = stats.pair(3101, arms, pilot=False)["effects"]
     assert effects.keys() == stats.LINES.keys()
+    assert effects["forgetting_R"] == pytest.approx(.6)
     for i, c in enumerate("SMRH", 1):
         assert effects[f"BB_bpb_{c}"] == pytest.approx(-.1*i)
         assert effects[f"BA_{c}"] == pytest.approx(.2*i)
+        if c in "RHS":
+            assert effects[f"return32_{c}"] == pytest.approx(.04*i)
+            assert effects[f"recovery_{c}"] == pytest.approx(-.19*i)
+
+
+@pytest.mark.parametrize("fault", ["seam", "bins", "AA"])
+def test_reject_pre_seam_reset_divergence(arms, fault):
+    r = arms["R"]
+    if fault == "seam":
+        r["seam"] = "0" * 64
+    elif fault == "bins":
+        r["bins"][15]["loss"] += .01
+    else:
+        r["scores"]["AA"]["bpb"] += .01
+    with pytest.raises(ValueError, match="pre-seam divergence in R"):
+        stats.pair(3101, arms, pilot=False)
 
 
 @pytest.mark.parametrize("fault", ["tape", "init", "seam", "changed", "pid", "fast_rng", "slow_rng",
@@ -83,13 +103,36 @@ def test_training_only_pilot_projection_and_refusal(arms):
     row = stats.pair(3101, arms, pilot=True)
     assert "effects" not in row
     estimate = project(row, arms, 150, 175)
-    assert estimate["eligible"] and estimate["projected_cpu_s"] == pytest.approx(2816.)
+    assert estimate["eligible"] and estimate["projected_cpu_s"] == pytest.approx(2156.)
     assert estimate["arm_budget_s"]["R"] == pytest.approx(40.5)
-    assert not project(row, arms, 200, 220)["eligible"]
+    assert not project(row, arms, 250, 265)["eligible"]
     arms["M"]["first64_cpu_s"] = 9
     assert not project(row, arms, 150, 175)["eligible"]
     row["timing"]["T"]["B"] = 58
     assert "training B exceeds 1.15x" in project(row, arms, 150, 175)["blocked"]
+
+
+def test_measured_pilot_screen_cost_training_overhead_and_ram():
+    # Replay measured clocks under the registered plan, independent of pilot scores.
+    receipts = Path(__file__).resolve().parents[1] / "results/k24-signed-evidence-retention"
+    report = json.loads((receipts / "report.json").read_text())
+    arms = json.loads((receipts / "pilot-arms.json").read_text())
+    pilot, job = report["pilot"], report["job"]
+    assert report["mode"] == "PILOT" and set(arms) == set(ARMS)
+    timing, peak = {}, {}
+    for c, arm in arms.items():
+        assert arm["pilot"] and arm["seed"] == SEEDS[0]
+        a, b, probe = arm["train_ns"]
+        timing[c] = dict(AB=a+b, B=b, total=a+b+probe, forward=arm["forward_ns"])
+        peak[c] = arm["meter"]["peak_bytes"]
+    row = dict(seed=SEEDS[0], timing=timing, peak=peak)
+    estimate = project(row, arms, pilot["pilot_cpu_s"], pilot["incurred_cpu_s"])
+    assert 0 < estimate["projected_cpu_h"] <= 1.00
+    assert estimate["projected_cpu_s"] <= 3540  # retain the shutdown reserve
+    for clock in ("AB", "B", "total"):
+        assert 0 < estimate["ratios"][clock] <= 1.15
+    assert 0 < max(peak.values()) <= job["peak_bytes"] < 10_000_000_000
+    assert job["swap_bytes"] == 0 and estimate["eligible"], estimate["blocked"]
 
 
 def test_all_targets_including_cold_starts_without_label_input():

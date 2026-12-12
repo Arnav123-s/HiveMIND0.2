@@ -14,7 +14,7 @@ from .stats import costs, decide, pair
 
 HERE = Path(__file__).resolve().parent
 TESTS = Path("tests")
-EXPECTED = {"vote": 19, "meter": 9, "data": 9, "causality": 4, "stats": 43, "runner": 19}
+EXPECTED = {"vote": 19, "meter": 9, "data": 10, "causality": 4, "stats": 53, "runner": 23}
 
 
 def write(path, obj):

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from training.experiments.k24 import data
+from training.experiments.k24 import data, worker
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +35,31 @@ def test_verified_k14_books_and_panel_digests(archive):
     for pilot, digests in expected.items():
         panels = data.panels(books, pilot=pilot)
         assert [sha256(p.numpy().astype("u1").tobytes()).hexdigest() for p in panels] == digests
+
+
+def test_book_one_treatment_and_reset_bit_exact_through_seam(archive):
+    books = data.load_books(archive)
+    a, _ = data.panels(books, pilot=True)
+    traces, snapshots, first_b = {}, {}, {}
+    with torch.random.fork_rng(devices=[]):
+        for arm in "TR":
+            torch.manual_seed(3101)
+            vote = worker.make_vote(worker.train.Tiny(3, 64, heads=4), 3101, arm)
+            traces[arm] = []
+            for rows in data.batches(books[0], 0, 256):
+                assert not vote.reset
+                loss = worker.update(vote, rows)
+                traces[arm].append((loss, worker.state(vote)))
+            assert vote.step_n == 256 and vote.flips > 0
+            snapshots[arm] = worker.digest(vote.state_dict())
+            recorded = worker.seam(vote, arm, 3101, a)
+            assert recorded["seam"] == traces[arm][-1][1] == worker.state(vote)
+            assert vote.reset == (arm == "R")
+            worker.update(vote, next(data.batches(books[1], 0, 1)))
+            first_b[arm] = worker.state(vote)
+    assert snapshots["T"] == snapshots["R"]
+    assert traces["T"] == traces["R"]
+    assert first_b["T"] != first_b["R"]
 
 
 def test_reject_changed_archive_byte(archive, tmp_path):

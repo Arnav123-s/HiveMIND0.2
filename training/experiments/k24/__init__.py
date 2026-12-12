@@ -1,6 +1,6 @@
 """K24 signed evidence screen. Keep the supervising process free of Torch."""
 
-SEEDS = tuple(range(3101, 3117))
+SEEDS = tuple(range(3101, 3113))  # Two complete cycles of the six S/T/H orders.
 CONTROLS = "SMRH"
 ARMS = "STMRH"
 PROBE = (8, 16, 24, 32)

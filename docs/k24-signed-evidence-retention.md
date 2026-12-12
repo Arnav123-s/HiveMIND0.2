@@ -38,10 +38,10 @@ The extra array uses 294,912 bytes for 147,456 switches and would use 169,869,31
 | S · stock | Ordinary BiVote, one counter. Reference for quality, timing and memory. |
 | T · treatment | Full update above. Slow evidence survives a fast reset. |
 | M · matched damping | Compute and store the same slow proposal and draw the same random stream. Use u − f/128 on the fast path. Isolate the change in fast damping without signed feedback. |
-| R · reset on flip | Same as T except set the newly computed q to zero precisely where a bit changed, throughout A, B and return. |
+| R · reset on flip | Identical to T through A. Record the full state after AA and AB, then enable reset without clearing q. Throughout B and return, zero the new q only where a bit changed. |
 | H · shuffled sham | Identical to T through A. Once after A, permute q within matrix, row, current bit and sign(f), with separate negative, zero and positive groups. Use NumPy default_rng(seed + 50000). |
 
-Verify initial model, optimizer, votes, CPU and fast RNG, panel, target tape and final fast RNG hashes across arms. Check slow RNG alignment among M, R, H and T. T and H must have identical pre-shuffle training bins, scores and full state. At least 25% of q entries must change. Require unchanged common state and bit-exact immediate logits on two rows. Verify stratum multisets in preflight. Only H receives this evaluator intervention.
+Verify initial model, optimizer, votes, CPU and fast RNG, panel, target tape and final fast RNG hashes across arms. Check slow RNG alignment among M, R, H and T. Reject any mismatch among T, R and H in all 16 A training bins, A240, AA, AB or the full state hash before intervention. Preflight also compares T and R after every A update and checks that they first diverge on the first B update for seed 3101. For H, at least 25% of q entries must change. Require unchanged common state and bit-exact immediate logits on two rows. Verify stratum multisets in preflight.
 
 ## Data, clock and measurements
 
@@ -60,25 +60,25 @@ Score 64 disjoint 513-byte rows per book starting at 408005 with stride 513. Pre
 
 ## Decision frozen before any held-out run
 
-Use all 16 paired seeds, 3101–3116 in order. The S/T/H subsequence cycles STH, THS, HST, HTS, TSH, SHT. At zero-based seed index i insert M at i mod 4, then R at (i + 2) mod 5. Each arm starts from scratch in a fresh process.
+Use all 12 paired seeds, 3101–3112 in order. This trims 16 pairs to two complete cycles of the six S/T/H orders and reduces statistical precision. The S/T/H subsequence cycles STH, THS, HST, HTS, TSH, SHT. At zero-based seed index i insert M at i mod 4, then R at (i + 2) mod 5. Each arm starts from scratch in a fresh process.
 
 **Validity comes first.** Require all checks, intact costs and evidence, paired finite complete records, identical exposures and no pilot rows. For each seed freeze the stock A predictions wrong at A0 and correct at both A240 and AA. Require ≥128 acquired and ≥32 of these lost at BA, with lost / acquired ≥3% in every seed. Stock must gain ≥0.05 bpb on average on each of A0 − AA and AB − BB. Define F = BA − AA in bpb per arm. Also require the lower bound of stock F ≥0.030 bpb. Missing evidence, interruption, invalid controls, weak signal or nonfinite data give INCONCLUSIVE before any effect or cost ruling.
 
-For each seed compute G = bpb at BA minus the arithmetic mean of A bpb at return steps 8, 16, 24, 32. A larger G means more progress sooner from that arm's own starting score. A constant score advantage inherited before the return cancels. Also require a better final A score against R so greater headroom alone cannot earn a pass.
+For each seed compute G = bpb at BA minus the arithmetic mean of A bpb at return steps 8, 16, 24, 32. A larger G means more progress sooner from that arm's own starting score. A constant score advantage inherited before the return cancels. Require both faster progress and a better final A score against each of R, H and S so greater headroom alone cannot earn a pass.
 
 | Paired contrast, computed within seed | Lines | Floor |
 |---|---:|---:|
 | BA bpb of S minus T | 1 | +0.030 |
 | BA bpb of each M, R, H minus T | 3 | +0.010 each |
-| F of S minus F of T | 1 | +0.010 |
-| Return-32 A bpb of R minus T | 1 | +0.010 |
-| G of T minus R | 1 | +0.005 |
+| F of each S, R minus F of T | 2 | +0.010 each |
+| Return-32 A bpb of each R, H, S minus T | 3 | +0.010 each |
+| G of T minus G of each R, H, S | 3 | +0.005 each |
 | At AA and BB separately, bpb of each S, M, R, H minus T | 8 | −0.020 each |
 | At AA and BB separately, top-1 of T minus each S, M, R, H | 8 | −0.005 each |
 
-The last 16 lines measure plasticity inside `decide`. A failure on either task against any control can kill the claim. The explicit M arm, return curve, effect sizes for M, R and recovery and per-control accuracy gates are K24 design choices. H and T coincide through AA by construction. Count even these paired checks in the correction. The separate tenfold diagnostic L(0.1 F_S − F_T) ≥0 has no vote.
+The last 16 lines measure plasticity inside `decide`. A failure on either task against any control can kill the claim. R and H coincide with T through AA by construction. Consequently the direct forgetting contrast F_R − F_T equals BA_R − BA_T in exact arithmetic. Keep both gates explicit and count all 28 lines in the correction. The separate tenfold diagnostic L(0.1 F_S − F_T) ≥0 has no vote.
 
-Compute sample SE = SD/4 across paired seeds. L = mean − 1.7530503556925725 SE, one-sided Student t with 15 degrees of freedom and tail .05. U = mean + 3.3541881606416415 SE, tail .05/23. Correct only the union of kill tests. **Every line uses one floor for both directions.** With valid evidence KILL if any U is strictly below its own floor or a measured product limit fails. PASS requires every L at or above that same floor and all costs within limits. Otherwise report INCONCLUSIVE. No alternate weak kill floors, seed deletion, inference from pooled tokens or retuning.
+Compute sample SE = SD/√12 across paired seeds. L = mean − 1.795884818704044 SE, one-sided Student t with 11 degrees of freedom and tail .05. U = mean + 3.6886695713736377 SE, tail .05/28. Correct only the union of kill tests. **Every line uses one floor for both directions.** With valid evidence KILL if any U is strictly below its own floor or a measured product limit fails. PASS requires every L at or above that same floor and all costs within limits. Otherwise report INCONCLUSIVE. No alternate weak kill floors, seed deletion, inference from pooled tokens or retuning.
 
 ## Resource accounting and operation
 
@@ -93,12 +93,12 @@ Pin serial processes to one CPU, one thread, zero GPU. Use the Linux process tre
 
 Sum integer wall nanoseconds for training from data staging and loss through the completed optimizer and bit update, including all counter work. Require summed T/S ≤1.15 on A+B, B alone and all 448 steps separately. Time 32 full single-row 512-byte forwards after four warmups, and report their ratio. Charge initialization, probes, shuffling, integrity checks, I/O and children to total CPU. Preserve per-arm setup and step timings.
 
-For each arm require 1.35 × (non-update CPU + 7 × first 64 updates' CPU) ≤65 seconds. Seven blocks include the return probe. Charge at most 420 seconds for setup, preflight and pilot. For all 80 scored arms project incurred CPU + 1.10 × 16 × measured five-arm seed CPU + 1 second for reduction. This uses full trajectories for the aggregate estimate and a separate early timing guard for each variant. Refuse a projection above 3,540 seconds. A pilot cannot establish an efficacy verdict.
+For each arm require 1.35 × (non-update CPU + 7 × first 64 updates' CPU) ≤65 seconds. Seven blocks include the return probe. Charge at most 420 seconds for setup, preflight and pilot. For all 60 scored arms project incurred CPU + 1.10 × 12 × measured five-arm seed CPU + 1 second for reduction. This uses full trajectories for the aggregate estimate and a separate early timing guard for each variant. Refuse a projection above 3,540 seconds. Preflight replays the recorded pilot clocks under the registered plan. SCREEN must also pass its own live pilot. A pilot cannot establish an efficacy verdict.
 
 ## Local sizing record · 12 December 2026 UTC
 
-**Admission blocked on this host.** The five-arm seed required 227.272 CPU seconds. The projected 16-seed job is 252.952 + 1.10 × 16 × 227.272 + 1 = **4,253.94 CPU seconds (1.1816 CPU-hours)**, above 3,540. The first term includes a 15-second prior allowance. No scored screen ran. No seed, control, panel or confidence requirement was removed to fit the budget.
+**Pilot admission passed on this host.** The five-arm seed required 185.942 CPU seconds. The 12-seed projection is 246.203831 + 1.10 × 12 × 185.941538 + 1 = **2,701.63 CPU seconds (0.750453 CPU-hours)**. This includes a 15-second prior allowance. Even with the full shutdown reserve the total is 0.767120 CPU-hours. No scored screen ran.
 
-The [pilot](../results/k24-signed-evidence-retention/report.json) ran on AMD EPYC 9V74 with Python 3.13.5 and Torch 2.15.0+cpu on logical CPU 0. The standalone and supervised preflights each passed 103/103 with zero skips. The five serial workers ran 2,240 updates. Training T/S was **0.9611×** overall (34.369 s versus 35.760 s), 0.9704× through B and 1.0267× on B alone. The observed forward ratio was 0.7131×. Both arms have the same forward graph. These single-seed timings include host variability. A speedup remains unproven. The largest arm estimate was 62.86 CPU seconds. Peak job RSS was 421,466,112 bytes with zero swap.
+The [pilot](../results/k24-signed-evidence-retention/report.json) ran on AMD EPYC 9V74 with Python 3.13.5 and Torch 2.15.0+cpu on logical CPU 3. The standalone and supervised preflights each passed 118/118 with zero skips. The five serial workers ran 2,240 updates. Training T/S was **0.9558×** overall (27.868 s versus 29.156 s), 0.9569× through B and 0.9742× on B alone. The observed forward ratio was 0.9985×. Both arms have the same forward graph. These single-seed timings include host variability. A speedup remains unproven. The largest arm estimate was 51.10 CPU seconds. Peak job RSS was 376,049,664 bytes with zero swap.
 
-H changed 94.39% of its slow entries at the seam. All five workers reached every return checkpoint. The signed rule, attribution controls and decision logic have passed preflight. This measurement provides no evidence for or against the retention hypothesis.
+T, R and H recorded 118,115 flips each through A and identical seam hashes. H then changed 94.39% of its slow entries. All five workers reached every return checkpoint. This measurement provides no evidence for or against the retention hypothesis.

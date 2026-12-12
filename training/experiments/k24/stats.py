@@ -5,13 +5,16 @@ from statistics import mean, stdev
 from . import ARMS, CONTROLS, PROBE, SEEDS, TARGETS, require
 from .meter import BYTE_LIMIT, CPU_LIMIT
 
+RELEARNING = "RHS"
 RETENTION = {**{f"BA_{c}": .030 if c == "S" else .010 for c in CONTROLS},
-             "forgetting_S": .010, "return32_R": .010, "recovery_R": .005}
+             "forgetting_S": .010, "forgetting_R": .010,
+             **{f"return32_{c}": .010 for c in RELEARNING},
+             **{f"recovery_{c}": .005 for c in RELEARNING}}
 PLASTICITY = {f"{cell}_{metric}_{c}": floor for c in CONTROLS
               for cell in ("AA", "BB") for metric, floor in (("bpb", -.020), ("top1", -.005))}
 LINES = {**RETENTION, **PLASTICITY}
-# Student t(15) inverse survival probabilities .05 and .05/23. Only KILL is a union.
-LOWER_T, UPPER_T = 1.7530503556925725, 3.3541881606416415
+# Student t(11) inverse survival probabilities .05 and .05/28. Only KILL is a union.
+LOWER_T, UPPER_T = 1.795884818704044, 3.6886695713736377
 CELLS = {"A0", "B0", "A240", "AA", "AB", "BA", "BB"} | {f"return{i}" for i in PROBE}
 
 
@@ -40,8 +43,7 @@ def pair(seed, arms, *, pilot):
     for key in ("init", "panels", "tape", "fast_rng", "torch"):
         require(len({x[key] for x in arms.values()}) == 1, f"mismatched {key}")
     require(len({arms[c]["slow_rng"] for c in "TMRH"}) == 1, "slow RNG drift")
-    require(arms["H"]["seam"] == arms["T"]["seam"] and .25 <= arms["H"]["changed"] <= 1,
-            "invalid shuffle")
+    require(.25 <= arms["H"]["changed"] <= 1, "invalid shuffle")
     scores, timing, peak = {}, {}, {}
     for c, x in arms.items():
         require(x["seed"] == seed and x["pilot"] is pilot and x["arm"] == c, "mixed inputs")
@@ -64,19 +66,24 @@ def pair(seed, arms, *, pilot):
         require(all(type(v) is int and v > 0 for v in (a, b, probe, x["forward_ns"], x["setup_ns"])),
                 "invalid timer")
         timing[c] = dict(AB=a+b, B=b, total=a+b+probe, forward=x["forward_ns"])
-    require(all(scores["T"][k] == scores["H"][k] for k in ("A240", "AA", "AB")) and
-            arms["T"]["bins"][:16] == arms["H"]["bins"][:16], "pre-shuffle divergence")
+    for c in "RH":
+        require(arms[c]["seam"] == arms["T"]["seam"] and
+                arms[c]["bins"][:16] == arms["T"]["bins"][:16] and
+                all(scores[c][k] == scores["T"][k] for k in ("A240", "AA", "AB")),
+                f"pre-seam divergence in {c}")
     row = dict(seed=seed, pilot=pilot, timing=timing, peak=peak)
     if pilot:
         return row  # Never reduce pilot panels into efficacy evidence.
 
-    s, t, r = (scores[c] for c in "STR")
+    s, t = scores["S"], scores["T"]
     cohort = ~hits(s["A0"]) & hits(s["A240"]) & hits(s["AA"])
     f = {c: p["BA"]["bpb"] - p["AA"]["bpb"] for c, p in scores.items()}
     effects = {f"BA_{c}": scores[c]["BA"]["bpb"] - t["BA"]["bpb"] for c in CONTROLS}
-    effects.update(forgetting_S=f["S"] - f["T"],
-                   return32_R=r["return32"]["bpb"] - t["return32"]["bpb"],
-                   recovery_R=recovery(t) - recovery(r))
+    effects.update(forgetting_S=f["S"] - f["T"], forgetting_R=f["R"] - f["T"])
+    progress = recovery(t)
+    for c in RELEARNING:
+        effects[f"return32_{c}"] = scores[c]["return32"]["bpb"] - t["return32"]["bpb"]
+        effects[f"recovery_{c}"] = progress - recovery(scores[c])
     for c in CONTROLS:
         for k in ("AA", "BB"):
             effects[f"{k}_bpb_{c}"] = scores[c][k]["bpb"] - t[k]["bpb"]
@@ -109,7 +116,7 @@ def bounds(values):
 
 
 def validate(rows, job):
-    require(tuple(row["seed"] for row in rows) == SEEDS and len(LINES) == 23, "incomplete seed sequence")
+    require(tuple(row["seed"] for row in rows) == SEEDS and len(LINES) == 28, "incomplete seed sequence")
     require(job["swap_bytes"] == 0 and type(job["peak_bytes"]) is int and job["peak_bytes"] > 0
             and finite(job["cpu_s"]) and 0 < job["cpu_s"] < CPU_LIMIT, "invalid job meter")
     for row in rows:

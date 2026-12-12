@@ -84,6 +84,30 @@ def update(vote, rows):
     return loss.detach().item()
 
 
+def make_vote(model, seed, arm):
+    if arm == "S":
+        return train.BiVote(model, fast=True, seed=seed)
+    # R and H train exactly as T until the evaluator records the end of A.
+    return SignedVote(model, seed, matched=arm == "M")
+
+
+def seam(vote, arm, seed, a):
+    require(vote.step_n == STEPS[0], "misplaced seam")
+    evidence = dict(seam=state(vote))
+    if arm == "R":
+        # Leave q intact. Only actual crossings from the first B update clear it.
+        vote.reset = True
+    elif arm == "H":
+        before = state(vote, common=True)
+        with torch.no_grad():
+            logits = vote.model(a[:2, :-1])
+            evidence["changed"] = vote.shuffle(seed)
+            require(evidence["changed"] >= .25, "weak shuffle")
+            require(torch.equal(logits, vote.model(a[:2, :-1])), "shuffle changed logits")
+        require(before == state(vote, common=True), "shuffle changed common state")
+    return evidence
+
+
 def run(seed, arm, archive, *, pilot):
     require(seed in SEEDS and arm in tuple(ARMS), "unregistered arm")
     torch.set_num_threads(1)
@@ -95,8 +119,7 @@ def run(seed, arm, archive, *, pilot):
     torch.manual_seed(seed)
     model = train.Tiny(3, 64, heads=4)
     start = time.perf_counter_ns()
-    vote = (train.BiVote(model, fast=True, seed=seed) if arm == "S" else
-            SignedVote(model, seed, reset=arm == "R", matched=arm == "M"))
+    vote = make_vote(model, seed, arm)
     setup_ns = time.perf_counter_ns() - start
     scores, bins, clocks = {}, [], []
     output = dict(seed=seed, arm=arm, pilot=pilot, pid=os.getpid(), torch=str(torch.__version__),
@@ -142,16 +165,7 @@ def run(seed, arm, archive, *, pilot):
         clocks.append(elapsed)
         if phase == 0:
             probe(AA=a, AB=b)
-            output["seam"] = state(vote)
-            if arm == "H":
-                before = state(vote, common=True)
-                with torch.no_grad():
-                    logits = model(a[:2, :-1])
-                    output["changed"] = vote.shuffle(seed)
-                    require(output["changed"] >= .25, "weak shuffle")
-                    require(torch.equal(logits, model(a[:2, :-1])), "shuffle changed logits")
-                require(before == state(vote, common=True), "shuffle changed common state")
-                require(vote.step_n == 256, "misplaced shuffle")
+            output.update(seam(vote, arm, seed, a))
         elif phase == 1:
             probe(BA=a, BB=b)
     require(vote.step_n == sum(STEPS) and vote.flips > 0, "incomplete training")
