@@ -62,13 +62,18 @@ python -m pytest -q "$C/test_standalone.py" "$C/test_persistence.py"
 python "$C/standalone_startup.py" "$P3B" "$R/startup.json" --cpus 0 2 4 1
 taskset -c 0,1,2,4 python "$C/p3b_gate.py" "$P3B" "$R/p3b.json" --jobs 4 \
     --baseline results/speed/w11/d5fb8f1-scalar.json
-export MKL_NUM_THREADS=4 OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
+export MKL_CBWR=AVX2 MKL_NUM_THREADS=4 OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
 taskset -c 0,1,2,4 python "$C/standalone_loop.py" "$P3B" "$R/loop.json"
 taskset -c 0,1,2,4 python "$C/bench_persistence.py" "$P3B" "$R/run" \
     --standalone --sessions 100 --threads 4 --source-tree "$R/sources"
 cp "$R/run/"*.json "$R/"
 python "$C/standalone_verdict.py" "$R"
 ```
+
+On the verification Xeon, `MKL_CBWR=AVX2` gives the FP32 reference the
+same reduction order as W10's packed AVX-512 kernel. This setting applies
+only to MKL. Keep it consistent across learning sessions. W10 verifies
+the layout at runtime and falls back to dense projections on mismatch.
 
 The [W9b protocol](S-W9b.md) fixes stream selection, 256-block FP32 scoring
 and timing. The cycle spans thread setup, stream and checkpoint checks,
