@@ -35,7 +35,8 @@ def run(export, cpus, repeats=5, tokens=256):
                 "worker_limit", "decode_backend", "threads_used", "prefill_backend",
                 "prefill_threads", "autotune_seconds", "autotune_probes",
                 "load_seconds_including_tune", "ram_cap_bytes", "reserved_bytes",
-                "peak_rss_mib")})
+                "workspace_bytes", "workspace_alignment", "workspace_aligned",
+                "decode_subset_sum", "peak_rss_mib")})
         vector = info["has_avx512_vpopcntdq"]
         ram = check_memory(common, cpus[:max(CORES)])
         sweeps = [sweep(common, cpus, n, repeats, tokens, available(info)) for n in CORES]
@@ -48,8 +49,8 @@ def run(export, cpus, repeats=5, tokens=256):
     scores = [r["scores"][w] for r in sweeps for w in ("decode", "prefill")]
     gates = dict(isa_exact=len(available(info)) > 1 and exact, autotune=cold < 2 and load < 2,
                  throughput=all(r["passed"] for r in sweeps), ram=ram["passed"],
-                 peak_rss=peak * 2**20 < 2e9)
-    return dict(cpu=info["cpu_model"], hashes=HASHES, avx512=vector, starts=starts,
+                 peak_rss=peak <= 600)
+    return dict(cpu=info["cpu_model"], backends=available(info), hashes=HASHES, avx512=vector, starts=starts,
                 decode_tokens=tokens, prefill_tokens=512, repeats=repeats, sweeps=sweeps,
                 min_auto_ratio=min(s["ratio"] for s in scores),
                 min_choice_ratio=min(min(s["choice_ratios"]) for s in scores),

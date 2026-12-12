@@ -278,9 +278,9 @@ void BinaryTransformerEngine::probe(Choice choice, bool prefill) {
     activate(choice);
     budget_.check();
     if (!prefill) {
-        // A representative cached step (midpoint of the 128-token benchmark).
+        // A representative cached step (midpoint of the 256-token benchmark).
         // Suppress writes so retuning cannot invalidate a live prefix.
-        decode(84, std::min<std::size_t>(64, cfg_.ctx - 1), ws_logits_.data(), false);
+        decode(84, std::min<std::size_t>(128, cfg_.ctx - 1), ws_logits_.data(), false);
         return;
     }
     // One full chunk of all four projection shapes, including reconstruction.

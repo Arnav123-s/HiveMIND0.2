@@ -14,6 +14,7 @@ struct CpuLimits {
     int workers = 1;
     std::string affinity;
     bool avx512 = false;
+    int private_workers = 0; // distinct L2 groups if some cores share and others do not
 };
 
 CpuLimits detect_cpu();

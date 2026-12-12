@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
+#include <map>
 #include <omp.h>
 #include <set>
 #include <sstream>
@@ -105,15 +106,26 @@ CpuLimits detect_cpu() {
     cpu_set_t allowed;
     if (!sched_getaffinity(0, sizeof(allowed), &allowed)) {
         std::set<std::string> cores;
+        std::map<std::string, int> l2;
+        bool complete = true;
         for (int i = 0; i < CPU_SETSIZE; ++i) {
             if (!CPU_ISSET(i, &allowed)) continue;
             const auto id = std::to_string(i);
             cpu.affinity += id + ",";
             const auto siblings = line("/sys/devices/system/cpu/cpu" + id +
                                        "/topology/thread_siblings_list");
-            cores.insert(siblings.empty() ? "cpu" + id : siblings);
+            if (!cores.insert(siblings.empty() ? "cpu" + id : siblings).second) continue;
+            const auto cache = "/sys/devices/system/cpu/cpu" + id + "/cache/index2/";
+            const auto group = line(cache + "shared_cpu_list");
+            complete &= !group.empty() && line(cache + "level") == "2";
+            ++l2[group];
         }
         cpu.physical = std::max(1, static_cast<int>(cores.size()));
+        // With asymmetric sharing, even static tiles wait on the slowest
+        // sibling pair at every projection. Try one worker per L2 first.
+        if (complete && l2.size() > 1 && std::any_of(l2.begin(), l2.end(),
+                [&](const auto& entry) { return entry.second != l2.begin()->second; }))
+            cpu.private_workers = static_cast<int>(l2.size());
     }
 #endif
     cpu.workers = std::min({cpu.physical, omp_get_max_threads(), omp_get_thread_limit()});
@@ -188,7 +200,8 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     static std::mutex mutex;
     static std::string last_key;
     static DevicePlan last;
-    const auto key = cpu.affinity + "/" + std::to_string(cpu.workers) + "/" +
+    const int limit = cpu.private_workers ? std::min(cpu.workers, cpu.private_workers) : cpu.workers;
+    const auto key = std::to_string(limit) + "/" + cpu.affinity + "/" + std::to_string(cpu.workers) + "/" +
         std::to_string(cpu.avx512) + "/" + std::to_string(int(request)) + "/" + workload;
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -211,59 +224,63 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     for (auto backend : {ExecBackend::AVX512, ExecBackend::AVX2, ExecBackend::NEON, ExecBackend::Scalar}) {
         if (backend != request && request != ExecBackend::Auto) continue;
         if (!backend_available(backend) || (backend == ExecBackend::AVX512 && !cpu.avx512)) continue;
-        for (int threads : candidates(cpu.workers))
+        for (int threads : candidates(limit))
             for (bool prefill : {true, false})
                 trials.push_back({{threads, backend}, prefill, {}});
     }
 
     DevicePlan result;
     result.prefill = result.decode = {1, primary};
-    // Warm each OpenMP team outside the measurement. Repeatedly shrinking
-    // and regrowing it inside timed intervals penalizes the wider teams.
+    // Compare elapsed time for complete intervals, including scheduler and
+    // barrier costs. A lower quartile of individual probes overvalues teams
+    // which are occasionally fast but stall on sustained work.
     using Milliseconds = std::chrono::milliseconds;
-    const auto deadline = start + Milliseconds(1550);
+    const auto deadline = start + Milliseconds(1500);
     auto measure = [&](Trial& t, Milliseconds duration) {
+        if (Clock::now() >= deadline) return;
+        probe(t.choice, t.prefill); // admit/warm each OpenMP team off the clock
+        ++result.probes;
         const auto begin = Clock::now();
-        if (begin >= deadline) return;
         const auto end = std::min(deadline, begin + duration);
+        if (begin >= end) return;
+        int count = 0;
         do {
             probe(t.choice, t.prefill);
-            ++result.probes;
-        } while (Clock::now() < std::min(deadline, begin + duration / 4));
-        for (int i = 0; i < 101; ++i) {
-            const auto t0 = Clock::now();
-            if (t0 >= deadline) break;
-            probe(t.choice, t.prefill);
-            t.times.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
-            ++result.probes;
-            if (Clock::now() >= end) break;
-        }
+            ++count;
+        } while (Clock::now() < end);
+        result.probes += count;
+        t.times.push_back(std::chrono::duration<double>(Clock::now() - begin).count() / count);
         std::sort(t.times.begin(), t.times.end());
     };
     if (trials.size() > 2) {
-        const auto slice = Milliseconds(std::min<std::size_t>(85, 1000 / trials.size()));
+        const auto slice = Milliseconds(std::min<std::size_t>(60, 660 / trials.size()));
         for (auto& t : trials) measure(t, slice);
-
-        // Wall-time samples can include scheduler stalls. The lower quartile
-        // estimates uncontended latency without trusting a single best sample.
-        // For very short series there is too little evidence to discard half.
-        auto latency = [](const Trial* trial) {
-            const auto n = trial->times.size();
-            return trial->times[n < 8 ? n / 2 : n / 4];
+        const auto faster = [](const Trial* a, const Trial* b) {
+            return a->times[a->times.size()/2] < b->times[b->times.size()/2];
         };
-        auto faster = [&](const Trial* a, const Trial* b) { return latency(a) < latency(b); };
         for (bool prefill : {false, true}) {
             std::vector<Trial*> ranked;
-            for (auto& t : trials) {
+            for (auto& t : trials)
                 if (t.prefill == prefill && !t.times.empty()) ranked.push_back(&t);
-            }
             if (ranked.empty()) continue;
             std::stable_sort(ranked.begin(), ranked.end(), faster);
-            // Give both finalists two more separate intervals to recover
-            // from transient contention before locking each workload.
-            if (cpu.workers > 1 && ranked.size() > 1) {
-                for (int i : {0, 1, 0, 1}) measure(*ranked[i], Milliseconds(55));
+            if (ranked.size() > 1) {
+                // Recheck the leaders in reverse order to smooth out startup
+                // transients. Compare medians from complete intervals only.
+                ranked.resize(std::min<std::size_t>(3, ranked.size()));
+                for (int pass = 0; pass < 2; ++pass)
+                    for (auto it = ranked.rbegin(); it != ranked.rend(); ++it)
+                        measure(**it, Milliseconds(40));
                 std::stable_sort(ranked.begin(), ranked.end(), faster);
+                // Prefer a smaller team for essentially tied timings.
+                const auto& best = ranked.front()->times;
+                const auto limit_s = best[best.size()/2] * 1.03;
+                for (auto& candidate : ranked) {
+                    const auto& v = candidate->times;
+                    if (v.size() == 3 && v[1] <= limit_s &&
+                        candidate->choice.threads < ranked.front()->choice.threads)
+                        std::swap(candidate, ranked.front());
+                }
             }
             (prefill ? result.prefill : result.decode) = ranked.front()->choice;
         }

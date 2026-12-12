@@ -46,6 +46,13 @@ int main() {
     cpu.affinity = "2";
     assert(!tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
 
+    CpuLimits uneven{4, 4, "0,1,2,4", false, 3};
+    auto shared = tune(uneven, ExecBackend::Scalar, "shared", [](Choice c, bool) {
+        assert(c.threads <= 3 && c.backend == ExecBackend::Scalar);
+        std::this_thread::sleep_for(std::chrono::milliseconds(4 - c.threads));
+    });
+    assert(shared.prefill.threads == 3 && shared.decode.threads == 3);
+
     assert(RamBudget::ceiling(UINT64_MAX, 0, UINT64_MAX) == 9'500'000'000ULL);
     assert(RamBudget::ceiling(1000, 100, 200) == 250);
     assert(RamBudget::ceiling(1000, 999, UINT64_MAX) == 1000);
