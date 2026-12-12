@@ -2,15 +2,6 @@
 #include <algorithm>
 #include <cstring>
 
-bool cpu_has_avx512_vpopcntdq() {
-#if defined(__x86_64__) || defined(_M_X64)
-    return __builtin_cpu_supports("avx512f") &&
-           __builtin_cpu_supports("avx512vpopcntdq");
-#else
-    return false;
-#endif
-}
-
 // Pure 64-bit SWAR popcount fallback when hardware POPCNT is unavailable.
 static inline std::uint32_t swar_popcnt64(std::uint64_t x) {
     x = x - ((x >> 1) & 0x5555555555555555ULL);
@@ -20,7 +11,10 @@ static inline std::uint32_t swar_popcnt64(std::uint64_t x) {
 }
 
 #if defined(__x86_64__) || defined(_M_X64)
-__attribute__((target("popcnt,no-avx,no-avx2,no-avx512f"), optimize("no-tree-vectorize")))
+__attribute__((target("popcnt,no-avx,no-avx2,no-avx512f")))
+#ifndef __clang__
+__attribute__((optimize("no-tree-vectorize")))
+#endif
 static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t* b,
                                     std::uint32_t* c, std::size_t n,
                                     std::size_t mr, std::size_t nr,
@@ -77,7 +71,9 @@ static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t*
 }
 #endif
 
+#ifndef __clang__
 __attribute__((optimize("no-tree-vectorize")))
+#endif
 static void tile4x5_scalar_swar(const std::uint64_t* a, const std::uint64_t* b,
                                 std::uint32_t* c, std::size_t n,
                                 std::size_t mr, std::size_t nr,

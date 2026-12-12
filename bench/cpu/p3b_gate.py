@@ -1,4 +1,4 @@
-"""Verify the pinned P3b export and measure both CPU paths on the same 130,816 targets."""
+"""Verify the pinned P3b export and compare CPU backends on the same 130,816 targets."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -18,7 +18,9 @@ HASHES = {
     "p3b_fp32_tensors.npz": "e47617067f5ab5dfa9c7277bf500a057b737d8977621e57c0d96dc1960e3a4c3",
     "p3b_eval_slice.bin": "01b4911466cbbd52eeae16865babfc6327d4e71473634f7c506e0134d140b58c",
 }
-REFERENCE = 2.17034
+REFERENCE = 2.170342976457641  # p3b_summary.json, held_bpb_final
+BACKENDS = {"scalar": "scalar_fallback", "avx2": "avx2",
+            "avx512": "avx512_vpopcntdq", "neon": "neon"}
 BLOCKS, SHARD = 256, 8
 
 
@@ -41,13 +43,13 @@ def prepare(export, shared):
             f.write(value.tobytes())
 
 
-def summarize(rows):
+def summarize(rows, backend):
     rows = sorted(rows, key=lambda r: r["held_out_bpb_offset"])
     offsets = [r["held_out_bpb_offset"] for r in rows]
     if offsets != list(range(0, BLOCKS, SHARD)) or any(
         r["held_out_bpb_blocks"] != SHARD or r["packed_sha256"] != HASHES["p3b_packed_weights.bin"]
         or r["bitplanes"] != 16 or len(r["held_out_logits_sha256"]) != 64
-        or r["active_primary_backend"] != rows[0]["active_primary_backend"] for r in rows
+        or r["active_primary_backend"] != BACKENDS[backend] for r in rows
     ):
         raise ValueError("Incomplete or inconsistent P3b evaluation")
     nll = math.fsum(r["held_out_total_nll"] for r in rows)
@@ -64,9 +66,12 @@ def main():
     parser.add_argument("export", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--backends", nargs="+", choices=BACKENDS, default=["scalar", "avx2", "avx512"])
     args = parser.parse_args()
+    backends = args.backends
+    if "scalar" not in backends or len(set(backends)) < 2 or len(set(backends)) != len(backends):
+        parser.error("choose scalar and one or more different SIMD backends")
     engine = Path(__file__).resolve().with_name("binary_engine")
-    backends = ("scalar", "avx512")
     with tempfile.TemporaryDirectory() as tmp:
         shared = Path(tmp) / "shared.bin"
         prepare(args.export, shared)
@@ -87,8 +92,8 @@ def main():
         jobs = [(b, i) for i in range(0, BLOCKS, SHARD) for b in backends]
         with ThreadPoolExecutor(args.jobs) as pool:
             results = list(pool.map(score, jobs))
-    paths = {b: summarize([row for tag, row in results if tag == b]) for b in backends}
-    exact = paths["scalar"]["shards"] == paths["avx512"]["shards"]
+    paths = {b: summarize([row for tag, row in results if tag == b], b) for b in backends}
+    exact = all(path["shards"] == paths["scalar"]["shards"] for path in paths.values())
     report = dict(hashes=HASHES, reference_bpb=REFERENCE, paths=paths, bit_exact=exact)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     if not exact or not all(p["passed"] for p in paths.values()):

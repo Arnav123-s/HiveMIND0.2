@@ -35,16 +35,6 @@ static inline void tile4x5(const std::uint64_t* a, const std::uint64_t* b,
 #undef COLS
 }
 
-void gemm(const Words& a, const Words& b, std::uint32_t* c,
-          std::size_t m, std::size_t n, std::size_t k) {
-    const std::size_t blocks = (k + KB - 1)/KB;
-    for (std::size_t i = 0; i < m; i += MR)
-        for (std::size_t j = 0; j < n; j += NR)
-            tile4x5(a.data() + (i/MR)*blocks*MR*8,
-                    b.data() + (j/NR)*blocks*NR*8, c + i*n+j, n,
-                    m-i, n-j, blocks);
-}
-
 void gemm_avx512(const std::uint64_t* a, const std::uint64_t* b,
                  std::uint32_t* c, std::size_t m, std::size_t n,
                  std::size_t k, int num_threads) {

@@ -230,20 +230,19 @@ void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, 
     if (bitplanes < 1 || bitplanes > MAX_BITPLANES) {
         throw std::runtime_error("bitplanes must be between 1 and 24");
     }
+    kernels_ = select_backend(backend);
     cfg_.backend = backend;
     cfg_.num_threads = std::max(1, num_threads);
     cfg_.bitplanes = bitplanes;
-
-    const bool hw_avx512 = cpu_has_avx512_vpopcntdq();
-    if (backend == ExecBackend::AVX512) {
-        if (!hw_avx512) {
-            throw std::runtime_error("Requested AVX-512 backend, but CPU lacks avx512f + avx512vpopcntdq");
+    // Repack only on the first switch to the fused backend, outside inference.
+    if (kernels_.xnor16 && bitplanes == 16) {
+        for (auto& block : blocks_) {
+            for (auto* layer : {&block.qkv, &block.proj, &block.fc1, &block.fc2}) {
+                if (layer->xnor16_weights.empty())
+                    layer->xnor16_weights = pack_xnor16_weights(layer->packed_b,
+                        layer->out_features, layer->in_features);
+            }
         }
-        active_avx512_ = true;
-    } else if (backend == ExecBackend::Scalar) {
-        active_avx512_ = false;
-    } else {
-        active_avx512_ = hw_avx512;
     }
 }
 
@@ -252,7 +251,6 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
                                    const std::string& shared_fp32_path,
                                    const EngineConfig& cfg) {
     cfg_ = cfg;
-    set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
 
     // 1. Load & parse p3_scales.json (which holds BOTH alpha scales and beta offsets).
     std::vector<BinaryLinearLayer> flat_layers(cfg_.layers * 4);
@@ -314,6 +312,7 @@ void BinaryTransformerEngine::load(const std::string& packed_weights_path,
         blocks_[l].fc1 = std::move(flat_layers[l * 4 + 2]);
         blocks_[l].fc2 = std::move(flat_layers[l * 4 + 3]);
     }
+    set_runtime(cfg.backend, cfg.num_threads, cfg.bitplanes);
     flat_layers.clear();
     flat_layers.shrink_to_fit();
 
@@ -424,36 +423,36 @@ void BinaryTransformerEngine::qlinear_forward(const BinaryLinearLayer& layer,
     const std::size_t k = layer.in_features;
     const int P = cfg_.bitplanes;
 
+    const bool fused = P == 16 && kernels_.xnor16 && !layer.xnor16_weights.empty();
+
     for (std::size_t m0 = 0; m0 < m; m0 += MAX_CHUNK_M) {
         const std::size_t mc = std::min<std::size_t>(MAX_CHUNK_M, m - m0);
         const float* xc = x + m0 * k;
         float* yc = y + m0 * n;
         const std::size_t rows_bp = mc * static_cast<std::size_t>(P);
 
-        if (active_avx512_) {
-            pack_activations_avx512(xc, mc, k, P, ws_packed_a_.data(),
-                                    ws_meta_.data(), cfg_.num_threads);
-            gemm_avx512(ws_packed_a_.data(), layer.packed_b.data(),
-                        ws_gemm_c_.data(), rows_bp, n, k, cfg_.num_threads);
+        kernels_.pack(xc, mc, k, P, ws_packed_a_.data(), ws_meta_.data(), cfg_.num_threads);
+        if (fused) {
+            kernels_.xnor16(ws_packed_a_.data(), layer.xnor16_weights.data(), layer.row_popcnt.data(),
+                            ws_gemm_c_.data(), mc, n, k, cfg_.num_threads);
         } else {
-            pack_activations_scalar(xc, mc, k, P, ws_packed_a_.data(),
-                                    ws_meta_.data(), cfg_.num_threads);
-            gemm_scalar(ws_packed_a_.data(), layer.packed_b.data(),
-                        ws_gemm_c_.data(), rows_bp, n, k, cfg_.num_threads);
+            kernels_.gemm(ws_packed_a_.data(), layer.packed_b.data(), ws_gemm_c_.data(),
+                          rows_bp, n, k, cfg_.num_threads);
         }
 
         auto reconstruct_range = [&](std::size_t tok, std::size_t r_begin, std::size_t r_end) {
             const double xmin = ws_meta_[tok].xmin;
             const double delta = ws_meta_[tok].delta;
             const double s_tilde = ws_meta_[tok].s_tilde;
-            const std::uint32_t* c_base = ws_gemm_c_.data() + (tok * static_cast<std::size_t>(P)) * n;
+            const auto planes = fused ? 1 : P;
+            const std::uint32_t* c_base = ws_gemm_c_.data() + tok * planes * n;
             float* yt = yc + tok * n;
 
             std::uint64_t q_acc[256];
             for (std::size_t r0 = r_begin; r0 < r_end; r0 += 256) {
                 const std::size_t len = std::min<std::size_t>(256, r_end - r0);
                 std::memset(q_acc, 0, len * sizeof(std::uint64_t));
-                for (int b = 0; b < P; ++b) {
+                for (int b = 0; b < planes; ++b) {
                     const std::uint32_t* row = c_base + static_cast<std::size_t>(b) * n + r0;
                     for (std::size_t u = 0; u < len; ++u) {
                         q_acc[u] += static_cast<std::uint64_t>(row[u]) << b;
