@@ -6,14 +6,13 @@ from fractions import Fraction
 
 from ..k13.data import require
 from ..k14.audit import LABELS, bits
-from ..k14.stats import CELLS
 
 SEEDS = tuple(range(101, 1213, 101))
 ARMS = ("N", "R", "F", "W", "W2", "S", "T", "L", "H")
 SHARED = ("entry_A", "early_A", "AA", "entry_B")
 FINAL = ("DA", "DB", "DC")
 EXITS = ("BB", "CC", "DD")
-PANELS = set(CELLS) | {s + t for s in ("entry_", "early_") for t in "ABCD"}
+PANELS = {*SHARED, *EXITS, *FINAL, "early_B", "BA", "entry_C", "entry_D"}
 CONTROLS = ("N", "R", "F", "W", "W2", "S")
 RETENTION = {
     **{"old_" + a: 0.005 for a in ("N", "R", "F")},
@@ -34,8 +33,10 @@ INVALID = (ValueError, ArithmeticError, KeyError, AttributeError, TypeError)
 
 def required_panels(arm):
     require(arm in ARMS, "unknown arm")
-    if arm in ("N", "T"):
-        return set(PANELS)
+    # Keep only panels feeding a bound, validity, prefix parity or a
+    # prespecified diagnostic. Serving is timed on the same DA-DD cells.
+    if arm == "N":
+        return {*SHARED, *FINAL, *EXITS, "entry_C", "entry_D"}
     if arm in ("R", "F"):
         return {*SHARED, "early_B", "BA", "BB", "entry_C", *FINAL}
     if arm in ("L", "H"):

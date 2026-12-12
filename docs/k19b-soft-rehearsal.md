@@ -60,7 +60,7 @@ Use diagnostic seed **1901**, outside the screen. Train A once, restore the iden
 
 ## Frozen screen, only after separate review
 
-Use 12 paired seeds 101, 202, …, 1212. Train A once per seed. Rotate N,R,F,W,W2,S,T left by seed index modulo seven, then run L,H. Share entry A, A384, AA and entry B. Probe N,T at each incoming entry, exit minus 16 and every seen book at exit. R,F check B96, BA, BB and entry C for parity and cover DA,DB,DC. W,W2,S cover all three final old books and BB,CC,DD. L,H probe DA.
+Use 12 paired seeds 101, 202, …, 1212. Train A once per seed. Rotate N,R,F,W,W2,S,T left by seed index modulo seven, then run L,H. Share entry A, A384, AA and entry B. Probe N,T at BB,CC,DD and DA,DB,DC. Probe N at entry C and D for learning checks. R,F check B96, BA, BB and entry C for parity and cover DA,DB,DC. W,W2,S cover all three final old books and BB,CC,DD. L,H probe DA.
 
 Freeze IDs wrong at A entry and correct at both A384 and AA. Q is their fraction correct at DA. Report retained IDs broken and F losses rescued. Require ≥128 acquired and ≥32 lost by each of N and F per seed. For **each** control require the equal-seed mean lost/acquired ≥3%. Require N's mean entry-to-exit bpb improvement ≥0.05 on each new book. Failed validity or incomplete evidence makes the screen INCONCLUSIVE before judging effects or cost.
 
