@@ -1,0 +1,801 @@
+{
+  "H": {
+    "after": "fefc0842cd9bf3d5b2897aabb906e179b2464415ebabbd36f238ede69bf132c6",
+    "arm": "H",
+    "backbone_B": "f3814955dfee31426f84f73c0f48bb8fb2d515a63baabd1d02f495857fc41822",
+    "bank_bytes": 234881032,
+    "bins": [
+      {
+        "flips": 23210,
+        "loss": 4.0648462772369385,
+        "tick": 16
+      },
+      {
+        "flips": 16009,
+        "loss": 3.0941096991300583,
+        "tick": 32
+      },
+      {
+        "flips": 12344,
+        "loss": 2.6845216900110245,
+        "tick": 48
+      },
+      {
+        "flips": 10073,
+        "loss": 2.5500663220882416,
+        "tick": 64
+      },
+      {
+        "flips": 8925,
+        "loss": 2.4432591050863266,
+        "tick": 80
+      },
+      {
+        "flips": 8095,
+        "loss": 2.3541582226753235,
+        "tick": 96
+      },
+      {
+        "flips": 7231,
+        "loss": 2.2518438696861267,
+        "tick": 112
+      },
+      {
+        "flips": 6127,
+        "loss": 2.187840238213539,
+        "tick": 128
+      },
+      {
+        "flips": 5568,
+        "loss": 2.1855318546295166,
+        "tick": 144
+      },
+      {
+        "flips": 5330,
+        "loss": 2.104765236377716,
+        "tick": 160
+      },
+      {
+        "flips": 4743,
+        "loss": 2.0863025411963463,
+        "tick": 176
+      },
+      {
+        "flips": 4118,
+        "loss": 2.014087788760662,
+        "tick": 192
+      },
+      {
+        "flips": 3604,
+        "loss": 1.987413614988327,
+        "tick": 208
+      },
+      {
+        "flips": 3111,
+        "loss": 1.9391015097498894,
+        "tick": 224
+      },
+      {
+        "flips": 2692,
+        "loss": 1.9363056793808937,
+        "tick": 240
+      },
+      {
+        "flips": 2111,
+        "loss": 1.8569145426154137,
+        "tick": 256
+      },
+      {
+        "flips": 3218,
+        "loss": 2.2489257752895355,
+        "tick": 272
+      },
+      {
+        "flips": 2907,
+        "loss": 2.0324682518839836,
+        "tick": 288
+      },
+      {
+        "flips": 2034,
+        "loss": 2.0458231195807457,
+        "tick": 304
+      },
+      {
+        "flips": 1467,
+        "loss": 1.9455520957708359,
+        "tick": 320
+      },
+      {
+        "flips": 1095,
+        "loss": 1.8713508397340775,
+        "tick": 336
+      },
+      {
+        "flips": 769,
+        "loss": 1.8516629412770271,
+        "tick": 352
+      },
+      {
+        "flips": 577,
+        "loss": 1.8185061514377594,
+        "tick": 368
+      },
+      {
+        "flips": 366,
+        "loss": 1.8370300382375717,
+        "tick": 384
+      },
+      {
+        "flips": 284,
+        "loss": 1.9058562144637108,
+        "tick": 400
+      },
+      {
+        "flips": 292,
+        "loss": 1.8251718953251839,
+        "tick": 416
+      },
+      {
+        "flips": 475,
+        "loss": 2.3653343468904495,
+        "tick": 432
+      },
+      {
+        "flips": 808,
+        "loss": 2.207683175802231,
+        "tick": 448
+      }
+    ],
+    "changed": 0.9999681516491076,
+    "common": "60222ee6039e8eb6a678ed6f4ad4b9fb873a717863d846d9dd1cd4239ee40e2f",
+    "entries": 156994,
+    "final": "8eb5dd124ae694eeb6b9ab9cd985ce3faef9eaab472379a0613bcbb33b68fe59",
+    "final_entries": 244929,
+    "final_old_hash": "3fb1d71cc17b95b307caab68218d300cc9f924ce2953cb40f99d017a29b8d03c",
+    "first64_cpu_s": 3.725321736,
+    "flips": 137583,
+    "forward_ns": [
+      3287568619,
+      3440788617
+    ],
+    "init": "72d81fee3d6cd066247ddb0c1ecbffd8f8b91e563cdd2f94372a538069f2867c",
+    "meter": {
+      "cpu_s": 46.093007,
+      "peak_bytes": 475873280,
+      "swap_bytes": 0,
+      "wall_s": 47.589713491
+    },
+    "panel_hits": [
+      17680,
+      17219
+    ],
+    "panels": "6c1d929ef2f2f6b20a2f63fff60640b78061fef7266f94b2f3a01131fcdfc818",
+    "pid": 6938,
+    "pilot": true,
+    "probe_keys": [
+      "A0",
+      "B0",
+      "A240",
+      "AA",
+      "AB",
+      "BA",
+      "BB",
+      "return8",
+      "return16",
+      "return24",
+      "return32"
+    ],
+    "remaining": 156994,
+    "retained_hash": "3fb1d71cc17b95b307caab68218d300cc9f924ce2953cb40f99d017a29b8d03c",
+    "rng": "376eef7d49f05756f02b3320283f61fb6843cfce799422d77b7fb3ccaa592015",
+    "seam": "f18a6ad82ec178352e638bee29532f4784f69de80dfbc365aa3082821034eedc",
+    "seed": 4101,
+    "setup_ns": 96748885,
+    "tape": "2a0c445c33c5824602b82b696a8b7b3cd7e4402e5439ef5099eb12ab5328e2dd",
+    "targets": 458752,
+    "torch": "2.15.0+cpu",
+    "train_ns": [
+      16309304107,
+      9672231884,
+      1908379207
+    ],
+    "trajectory": "5047a081dd5ab8a09b3d9780cbca218e11a27db5f6dde86d99e5b6dc64dd25ea",
+    "update_cpu_s": 27.011347116
+  },
+  "R": {
+    "after": "eb240eff8023d960c4e42d0d20821f107c80ed20610769a4dd4ab64685ecf1ca",
+    "arm": "R",
+    "backbone_B": "ae1b5776533a2d56fbb2fa585bb9d42b7dc2fac83ba465d83873cf7a233bc209",
+    "bank_bytes": 234881032,
+    "bins": [
+      {
+        "flips": 23210,
+        "loss": 4.0648462772369385,
+        "tick": 16
+      },
+      {
+        "flips": 16009,
+        "loss": 3.0941096991300583,
+        "tick": 32
+      },
+      {
+        "flips": 12344,
+        "loss": 2.6845216900110245,
+        "tick": 48
+      },
+      {
+        "flips": 10073,
+        "loss": 2.5500663220882416,
+        "tick": 64
+      },
+      {
+        "flips": 8925,
+        "loss": 2.4432591050863266,
+        "tick": 80
+      },
+      {
+        "flips": 8095,
+        "loss": 2.3541582226753235,
+        "tick": 96
+      },
+      {
+        "flips": 7231,
+        "loss": 2.2518438696861267,
+        "tick": 112
+      },
+      {
+        "flips": 6127,
+        "loss": 2.187840238213539,
+        "tick": 128
+      },
+      {
+        "flips": 5568,
+        "loss": 2.1855318546295166,
+        "tick": 144
+      },
+      {
+        "flips": 5330,
+        "loss": 2.104765236377716,
+        "tick": 160
+      },
+      {
+        "flips": 4743,
+        "loss": 2.0863025411963463,
+        "tick": 176
+      },
+      {
+        "flips": 4118,
+        "loss": 2.014087788760662,
+        "tick": 192
+      },
+      {
+        "flips": 3604,
+        "loss": 1.987413614988327,
+        "tick": 208
+      },
+      {
+        "flips": 3111,
+        "loss": 1.9391015097498894,
+        "tick": 224
+      },
+      {
+        "flips": 2692,
+        "loss": 1.9363056793808937,
+        "tick": 240
+      },
+      {
+        "flips": 2111,
+        "loss": 1.8569145426154137,
+        "tick": 256
+      },
+      {
+        "flips": 2928,
+        "loss": 2.115198440849781,
+        "tick": 272
+      },
+      {
+        "flips": 2500,
+        "loss": 1.875716246664524,
+        "tick": 288
+      },
+      {
+        "flips": 1827,
+        "loss": 1.916293442249298,
+        "tick": 304
+      },
+      {
+        "flips": 1365,
+        "loss": 1.8240254446864128,
+        "tick": 320
+      },
+      {
+        "flips": 1115,
+        "loss": 1.7437095418572426,
+        "tick": 336
+      },
+      {
+        "flips": 716,
+        "loss": 1.7202425599098206,
+        "tick": 352
+      },
+      {
+        "flips": 546,
+        "loss": 1.6802580133080482,
+        "tick": 368
+      },
+      {
+        "flips": 348,
+        "loss": 1.7000861689448357,
+        "tick": 384
+      },
+      {
+        "flips": 346,
+        "loss": 1.7519082501530647,
+        "tick": 400
+      },
+      {
+        "flips": 280,
+        "loss": 1.6860603988170624,
+        "tick": 416
+      },
+      {
+        "flips": 494,
+        "loss": 2.235107585787773,
+        "tick": 432
+      },
+      {
+        "flips": 692,
+        "loss": 2.0415609255433083,
+        "tick": 448
+      }
+    ],
+    "common": "60222ee6039e8eb6a678ed6f4ad4b9fb873a717863d846d9dd1cd4239ee40e2f",
+    "entries": 156994,
+    "final": "0db8e2a169177a4ff2968f3fed3f9a0214154531aff73d80dc4871c782a5feb5",
+    "final_entries": 108661,
+    "final_old_hash": "f3f9a4be031a487465480a1c5a84cb4c3954c48503ca6d71b317dcd31b513b64",
+    "first64_cpu_s": 3.50689468,
+    "flips": 136448,
+    "forward_ns": [
+      3384448978,
+      3294198457
+    ],
+    "init": "72d81fee3d6cd066247ddb0c1ecbffd8f8b91e563cdd2f94372a538069f2867c",
+    "meter": {
+      "cpu_s": 42.452123,
+      "peak_bytes": 477831168,
+      "swap_bytes": 0,
+      "wall_s": 43.61087996800006
+    },
+    "panel_hits": [
+      10039,
+      15784
+    ],
+    "panels": "6c1d929ef2f2f6b20a2f63fff60640b78061fef7266f94b2f3a01131fcdfc818",
+    "pid": 7148,
+    "pilot": true,
+    "probe_keys": [
+      "A0",
+      "B0",
+      "A240",
+      "AA",
+      "AB",
+      "BA",
+      "BB",
+      "return8",
+      "return16",
+      "return24",
+      "return32"
+    ],
+    "remaining": 0,
+    "retained_hash": "f3f9a4be031a487465480a1c5a84cb4c3954c48503ca6d71b317dcd31b513b64",
+    "rng": "376eef7d49f05756f02b3320283f61fb6843cfce799422d77b7fb3ccaa592015",
+    "seam": "f18a6ad82ec178352e638bee29532f4784f69de80dfbc365aa3082821034eedc",
+    "seed": 4101,
+    "setup_ns": 117027780,
+    "tape": "2a0c445c33c5824602b82b696a8b7b3cd7e4402e5439ef5099eb12ab5328e2dd",
+    "targets": 458752,
+    "torch": "2.15.0+cpu",
+    "train_ns": [
+      14133439538,
+      9160455058,
+      1752978013
+    ],
+    "trajectory": "5047a081dd5ab8a09b3d9780cbca218e11a27db5f6dde86d99e5b6dc64dd25ea",
+    "update_cpu_s": 24.39679222
+  },
+  "S": {
+    "after": "e12f91b1e2952983927b9aaa70fbda1b72c6dc3d3722a5654a8d4881d8cd5229",
+    "arm": "S",
+    "backbone_B": "d202d4d5185c74f3a23cb2d8f9a9b95141cd2d2ad66d81c45890a2285edebd8f",
+    "bins": [
+      {
+        "flips": 21980,
+        "loss": 4.088315233588219,
+        "tick": 16
+      },
+      {
+        "flips": 14966,
+        "loss": 3.105824962258339,
+        "tick": 32
+      },
+      {
+        "flips": 11377,
+        "loss": 2.7078761011362076,
+        "tick": 48
+      },
+      {
+        "flips": 9916,
+        "loss": 2.5990199744701385,
+        "tick": 64
+      },
+      {
+        "flips": 8647,
+        "loss": 2.510784402489662,
+        "tick": 80
+      },
+      {
+        "flips": 7800,
+        "loss": 2.4548750072717667,
+        "tick": 96
+      },
+      {
+        "flips": 6685,
+        "loss": 2.380642145872116,
+        "tick": 112
+      },
+      {
+        "flips": 6415,
+        "loss": 2.384306311607361,
+        "tick": 128
+      },
+      {
+        "flips": 5659,
+        "loss": 2.3425655514001846,
+        "tick": 144
+      },
+      {
+        "flips": 4972,
+        "loss": 2.2670463174581528,
+        "tick": 160
+      },
+      {
+        "flips": 4621,
+        "loss": 2.2997003495693207,
+        "tick": 176
+      },
+      {
+        "flips": 4012,
+        "loss": 2.26030994951725,
+        "tick": 192
+      },
+      {
+        "flips": 3454,
+        "loss": 2.2024139016866684,
+        "tick": 208
+      },
+      {
+        "flips": 3076,
+        "loss": 2.188455104827881,
+        "tick": 224
+      },
+      {
+        "flips": 2814,
+        "loss": 2.16697296500206,
+        "tick": 240
+      },
+      {
+        "flips": 2219,
+        "loss": 2.120993733406067,
+        "tick": 256
+      },
+      {
+        "flips": 2850,
+        "loss": 2.3006535470485687,
+        "tick": 272
+      },
+      {
+        "flips": 2681,
+        "loss": 2.1234008595347404,
+        "tick": 288
+      },
+      {
+        "flips": 1978,
+        "loss": 2.1298138350248337,
+        "tick": 304
+      },
+      {
+        "flips": 1383,
+        "loss": 2.0315622314810753,
+        "tick": 320
+      },
+      {
+        "flips": 1024,
+        "loss": 1.9866579994559288,
+        "tick": 336
+      },
+      {
+        "flips": 702,
+        "loss": 1.983001984655857,
+        "tick": 352
+      },
+      {
+        "flips": 566,
+        "loss": 1.9545839801430702,
+        "tick": 368
+      },
+      {
+        "flips": 382,
+        "loss": 1.9559639766812325,
+        "tick": 384
+      },
+      {
+        "flips": 300,
+        "loss": 2.0081939324736595,
+        "tick": 400
+      },
+      {
+        "flips": 281,
+        "loss": 1.9480916634202003,
+        "tick": 416
+      },
+      {
+        "flips": 394,
+        "loss": 2.3079151958227158,
+        "tick": 432
+      },
+      {
+        "flips": 715,
+        "loss": 2.180379405617714,
+        "tick": 448
+      }
+    ],
+    "common": "e12f91b1e2952983927b9aaa70fbda1b72c6dc3d3722a5654a8d4881d8cd5229",
+    "final": "76dffa8485b40ef7bbc6da37c235e3155cc1c03c832ba9b109d9fe8eb8a78677",
+    "first64_cpu_s": 3.434726003,
+    "flips": 131869,
+    "forward_ns": [
+      4361210007,
+      3201235051
+    ],
+    "init": "72d81fee3d6cd066247ddb0c1ecbffd8f8b91e563cdd2f94372a538069f2867c",
+    "meter": {
+      "cpu_s": 43.655984,
+      "peak_bytes": 407744512,
+      "swap_bytes": 0,
+      "wall_s": 45.06161162199999
+    },
+    "panels": "6c1d929ef2f2f6b20a2f63fff60640b78061fef7266f94b2f3a01131fcdfc818",
+    "pid": 6137,
+    "pilot": true,
+    "probe_keys": [
+      "A0",
+      "B0",
+      "A240",
+      "AA",
+      "AB",
+      "BA",
+      "BB",
+      "return8",
+      "return16",
+      "return24",
+      "return32"
+    ],
+    "rng": "376eef7d49f05756f02b3320283f61fb6843cfce799422d77b7fb3ccaa592015",
+    "seam": "e12f91b1e2952983927b9aaa70fbda1b72c6dc3d3722a5654a8d4881d8cd5229",
+    "seed": 4101,
+    "setup_ns": 8541873,
+    "tape": "2a0c445c33c5824602b82b696a8b7b3cd7e4402e5439ef5099eb12ab5328e2dd",
+    "targets": 458752,
+    "torch": "2.15.0+cpu",
+    "train_ns": [
+      14312972401,
+      9682059124,
+      2256312758
+    ],
+    "trajectory": "7ace71808429039a0465bf6884798567a8bd6c1b2ce353a020a66a2467edcfa6",
+    "update_cpu_s": 25.480761451
+  },
+  "T": {
+    "after": "f18a6ad82ec178352e638bee29532f4784f69de80dfbc365aa3082821034eedc",
+    "arm": "T",
+    "backbone_B": "b07df65374a8d1b8668d9ef35ad99d7675790111d3e51d759fd9672e8e57a844",
+    "bank_bytes": 234881032,
+    "bins": [
+      {
+        "flips": 23210,
+        "loss": 4.0648462772369385,
+        "tick": 16
+      },
+      {
+        "flips": 16009,
+        "loss": 3.0941096991300583,
+        "tick": 32
+      },
+      {
+        "flips": 12344,
+        "loss": 2.6845216900110245,
+        "tick": 48
+      },
+      {
+        "flips": 10073,
+        "loss": 2.5500663220882416,
+        "tick": 64
+      },
+      {
+        "flips": 8925,
+        "loss": 2.4432591050863266,
+        "tick": 80
+      },
+      {
+        "flips": 8095,
+        "loss": 2.3541582226753235,
+        "tick": 96
+      },
+      {
+        "flips": 7231,
+        "loss": 2.2518438696861267,
+        "tick": 112
+      },
+      {
+        "flips": 6127,
+        "loss": 2.187840238213539,
+        "tick": 128
+      },
+      {
+        "flips": 5568,
+        "loss": 2.1855318546295166,
+        "tick": 144
+      },
+      {
+        "flips": 5330,
+        "loss": 2.104765236377716,
+        "tick": 160
+      },
+      {
+        "flips": 4743,
+        "loss": 2.0863025411963463,
+        "tick": 176
+      },
+      {
+        "flips": 4118,
+        "loss": 2.014087788760662,
+        "tick": 192
+      },
+      {
+        "flips": 3604,
+        "loss": 1.987413614988327,
+        "tick": 208
+      },
+      {
+        "flips": 3111,
+        "loss": 1.9391015097498894,
+        "tick": 224
+      },
+      {
+        "flips": 2692,
+        "loss": 1.9363056793808937,
+        "tick": 240
+      },
+      {
+        "flips": 2111,
+        "loss": 1.8569145426154137,
+        "tick": 256
+      },
+      {
+        "flips": 3081,
+        "loss": 2.100010968744755,
+        "tick": 272
+      },
+      {
+        "flips": 2614,
+        "loss": 1.8894051164388657,
+        "tick": 288
+      },
+      {
+        "flips": 1865,
+        "loss": 1.9226208478212357,
+        "tick": 304
+      },
+      {
+        "flips": 1325,
+        "loss": 1.8090295866131783,
+        "tick": 320
+      },
+      {
+        "flips": 1013,
+        "loss": 1.7680349871516228,
+        "tick": 336
+      },
+      {
+        "flips": 768,
+        "loss": 1.7334093749523163,
+        "tick": 352
+      },
+      {
+        "flips": 573,
+        "loss": 1.717504546046257,
+        "tick": 368
+      },
+      {
+        "flips": 389,
+        "loss": 1.7242933362722397,
+        "tick": 384
+      },
+      {
+        "flips": 313,
+        "loss": 1.7803956493735313,
+        "tick": 400
+      },
+      {
+        "flips": 276,
+        "loss": 1.7142004668712616,
+        "tick": 416
+      },
+      {
+        "flips": 436,
+        "loss": 1.994877927005291,
+        "tick": 432
+      },
+      {
+        "flips": 749,
+        "loss": 1.880864441394806,
+        "tick": 448
+      }
+    ],
+    "common": "60222ee6039e8eb6a678ed6f4ad4b9fb873a717863d846d9dd1cd4239ee40e2f",
+    "entries": 156994,
+    "final": "c9ec0d65c339a9e4f67df9cd515322a9ad658e339ddd80b2827b7247ef4ccbb6",
+    "final_entries": 244929,
+    "final_old_hash": "16ce34d72c4fa0d9bbdcf7f8ef2b2976621e6182fb9a2a4ae48c5516e70b0ca8",
+    "first64_cpu_s": 3.789857662,
+    "flips": 136693,
+    "forward_ns": [
+      3140230975,
+      3264671152
+    ],
+    "init": "72d81fee3d6cd066247ddb0c1ecbffd8f8b91e563cdd2f94372a538069f2867c",
+    "meter": {
+      "cpu_s": 44.007963000000004,
+      "peak_bytes": 476540928,
+      "swap_bytes": 0,
+      "wall_s": 45.399932544999956
+    },
+    "panel_hits": [
+      17680,
+      17219
+    ],
+    "panels": "6c1d929ef2f2f6b20a2f63fff60640b78061fef7266f94b2f3a01131fcdfc818",
+    "pid": 6706,
+    "pilot": true,
+    "probe_keys": [
+      "A0",
+      "B0",
+      "A240",
+      "AA",
+      "AB",
+      "BA",
+      "BB",
+      "return8",
+      "return16",
+      "return24",
+      "return32"
+    ],
+    "remaining": 156994,
+    "retained_hash": "16ce34d72c4fa0d9bbdcf7f8ef2b2976621e6182fb9a2a4ae48c5516e70b0ca8",
+    "rng": "376eef7d49f05756f02b3320283f61fb6843cfce799422d77b7fb3ccaa592015",
+    "seam": "f18a6ad82ec178352e638bee29532f4784f69de80dfbc365aa3082821034eedc",
+    "seed": 4101,
+    "setup_ns": 94050098,
+    "tape": "2a0c445c33c5824602b82b696a8b7b3cd7e4402e5439ef5099eb12ab5328e2dd",
+    "targets": 458752,
+    "torch": "2.15.0+cpu",
+    "train_ns": [
+      15462677176,
+      9565269982,
+      1898167846
+    ],
+    "trajectory": "5047a081dd5ab8a09b3d9780cbca218e11a27db5f6dde86d99e5b6dc64dd25ea",
+    "update_cpu_s": 26.0624557
+  }
+}

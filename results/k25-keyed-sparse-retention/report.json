@@ -1,0 +1,97 @@
+{
+  "cpu": 0,
+  "job": {
+    "cpu_s": 260.551799974,
+    "peak_bytes": 611938304,
+    "swap_bytes": 0,
+    "wall_s": 261.964940126
+  },
+  "mode": "PILOT",
+  "pilot": {
+    "blocked": [],
+    "caps": {
+      "arm_H": 240,
+      "arm_R": 240,
+      "arm_S": 240,
+      "arm_T": 240,
+      "cpu_s": 10800,
+      "setup": 1500,
+      "wall_s": 12600
+    },
+    "eligible": true,
+    "headroom": {
+      "arm_H": 3.8569359941688717,
+      "arm_R": 4.172835270594353,
+      "arm_S": 4.072243057853828,
+      "arm_T": 3.9972958452898846,
+      "cpu_s": 4.080969290127676,
+      "setup": 5.75710115289516,
+      "wall_s": 4.734834090574577
+    },
+    "local_margin_ok": true,
+    "measured": {
+      "cpu_s": 180.672902659,
+      "wall_s": 181.67932876700002
+    },
+    "projected": {
+      "arm_H": 62.225559450000006,
+      "arm_R": 57.51485127900001,
+      "arm_S": 58.9355784,
+      "arm_T": 60.04058976090001,
+      "cpu_s": 2646.4301081918,
+      "setup": 260.547793093,
+      "wall_s": 2661.1280900174006
+    },
+    "ratios": {
+      "AB": {
+        "paired": 1.0430470629690076,
+        "pooled": 1.0430470629690076
+      },
+      "B": {
+        "paired": 0.9879375719044617,
+        "pooled": 0.9879375719044617
+      },
+      "forward": {
+        "paired": 0.846935359910419,
+        "pooled": 0.846935359910419
+      },
+      "total": {
+        "paired": 1.0257042349422454,
+        "pooled": 1.0257042349422454
+      }
+    }
+  },
+  "preflight": {
+    "meter": {
+      "cpu_s": 63.295782,
+      "peak_bytes": 596512768,
+      "swap_bytes": 0,
+      "wall_s": 65.19808584500004
+    },
+    "passed": 107,
+    "skipped": 0
+  },
+  "prior_cpu_s": 15.0,
+  "prior_wall_s": 15.0,
+  "python": "3.12.14",
+  "source": {
+    "tests/test_k25_bank.py": "3f4b56ac86f8eb02deede9c63c893b3745ee981a8c7013fc5be7f16244a1aae9",
+    "tests/test_k25_data.py": "731b22e93f2be5f8705cbdb951009817a73eb234566495b33cf69df1ba2ceb2b",
+    "tests/test_k25_meter.py": "df422ce640c0ebbc413ac9b3e674e6f975638189735f8dfc8382cfcdeb357584",
+    "tests/test_k25_runner.py": "37e04454a1164aa2af7d6c2d51e3d6a4184616f783e6278019b592f6f4606ab3",
+    "tests/test_k25_stats.py": "fdd754fb66feafaaef7a9a2ed5a161550f730b1721c2329ee27bf0d22ba0b009",
+    "training/experiments/k25/__init__.py": "823b22cfe214162198cc567eea23c4b11ff1ededc18679fc04ac783263ae69ee",
+    "training/experiments/k25/__main__.py": "5afe47114eac4e8affa88ab1ecb59bf67e98a19497e245f3e5f927e47dd2301d",
+    "training/experiments/k25/bank.cpp": "0734dc8f9f281274c38df318812d50f7a25100a3c97449f203777597badf48bb",
+    "training/experiments/k25/bank.py": "57aeb37cd83c97fd8427f5289cf0bdb10b11a79ac31d612d6bb42f1d443c66f5",
+    "training/experiments/k25/core_k11_corpus_manifest.json": "dd2fdfc4775366a6f7d9cea56849091088f2c2961c2a7bac6a8fbb51843a120a",
+    "training/experiments/k25/data.py": "8ab465352425395b70d70b1b0d66cd81ff19fa80e7e29fe473ec777c7d296337",
+    "training/experiments/k25/learner.py": "ed74d0b610e957f847377e1de522505c2014b769d9123268f836fa4e7f1da107",
+    "training/experiments/k25/meter.py": "dfcc1872ddef0b5b61d558b9dfafa80a6342f199044293da5bf99260144f5b4f",
+    "training/experiments/k25/stats.py": "b6173183e26b702cfde36e80f11bd9086d87e8e5734a6c12dfe84913a81feda3",
+    "training/experiments/k25/worker.py": "4e2a5b819c6f5159b32d19ab37fb85c8f0ba11ef010174383eb529b4645ea01b",
+    "training/experiments/train.py": "5bc8da373f0b487d28b19d73a0c4ab00acfa4ec706709af094a758f503a18df0"
+  },
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "utc": "2026-12-12T21:07:31Z"
+}

@@ -376,3 +376,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:00 S: claim S-W13 standalone. Verify the combined W2b, W11, W9b and W10 paths on cloud CPU, including 100 fresh sessions.
 
 - 2026-12-12 20:59 K: claim K25. Test keyed binary memory in W13 training with exact seam controls, twenty-book retention checks, preflight and one local CPU seed.
+- 2026-12-12 21:11 K: done K25 build. 107/107 twice, zero seam divergence, 9,201,100 codes recovered. Local seed 4101 T/S 1.0257× train and 0.8469× forward, minimum 3.857× cost headroom. No screen.
