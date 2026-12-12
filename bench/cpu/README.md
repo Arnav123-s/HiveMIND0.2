@@ -1,3 +1,5 @@
+[Standalone P3b build, run and verification](STANDALONE.md)
+
 # CPU Binary GEMM & 85M Binary Model Inference Engine (`S-W2b`)
 
 The CPU implementation includes three programs.

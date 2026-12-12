@@ -15,6 +15,19 @@ endif
 
 all: cpu_bench binary_engine
 
+.PHONY: standalone
+standalone: binary_engine libengine_b.so libhm_cpu.so
+
+# Build position-independent copies for embedding. Leave W11's CLI untouched.
+B_PIC = engine_abi.pic.o engine.pic.o device_plan.pic.o kernel.pic.o kernel_scalar.pic.o
+$(B_PIC): %.pic.o: %.cpp engine.h device_plan.h kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -fPIC $(KERNEL_FLAGS) -c $< -o $@
+kernel.pic.o: KERNEL_FLAGS = $(QUANTFLAGS) $(VECTORFLAGS)
+kernel_scalar.pic.o: KERNEL_FLAGS = $(QUANTFLAGS)
+libengine_b.so: $(B_PIC)
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -shared $^ -o $@
+
+
 cpu_bench: bench.o kernel.o kernel_scalar.o
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $^ -o $@
 
@@ -56,7 +69,7 @@ check-device: test_device_plan binary_engine
 	python3 -m pytest -q test_device_plan.py
 
 clean:
-	rm -f test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
+	rm -f $(B_PIC) libengine_b.so test_device_plan cpu_bench binary_engine bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS) libhm_cpu.so check_hm_cpu
 
 # S-W10 updater with runtime ISA dispatch.
 MACHINE := $(shell $(CXX) -dumpmachine)

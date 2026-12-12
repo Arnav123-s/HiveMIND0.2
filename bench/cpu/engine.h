@@ -78,6 +78,7 @@ public:
     const std::string& packed_sha256() const { return packed_sha256_; }
 
 private:
+    friend class LastBlockOverlay;  // Optional W9b bridge, kept outside the inference core.
     double evaluate_blocks(const std::uint8_t* blocks, std::istream* input, std::size_t n_blocks,
                            double* total_nll_out, std::string* logits_sha);
     void qlinear_forward(const BinaryLinearLayer& layer, const float* x,

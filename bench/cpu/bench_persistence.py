@@ -44,23 +44,23 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def streams(heldout):
+def streams(heldout, root=ROOT):
     """Exclude even partial overlap with development or earlier streams.
 
     A common run of 128 bytes would contain at least one aligned 64-byte
     chunk of the new stream, including runs across train/probe boundaries.
     """
-    excluded = [heldout.read_bytes(), (ROOT / "README.md").read_bytes()]
+    excluded = [heldout.read_bytes(), (root / "README.md").read_bytes()]
     for files in bench.FORMATS.values():
-        excluded.append(b"".join((ROOT / f).read_bytes() for f in files))
+        excluded.append(b"".join((root / f).read_bytes() for f in files))
     rows = []
     if len(set(SOURCES)) != 25:
         raise ValueError("need 25 distinct source files")
     for path in sorted(SOURCES, key=lambda p: sha(p.encode())):
         if "readme" in path.lower() or path in sum(bench.FORMATS.values(), []):
             raise ValueError("development stream")
-        raw = (ROOT / path).read_bytes()
-        original = subprocess.check_output(["git", "-C", str(ROOT), "show", f"{PARENT}:{path}"])
+        raw = (root / path).read_bytes()
+        original = subprocess.check_output(["git", "-C", str(root), "show", f"{PARENT}:{path}"])
         if raw != original:
             raise ValueError(f"modified source: {path}")
         for offset in range((len(raw) - 2049) // 2, -1, -64):
@@ -144,12 +144,20 @@ def disk(folder):
                 allocated_bytes=sum(p.stat().st_blocks * 512 for p in paths))
 
 
-def session(directory, scratch, threads, row):
+def engine_probe(engine, tokens):
+    """Exercise the very same live Engine B that was refreshed by the store."""
+    probe = tokens[:1, :64]
+    actual = torch.from_numpy(engine.forward(probe.byte().numpy().tobytes()))[None]
+    return dict(packed_logits_sha256=bench.digest([actual]),
+                packed_probe_bpb=bench.score(actual, probe)/(63*math.log(2)))
+
+
+def session(directory, scratch, threads, row, *, machine=None):
     """One continuous load-through-durable-save interval, then offline scoring."""
     started = now()
     torch.set_num_threads(threads)
     raw = read_stream(row)
-    store = UpdateStore(directory, scratch / "store")
+    store = machine.attach() if machine else UpdateStore(directory, scratch / "store")
     before = identity(store)
     incoming = {k: p.detach().clone() for k, p in device.overlay(store.update).items()}
     ready = now()
@@ -163,11 +171,21 @@ def session(directory, scratch, threads, row):
     # The validation prefix is never mapped or opened during load, update or save.
     after = identity(store)
     _, _, tokens, _ = bench.inputs(directory)
+    if machine:
+        kernels = store.update.kernels
+        wall.update(update_backend=kernels.backend, native_prefix=kernels.fast_prefix,
+                    engine=machine.engine.plan)
+        after.update(engine_probe(machine.engine, tokens))
     after.update(held_score(store.model, tokens, scratch))
     local_after = bench.local_bpb(store.model, raw, 0)
     bench.restore(store.update, incoming)
     if before["installed_sha256"] != bench.digest(q.weight for q in store.update.layers):
         raise ValueError("restored validation weights differ from incoming weights")
+    if machine:
+        # Reopen the incoming version in memory without moving durable HEAD.
+        # The next process independently reloads the published result.
+        machine.engine.swap_last_block(None if before["key"] == BASE else incoming)
+        before.update(engine_probe(machine.engine, tokens))
     before.update(held_score(store.model, tokens, scratch))
     local_before = bench.local_bpb(store.model, raw, 0)
     return dict(source=row, **wall, losses=losses, flips=store.update.flips,
@@ -176,9 +194,16 @@ def session(directory, scratch, threads, row):
                 disk=disk(store.folder), offline_s=now()-end)
 
 
-def checkout(directory, scratch, threads, target=None):
+def checkout(directory, scratch, threads, target=None, *, machine=None):
     """Exercise both engines on a retained version, then independently reopen HEAD."""
     files, manifest, tokens, _ = bench.inputs(directory)
+    if machine:
+        store = machine.attach()
+        if target is not None:
+            engine_probe(machine.engine, tokens)
+            machine.rollback(target)
+        return dict(**identity(store), **held_score(store.model, tokens, scratch),
+                    **engine_probe(machine.engine, tokens))
     with bench.packed(files, manifest, threads) as engine:
         store = UpdateStore(directory, scratch / "store", engine=engine)
         probe = tokens[:1]
@@ -196,13 +221,13 @@ def checkout(directory, scratch, threads, target=None):
     return result
 
 
-def readme(directory, scratch, threads, arm, offset, stop=8):
+def readme(directory, scratch, threads, arm, offset, stop=8, *, machine=None):
     """Separate legacy comparison, including a step-four continuation."""
     torch.set_num_threads(threads)
     text = (ROOT / "README.md").read_bytes()
     if sha(text) != bench.README_SHA:
         raise ValueError("wrong README")
-    store = UpdateStore(directory, scratch / arm)
+    store = machine.attach() if machine else UpdateStore(directory, scratch / arm)
     before = bench.local_bpb(store.model, text, offset)
     losses = store.advance(text[offset:offset+1025], replay=arm != "fresh", stop=stop)
     store.save()
@@ -254,11 +279,13 @@ def horizon(drifts, gains):
     return summary, gates
 
 
-def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
+def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, standalone=False, source_tree=ROOT):
     peaks = []
     def call(job, *args):
         cmd = [sys.executable, str(Path(__file__).resolve()), str(directory), str(scratch),
                "--threads", str(threads), "--job", json.dumps([job, *args])]
+        if standalone:
+            cmd.append("--standalone")
         t = now()
         result = json.loads(subprocess.check_output(cmd))
         result["process_wall_s"] = now()-t
@@ -267,9 +294,9 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
 
     start = now()
     files, manifest, _, _ = bench.inputs(directory)
-    sources = streams(files["heldout"])
+    sources = streams(files["heldout"], source_tree)
     if sessions == 100:
-        sources = long_run.select(ROOT, files["heldout"], sources, bench.FORMATS)
+        sources = long_run.select(source_tree, files["heldout"], sources, bench.FORMATS)
     if len(sources) != sessions:
         raise ValueError("unexpected number of sessions")
     write_json(output / "streams.json", sources)
@@ -295,6 +322,9 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
     def compare(expected, actual):
         checks = {k: expected[k] == actual[k] for k in
                   ("key", "step", "byte_cursor", "state_sha256", "installed_sha256", "logits_sha256")}
+        if standalone:
+            for k in ("packed_logits_sha256", "packed_probe_bpb"):
+                checks[k] = expected[k] == actual[k]
         return dict(step=expected["step"], exact=all(checks.values()), checks=checks,
                     absolute_bpb_gap=abs(expected["held_bpb"] - actual["held_bpb"]))
 
@@ -351,7 +381,11 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
                  **learning,
-                 wall=max(times) < 5, rss=peak < 2_000_000_000, disk=size <= 1_000_000_000)
+                 wall=max(times) < (1.5 if standalone else 5), rss=peak < 2_000_000_000, disk=size <= 1_000_000_000)
+    if standalone:
+        gates.update(simd=all(r["update_backend"] in ("avx512", "avx2", "neon") for r in rows),
+                     cap=all(0 < r["engine"]["cap_bytes"] <= 9_500_000_000 and
+                             r["address_space_limit"] <= 9_500_000_000 for r in rows))
     machine = hardware()
     machine.pop("flags")
     report = dict(verdict="KEEP" if all(gates.values()) else "KILL", gates=gates,
@@ -359,7 +393,7 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25):
                   manifest_sha256=sha256_file(output / "streams.json"), threads=threads, hardware=machine,
                   runtime=dict(torch=torch.__version__, numpy=np.__version__, python=sys.version.split()[0],
                                wait_policy=os.environ.get("OMP_WAIT_POLICY")),
-                  sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
+                  standalone=standalone, sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
                   p3b_bpb=base["held_bpb"], p3b_export_bpb=reference, final_bpb=final["held_bpb"],
                   **trajectory, slowest_session=times.index(max(times)) + 1,
                   last_ten_strictly_increasing=all(x < y for x,y in zip(drifts[-10:-1], drifts[-9:])),
@@ -378,18 +412,34 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--sessions", type=int, choices=(25, 100), default=25)
+    parser.add_argument("--standalone", action="store_true",
+                        help="use Engine B with SIMD persistence and the 1.5 s cycle gate")
+    parser.add_argument("--source-tree", type=Path, default=ROOT,
+                        help="detached 758afd5 checkout for reproducing the pinned stream selection")
     parser.add_argument("--job", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.standalone:
+        from standalone import Standalone, limit_process
+        limit_process()
     if args.job:
         job, *params = json.loads(args.job)
         fn = dict(prepare=prepare, session=session, checkout=checkout, readme=readme)[job]
-        result = fn(args.export, args.output, args.threads, *params)
+        if args.standalone and job != "prepare":
+            folder = args.output / (params[0] if job == "readme" else "store")
+            # W9b times the full learning cycle separately from inference startup.
+            with Standalone(args.export, folder, threads=args.threads) as machine:
+                result = fn(args.export, args.output, args.threads, *params, machine=machine)
+            import resource
+            result.update(address_space_limit=resource.getrlimit(resource.RLIMIT_AS)[1])
+        else:
+            result = fn(args.export, args.output, args.threads, *params)
         result.update(pid=os.getpid(), peak_rss_bytes=bench.peak_bytes())
         print(json.dumps(result, allow_nan=False))
         return 0
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
-        result = verify(args.export, args.output, Path(tmp), args.threads, sessions=args.sessions)
+        result = verify(args.export, args.output, Path(tmp), args.threads, sessions=args.sessions,
+                        standalone=args.standalone, source_tree=args.source_tree)
     print(json.dumps(result, indent=2))
     return 0 if result["verdict"] == "KEEP" else 1
 
