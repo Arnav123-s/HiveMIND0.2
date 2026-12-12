@@ -17,6 +17,7 @@ class UpdateKernels:
         self.lib.hm_mask_gradient.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_update_mm.argtypes = (C.c_void_p,) * 3 + (C.c_int,) * 4
         self.lib.hm_prefix_mm.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3
+        self.check_forward = False
         self.frozen = {}
         self.scratch = None
         self.pack = None
@@ -109,6 +110,20 @@ class UpdateKernels:
             self._ptr(tmp, (n, k)), n, k, torch.get_num_threads(), BACKENDS[self.backend]))
         return tmp.sum(1)  # use the identical PyTorch reduction tree
 
+    def vote(self, bits, evidence, vote, rms, random, gamma, eta, scale):
+        n, k = bits.shape
+        if self.backend != "avx512":
+            raise ValueError("native voting requires AVX-512")
+        fn = self.lib.hm_vote_rows
+        fn.argtypes = (C.c_void_p,) * 5 + (C.c_int,) * 3 + (C.c_float,) * 3
+        count = fn(self._ptr(bits, (n, k), torch.uint8),
+                   self._ptr(evidence, (n, k), torch.int8), self._ptr(vote, (n, k)),
+                   self._ptr(rms, (n, 1)), self._ptr(random, (n, k)),
+                   n, k, torch.get_num_threads(), gamma, eta, scale)
+        if count < 0:
+            self._check(count)
+        return count
+
     def mm(self, a, b):
         """One matrix product. Pack B by the 48 independent output columns."""
         if self.backend != "avx512" or a.shape[1] != b.shape[0]:
@@ -166,7 +181,10 @@ class _Projection(torch.autograd.Function):
     def forward(ctx, x, weight, kernels):
         ctx.kernels = kernels
         ctx.save_for_backward(x, weight)
-        return kernels.mm(x[0], weight.T).unsqueeze(0)
+        # Active full-model training has no frozen prefix to probe. Use the
+        # same layout-specific BLAS check as backward, independently for dW.
+        mm = kernels.backward_mm if kernels.check_forward else kernels.mm
+        return mm(x[0], weight.T).unsqueeze(0)
 
     @staticmethod
     def backward(ctx, grad):

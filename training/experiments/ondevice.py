@@ -1,4 +1,4 @@
-"""One independent eight-step, last-block CPU update from the P3b export."""
+"""Independent eight-step CPU updates from P3b, last block or all projections."""
 from __future__ import annotations
 
 import argparse
@@ -225,6 +225,157 @@ def _load(directory, seed, *, control, rescue, simd, lazy_prefix):
             update.beta[i-44].copy_(beta)
     update.install()
     return model, update, manifest
+
+
+class FullModel(train.BiVote):
+    """Eight CPU steps on every binary projection. Shared FP32 tensors stay fixed."""
+
+    warmup = AnchoredLastBlock.warmup
+    rate_scale = AnchoredLastBlock.rate_scale / 32
+    initial_governor = 0.5
+
+    def __init__(self, model, seed, kernels, *, dense=False):
+        if __package__:
+            from .subspace_ns3 import Projections
+        else:
+            from subspace_ns3 import Projections
+        self.seed = seed
+        self.project = Projections(kernels, dense)
+        self.kernels = kernels
+        self.records = []
+        self.anchors = []
+        model.requires_grad_(False)
+        for layer in model.qlinears():
+            layer.requires_grad_(True)
+        super().__init__(model, total_steps=STEPS, seed=seed)
+        self.eta_mult = [self.initial_governor] * len(self.layers)
+        self.rates = [g["lr"] for g in self.opt.param_groups]
+
+    def _initial_state(self, weight, gen):
+        return torch.empty_like(weight, dtype=torch.uint8), torch.zeros_like(weight, dtype=torch.int8)
+
+    def _optimizer(self, groups):
+        for i, group in enumerate(groups[1:]):
+            # Optimize the constrained row directly, including every QKV.
+            self.beta[i].requires_grad_(False)
+            group["params"] = [self.alpha[i]]
+            group["lr"] *= self.rate_scale * (0.5 if i % 4 in (0, 2) else 1.)
+        return _CPUAdamW(groups[1:])
+
+    @torch.no_grad()
+    def restore_base(self, layers):
+        self.density = []
+        for i, (layer, (raw, a, b)) in enumerate(zip(self.layers, layers, strict=True)):
+            bits = torch.from_numpy(np.unpackbits(raw, axis=1, bitorder="big"))
+            if bits.shape != layer.weight.shape:
+                raise ValueError("wrong projection shape")
+            self.bits[i] = bits
+            self.alpha[i].copy_(a)
+            self.beta[i].copy_(b)
+            p = bits.float().mean(1)
+            self.density.append(p)
+            self.anchors.append((p, a.clone(), b.clone()))
+        self.install()
+
+    @torch.no_grad()
+    def install(self):
+        if not self.anchors:  # BiVote.__init__ precedes restore_base.
+            return
+        for layer, bits, a, b in zip(self.layers, self.bits, self.alpha, self.beta, strict=True):
+            self.kernels.install(bits, a, b, layer.weight)
+
+    def _row_gradients(self, i, g):
+        start = time.perf_counter()
+        masked = self.kernels.masked_sum(self.bits[i], g)
+        self.alpha[i].grad = masked - self.density[i] * g.sum(1)
+        self.row_s += time.perf_counter() - start
+
+    def _cast_votes(self, i, gv, eta):
+        if self.kernels.backend != "avx512":
+            return super()._cast_votes(i, gv, eta)
+        if self.tau != 64 or train.LOCKED["reset"] != 32:
+            raise ValueError("unexpected S-W12 thresholds")
+        rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
+        random = torch.rand(gv.shape, generator=self.rng, device=gv.device)
+        gamma = 1 - self.margin_scale * (1 - self.gamma)
+        return self.kernels.vote(self.bits[i], self.evid[i], gv.contiguous(), rms, random,
+                                 gamma, eta * self.eta_mult[i], self.margin_scale)
+
+    def _orthogonalize(self, i, g):
+        start = time.perf_counter()
+        vote = self.project.vote(self.layers[i], g)
+        if not torch.isfinite(vote.norm()):
+            raise FloatingPointError("nonfinite NS-3 vote")
+        self.ns_s += time.perf_counter() - start
+        return vote
+
+    @torch.no_grad()
+    def _adam_install(self):
+        self.voted = time.perf_counter()
+        warming = self.step_n <= self.warmup
+        for group, rate in zip(self.opt.param_groups, self.rates, strict=True):
+            group["lr"] = 0. if warming else rate
+        self.opt.step()
+        if warming and self.flips:
+            raise RuntimeError("unexpected flip during warmup")
+        if not warming:
+            lo, hi = train.LOCKED["alpha_clamp"]
+            for i, (p0, a0, b0) in enumerate(self.anchors):
+                a, b, init = self.alpha[i], self.beta[i], self.alpha_0[i]
+                # Recompute the density AFTER voting. The anchor remains P3b's
+                # original row mean, even after a flip or a checkpoint restart.
+                p = self.density[i] = self.bits[i].float().mean(1)
+                mean = b0 + p0 * a0
+                floor = torch.maximum(mean / (1 + p), -mean / (2 - p))
+                a.clamp_(min=torch.maximum(floor, lo * init), max=hi * init)
+                b.copy_(b0 + (p0 - p) * a0 - p * (a - a0)).clamp_(min=-2*a, max=a)
+            self.install()
+        state = [v for s in self.opt.state.values() for v in s.values()]
+        values = [*self.alpha, *self.beta, *state]
+        if not torch.isfinite(torch.cat([t.flatten() for t in values])).all():
+            raise FloatingPointError("nonfinite S-W12 parameter or moment")
+
+    def advance(self, x, y):
+        """One margin-gated update, including real stochastic BiVote on all bits."""
+        start = time.perf_counter()
+        if self.step_n >= STEPS or x.shape != (1, WIDTH) or y.shape != x.shape:
+            raise ValueError("expected one of eight 1x128 S-W12 steps")
+        self.begin()
+        h = self.model.tok(x)
+        rope = train.rotary_tables(WIDTH, self.model.d // self.model.heads, x.device)
+        for block in self.model.blocks:
+            h = block(h, rope, project=self.project)
+        loss, _, self.margin_scale = train.margin_loss_from_hidden(self.model, self.model.lnf(h), y)
+        if not math.isfinite(loss.item()) or not 0 <= self.margin_scale <= 1:
+            raise FloatingPointError("invalid S-W12 loss or compensation")
+        loss.backward()
+        if any(q.weight.grad is None for q in self.layers):
+            raise RuntimeError("missing projection gradient")
+        self.ns_s = self.row_s = 0.
+        flips = self.flips
+        backward = time.perf_counter()
+        self.finish(done=self.step_n / STEPS)
+        end = time.perf_counter()
+        self.records.append(dict(
+            step=self.step_n, loss=loss.item(), margin_scale=self.margin_scale,
+            gradients=len(self.layers), flips=self.flips-flips,
+            forward_backward_s=backward-start, ns3_s=self.ns_s, row_s=self.row_s,
+            voting_s=self.voted-backward-self.ns_s-self.row_s,
+            adam_install_s=end-self.voted, wall_s=end-start))
+
+
+@torch.no_grad()
+def load_full(directory, seed, *, simd="auto", dense=False):
+    """Fresh P3b and CPU-only optimizer state. No generator from pretraining."""
+    from update_kernels import UpdateKernels
+    kernels = UpdateKernels(simd)
+    layers, shared, manifest = load_p3b(directory, simd=kernels.backend == "avx512")
+    model = train.Tiny(init_projections=False)
+    kernels.allocate_projections(model.qlinears())
+    update = FullModel(model, seed, kernels, dense=dense)
+    model.load_state_dict(shared, strict=False)
+    update.restore_base(layers)
+    return update, manifest
 
 
 def windows(data):
