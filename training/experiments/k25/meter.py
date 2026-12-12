@@ -21,6 +21,9 @@ ONE_CPU = {
     "NUMEXPR_NUM_THREADS": "1", "BLIS_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1",
     "OMP_DYNAMIC": "FALSE", "MKL_DYNAMIC": "FALSE", "CUDA_VISIBLE_DEVICES": "",
     "PYTHONHASHSEED": "0", "MALLOC_ARENA_MAX": "1",
+    # Pin CPU math before Torch imports. Tiny rounding differences can flip a vote.
+    "ATEN_CPU_CAPABILITY": "avx2", "MKL_CBWR": "COMPATIBLE",
+    "ONEDNN_MAX_CPU_ISA": "AVX2", "ONEDNN_DEFAULT_FPMATH_MODE": "STRICT",
 }
 TICKS = os.sysconf("SC_CLK_TCK")
 
