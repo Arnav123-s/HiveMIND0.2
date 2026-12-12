@@ -1,0 +1,68 @@
+--- a/cpp/engine.h
++++ b/cpp/engine.h
+@@ -58,4 +58,10 @@
+ 
+     void reset_kv_cache();
++    bool empty_cache() const;
++    bool mixed() const { return mixed_; }
++    void set_mixed(bool enabled) {
++        reset_kv_cache();
++        mixed_ = enabled;
++    }
+ 
+     // Single-token causal step using KV cache at position `pos` (0 <= pos < ctx).
+@@ -81,4 +87,6 @@
+                            std::size_t m, float* y) const;
+ 
++    bool mixed_ = false;
++    void mix_channels(std::size_t tokens);
+     EngineConfig cfg_;
+     bool active_avx512_ = false;
+--- a/cpp/engine.cpp
++++ b/cpp/engine.cpp
+@@ -262,4 +262,9 @@
+         if (!jf) throw std::runtime_error("Failed to open scales JSON: " + scales_json_path);
+         std::string js((std::istreambuf_iterator<char>(jf)), std::istreambuf_iterator<char>());
++        const auto start = js.find_first_not_of(" \t\r\n", find_json_key(js, "k23"));
++        if (start == std::string::npos) throw std::runtime_error("Missing K23 value");
++        const auto flag = js.substr(start, js.find_first_of(" \t\r\n,}", start) - start);
++        if (flag != "true" && flag != "false") throw std::runtime_error("Bad K23 flag");
++        mixed_ = flag == "true";
+         expected_sha = parse_json_string(js, "packed_sha256");
+         for (std::size_t i = 0; i < flat_layers.size(); ++i) {
+@@ -383,4 +388,23 @@
+     ws_proj_.resize(cfg_.ctx * cfg_.dim);
+     ws_mlp_.resize(cfg_.ctx * 4 * cfg_.dim);
++}
++
++bool BinaryTransformerEngine::empty_cache() const {
++    auto zero = [](float x) { return x == 0; };
++    return std::all_of(k_cache_.begin(), k_cache_.end(), zero)
++        && std::all_of(v_cache_.begin(), v_cache_.end(), zero);
++}
++
++void BinaryTransformerEngine::mix_channels(std::size_t tokens) {
++    constexpr float inv_sqrt2 = 0.70710678118654752440f;
++    const std::size_t half = 2 * cfg_.dim;
++    for (std::size_t t = 0; t < tokens; ++t) {
++        float* row = ws_mlp_.data() + 2 * half * t;
++        for (std::size_t j = 0; j < half; ++j) {
++            const float a = row[j], b = row[j + half];
++            row[j] = (a + b) * inv_sqrt2;
++            row[j + half] = (a - b) * inv_sqrt2;
++        }
++    }
+ }
+ 
+@@ -588,4 +612,5 @@
+         }
+ 
++        if (mixed_ && l + 1 == cfg_.layers) mix_channels(1);
+         qlinear_forward(blk.fc2, ws_mlp_.data(), 1, ws_proj_.data());
+         for (std::size_t j = 0; j < d; ++j) ws_h_[j] += ws_proj_[j];
+@@ -730,4 +755,5 @@
+         }
+ 
++        if (mixed_ && l + 1 == cfg_.layers) mix_channels(seq_len);
+         qlinear_forward(blk.fc2, ws_mlp_.data(), seq_len, ws_proj_.data());
+         for (std::size_t j = 0; j < seq_len * d; ++j) ws_h_[j] += ws_proj_[j];

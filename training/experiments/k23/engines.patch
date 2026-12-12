@@ -1,0 +1,33 @@
+--- a/python/p3_engine.py
++++ b/python/p3_engine.py
+@@ -260,4 +260,7 @@
+                                               expected_packed_sha256=expected_packed_sha256)
+         self.shared = _load_shared(shared_state_path, self.meta, config)
++        self.k23 = self.meta.get("k23")
++        if type(self.k23) is not bool:
++            raise ExportError("missing or invalid K23 architecture flag")
+         # Both original P3 and P3b exports use np.packbits
+         # with its default MSB-first bitorder, after C-order flatten.
+@@ -337,5 +340,9 @@
+             h = h+self._proj(4*i+1, a.transpose(1,2).reshape(b,t,c.dim))
+             x = self._ln(h, f"blocks.{i}.ln2")
+-            h = h+self._proj(4*i+3,F.gelu(self._proj(4*i+2,x)))
++            z = F.gelu(self._proj(4*i+2, x))
++            if self.k23 and i + 1 == c.layers:
++                left, right = z.chunk(2, dim=-1)
++                z = torch.cat((left+right, left-right), dim=-1).mul_(2**-0.5)
++            h = h+self._proj(4*i+3, z)
+         logits = F.linear(self._ln(h,"lnf"),self.shared["tok.weight"])
+         return logits, out_cache if make_cache else None
+@@ -388,4 +395,11 @@
+                 state[f"blocks.{block}.{name}.weight"] = a[:,None]*bits+b[:,None]
+             model.load_state_dict(state, strict=True)
++            if self.k23:
++                # Reconstruct the dense reference independently, on the fc2 input.
++                def mix(_, inputs):
++                    z, = inputs
++                    a, b = z.unflatten(-1, (2, 2*c.dim)).unbind(-2)
++                    return torch.stack([a+b, a-b], -2).flatten(-2) * (2**-0.5)
++                model.blocks[-1].fc2.register_forward_pre_hook(mix)
+             self._dense = model
+         return self._dense
