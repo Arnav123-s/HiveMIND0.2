@@ -1,0 +1,15 @@
+Preflight 87 passed, no skips
+bare loss 2.943730373927043 shuffle cost 0.0
+trained loss 2.903513716548281 shuffle cost 0.06315946849789533
+frozen loss 2.956794819321685 shuffle cost 0.043357548078960306
+trained gain vs bare 0.04021665737876212
+trained gain vs frozen 0.05328110277340414
+step trained / bare ratio 1.0297961741732409
+step trained / frozen ratio 1.045956314269322
+step frozen / bare ratio 0.9845498900139341
+forward trained / bare ratio 1.0573882631110074
+forward trained / frozen ratio 1.05492360112928
+forward frozen / bare ratio 1.002336341683027
+Peak bytes 1081638912
+2x host projection {'wall_s': 11447.678278280004, 'cpu_s': 18342.30654752, 'arm_s': 248.2890514625002}
+Independent pilot checks passed

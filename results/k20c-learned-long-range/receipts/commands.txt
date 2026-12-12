@@ -1,0 +1,21 @@
+Ran on Linux with CUDA_VISIBLE_DEVICES empty, OMP_NUM_THREADS=MKL_NUM_THREADS=OPENBLAS_NUM_THREADS=1.
+K13_ARCHIVE pointed at the pinned Gutenberg ZIP. R denotes the local evidence directory.
+Exit 0 unless explicitly marked.
+
+python -m training.experiments.k20b.run plan "$R/scale"
+python -m training.experiments.k20b.run scale "$R/scale"
+make -C bench/cpu standalone check selftest check-engine check-device
+python -m pytest -q -rs bench/cpu/test_standalone.py bench/cpu/test_persistence.py tests/test_update_store.py tests/test_simd_update.py bench/cpu/test_device_plan.py
+python -m pytest -q tests   # exit 2, see repo-tests.log and base-comparison.log
+python -m training.experiments.k20c.run preflight "$R"
+python -m training.experiments.k20c.run pilot "$R"
+python -m training.experiments.k20c.run verify "$R"
+python -m training.experiments.k20c.run admit "$R"
+taskset -c 0,2 python -m training.experiments.k20c.run admit "$R"
+python -m training.experiments.k20b.falsifier verify results/k20b-falsifier/receipts/pilot
+python "$R/audit.py"
+python "$R/compare-base.py"
+
+The two admission checks produced identical JSON. The old falsifier verification reproduced
+the archived summary exactly. The full-width checkpoint is a generated intermediate.
+The archive contains all of its file digests and native validation results.

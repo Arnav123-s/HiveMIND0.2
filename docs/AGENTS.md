@@ -384,3 +384,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 17:11 K: done K20b-falsifier. Seed 977 training advantage +0.053281 bpb, distant shuffle +0.063159 trained and +0.043358 frozen. 49/49 preflight. No screen. See results/k20b-falsifier/.
 
 - 2026-12-12 17:40 K: claim K20c. Verify the three-arm matched protocol and the frozen switch history on pilot seed 977 only. No screen.
+
+- 2026-12-12 18:03 K: done K20c build. Preflight 87/87, frozen switches 0 updates in 256 steps. Seed 977 gained +0.040217 bpb vs bare and +0.053281 vs frozen. Doubled-time admission passed. No screen. See results/k20c-learned-long-range/.

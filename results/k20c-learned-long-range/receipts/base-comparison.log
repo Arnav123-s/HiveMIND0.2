@@ -1,0 +1,34 @@
+K20b implementation, trainer, original tests and native engine unchanged from 3dfea6b250ddceae01127f0c8f2e57677fbadfcb
+Absent at base: .github/workflows/grow.yml
+Absent at base: training/reports/retained-skills/work-order-cases.json
+Collection errors match archived log: tests/test_gate_split.py tests/test_hours.py tests/test_slice_deadline.py tests/test_talk_saved.py
+frozen initial identical
+frozen initial_head identical
+frozen initial_head_bits identical
+frozen panels identical
+frozen batches identical
+frozen rng identical
+frozen extra_rng identical
+frozen losses identical
+frozen b_c identical
+frozen a_after_a identical
+frozen a_after_b identical
+frozen final_head_bits identical
+frozen final_bits identical
+frozen ablation identical
+frozen clocks identical
+trained initial identical
+trained initial_head identical
+trained initial_head_bits identical
+trained panels identical
+trained batches identical
+trained rng identical
+trained extra_rng identical
+trained losses identical
+trained b_c identical
+trained a_after_a identical
+trained a_after_b identical
+trained final_head_bits identical
+trained final_bits identical
+trained ablation identical
+trained clocks identical

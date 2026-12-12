@@ -1,0 +1,17 @@
+.................................Traceback (most recent call last):
+  File "/workspace/HiveMIND0.2/training/experiments/k20b/lanes.py", line 186, in <module>
+    _child(json.loads(sys.argv[1]))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HiveMIND0.2/training/experiments/k20b/lanes.py", line 75, in _child
+    result = worker(config["seed"], config["treated"], barrier, config["args"])
+  File "/workspace/HiveMIND0.2/training/experiments/k20b/test_lanes.py", line 22, in toy
+    barrier.wait()
+    ~~~~~~~~~~~~^^
+  File "/workspace/HiveMIND0.2/training/experiments/k20b/lanes.py", line 61, in wait
+    if self.sock.recv(8) != packet:
+       ~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 104] Connection reset by peer
+....................................... [ 82%]
+..........Frozen switches: 0 updates in 256 steps, 880660 backbone flips
+.....                                                          [100%]
+87 passed in 69.18s (0:01:09)
