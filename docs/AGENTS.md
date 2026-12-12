@@ -395,3 +395,4 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 03:18 UTC P: done Core K16 test rig. Supervised preflight 62/62, zero skips. Pilot projected 2,082.70 CPU s and 1,693.81 wall s at 497,676,288 bytes peak. No scored screen.
 
 - 2026-12-12 05:13 UTC H: claim K22. Test bounded retention independently of replay and switch restoration with a frozen causal preflight and full regression suite. No screen.
+- 2026-12-12 05:27 UTC H: done K22 design and build. 100/100 supervised preflight with zero skips. Unscored pilot projects 0.8450 CPU-h, 2,451.82 s wall and 496,001,024 bytes. No scored run or retention verdict.

@@ -83,3 +83,9 @@ Linux CPU-only Torch, NumPy, Python 3.11+. With K13_ARCHIVE pointing to [the pin
 Require every registered check, zero skips. PILOT repeats preflight and times one complete seed 101 including 2,208 updates, controls, audit and serialization. N/F use real panels to check signal. All T and intervention panels are synthetic. No pilot efficacy verdict. Require validity counts above with ≥64 N losses, D gain ≥.10 bpb and pilot product ratios and memory inside limits.
 
 SCREEN repeats both stages before any fresh seed. Supply earlier setup charges via --prior-cpu-seconds and --prior-wall-seconds. Project each clock as incurred + 1.10 × 8 × full timing seed + 1 second for reduction. Require ≤5,340 CPU seconds and ≤4,140 wall seconds, reserving 60 seconds to stop. Hard caps **1.5 CPU-hours, 4,200 wall seconds, zero GPU, zero swap and whole job strictly below 1,000,000,000 bytes**. Use procfs tree sampling and wait4, including supervisor high-water plus largest child. Refuse launch on an unverified meter or failed gate.
+
+### Local sizing · 2026-12-12 UTC
+
+On AMD EPYC 9V74 with Python 3.13.5 and Torch 2.15.0+cpu, both standalone and pilot preflight passed **100/100 with zero skips** at a9b3bbc. The unscored pilot projects **3,042.04 CPU s (0.8450 h), 2,451.82 wall s, 496,001,024 bytes peak, zero GPU**. This includes allowances of 3 CPU s and 5 wall s for setup. The pilot seed alone took 306.93 CPU s and 247.01 wall s. Observed tree peak was 477,605,888 bytes with zero swap. T/N was 1.182× training A–D, 1.096× B–D and 1.248× serving. These estimates are machine-specific. No scored screen ran.
+
+Separately, 16,384 successive synthetic batches left all six persistent tensors at their original addresses with the same 835,344-byte total. Fits stayed finite at every power-of-two checkpoint. This checks storage and numerical stability only.
