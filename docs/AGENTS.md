@@ -373,3 +373,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 08:50 UTC K: claim K11b v5 implementation on core/k11-replay-scale. Before-code decision lines recorded, only G2 L cap and table header correction; no T4 launch.
 
 - 2026-12-11 21:05 UTC K: claim K11b CPU certification widening. Verify all three seeds and four arms in RECONCILE against the existing T4 selection.
+
+- 2026-12-12 03:07 UTC K: claim K11b CPU receipt compatibility. Check both layouts against the existing RECONCILE gates and preserve the T4 payload.
