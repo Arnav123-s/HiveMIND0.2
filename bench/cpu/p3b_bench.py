@@ -9,6 +9,7 @@ import tempfile
 
 from checkpoint_inputs import sha256_file
 from p3b_gate import BACKENDS, HASHES, prepare
+from portable import available_cpus, executable_path
 
 
 def main():
@@ -23,12 +24,12 @@ def main():
     if args.pairs < 1 or args.threads < 1 or not 1 <= args.tokens <= 512:
         parser.error("pairs and threads must be positive and tokens must be in 1..512")
 
-    engine = Path(__file__).resolve().with_name("binary_engine")
+    engine = executable_path("binary_engine")
     args.output.mkdir(parents=True, exist_ok=True)
     backends = ["scalar", args.simd]
     runs = {b: [] for b in backends}
     settings = dict(engine_sha256=sha256_file(engine), inputs=HASHES,
-                    affinity=sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+                    affinity=sorted(available_cpus()),
                     openmp={k: os.environ[k] for k in ("OMP_PLACES", "OMP_PROC_BIND", "OMP_DYNAMIC")
                             if k in os.environ})
     with tempfile.TemporaryDirectory() as tmp:

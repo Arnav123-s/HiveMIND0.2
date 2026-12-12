@@ -385,3 +385,7 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 17:40 S: claim S-W13d. Integrate opt-in guarded full-48, wire the local laptop runner and qualify P3b with measured steal against 73a692a.
 
 - 2026-12-12 23:40 S: claim S-W13f. Integrate the laptop package and K26, close the L3 startup and legacy rollback gaps and qualify the standalone build.
+
+
+- 2026-12-12 19:09 S: claim S-W21. Package standalone and S-R3 for laptops from c558b5c. Preserve dispatch policy and verify both P3b histories locally.
+- 2026-12-12 19:32 S: done S-W21. Linux and the x64 Windows DLL under Wine matched 32/32 P3b hashes. Default and deep reload and rollback errors were zero. All 26 added cases passed with no new full-suite failures. Owner device untouched.

@@ -20,6 +20,7 @@ import torch.nn.functional as F
 from checkpoint_inputs import (LEGACY_P3_SHA256, P3B_HASHES, checked_sha256, p3b_inputs,
                                read_manifest, resolve_packed_sha256)
 from p3_reference import Tiny
+from portable import library_path
 
 P3_SHA256 = LEGACY_P3_SHA256
 REFERENCE_COMMIT = "cb3909eaee8dd3aee69f972aab0ebeba32c65287"
@@ -230,7 +231,7 @@ def load_p3b(directory, *, simd=False):
 
 class NativeLibrary:
     def __init__(self, path=None):
-        self.lib = C.CDLL(str(Path(path or Path(__file__).with_name("libhm_cpu.so")).resolve()))
+        self.lib = C.CDLL(str(Path(path or library_path("libhm_cpu")).resolve()))
         self.lib.hm_create.argtypes = (C.c_void_p, C.c_size_t, C.c_size_t)
         self.lib.hm_create.restype = C.c_void_p
         self.lib.hm_destroy.argtypes = (C.c_void_p,)

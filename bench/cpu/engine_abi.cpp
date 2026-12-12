@@ -85,8 +85,14 @@ static const char* guarded(Fn fn) noexcept {
     }
 }
 
+#ifdef _WIN32
+#define HMB_API __declspec(dllexport)
+#else
+#define HMB_API
+#endif
+
 extern "C" {
-const char* hmb_open(Handle** out, const char* packed, const char* scales, const char* shared,
+HMB_API const char* hmb_open(Handle** out, const char* packed, const char* scales, const char* shared,
                      int threads, int backend, std::uint64_t cap, Plan* info) {
     return guarded([&] {
         EngineConfig cfg;
@@ -110,22 +116,22 @@ const char* hmb_open(Handle** out, const char* packed, const char* scales, const
     });
 }
 
-void hmb_close(Handle* handle) { delete handle; }
+HMB_API void hmb_close(Handle* handle) { delete handle; }
 
-const char* hmb_swap(Handle* handle, const float* data, std::size_t count) {
+HMB_API const char* hmb_swap(Handle* handle, const float* data, std::size_t count) {
     return guarded([&] { handle->overlay.swap(handle->engine, data, count); });
 }
 
-const char* hmb_swap_full(Handle* handle, const std::uint8_t* packed, std::size_t bytes,
+HMB_API const char* hmb_swap_full(Handle* handle, const std::uint8_t* packed, std::size_t bytes,
                           const float* levels, std::size_t count) {
     return guarded([&] { handle->engine.swap_full(packed, bytes, levels, count); });
 }
 
-const char* hmb_forward(Handle* handle, const std::uint8_t* data, std::size_t count, float* out) {
+HMB_API const char* hmb_forward(Handle* handle, const std::uint8_t* data, std::size_t count, float* out) {
     return guarded([&] { handle->engine.forward_sequence(data, count, out); });
 }
 
-const char* hmb_step(Handle* handle, std::uint8_t token, std::size_t pos, float* out) {
+HMB_API const char* hmb_step(Handle* handle, std::uint8_t token, std::size_t pos, float* out) {
     return guarded([&] { handle->engine.forward_step(token, pos, out); });
 }
 }

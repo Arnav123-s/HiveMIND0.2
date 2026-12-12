@@ -3,6 +3,19 @@
 #include <cstring>
 #include <immintrin.h>
 
+// MSVC lacks the Intel reduction convenience intrinsic in some SDKs.
+static inline std::uint32_t sum_lanes(__m512i v) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    alignas(64) std::uint64_t lanes[8];
+    _mm512_store_si512(lanes, v);
+    std::uint64_t total = 0;
+    for (auto value : lanes) total += value;
+    return static_cast<std::uint32_t>(total);
+#else
+    return static_cast<std::uint32_t>(_mm512_reduce_add_epi64(v));
+#endif
+}
+
 // K-block-major within each panel: five successive 64-byte B vectors (PR #36).
 static inline void tile4x5(const std::uint64_t* a, const std::uint64_t* b,
                            std::uint32_t* c, std::size_t n,
@@ -28,7 +41,7 @@ static inline void tile4x5(const std::uint64_t* a, const std::uint64_t* b,
         b += NR*8;
     }
 #define STORE(R,J) if (mr > R && nr > J) c[R*n+J] = \
-                        static_cast<std::uint32_t>(_mm512_reduce_add_epi64(s##R##J));
+                        sum_lanes(s##R##J);
     ALL(STORE)
 #undef STORE
 #undef ALL

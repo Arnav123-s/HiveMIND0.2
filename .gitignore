@@ -56,3 +56,10 @@ cells/members/*.json
 *.onnx
 *.npz
 *.npy
+
+# Local laptop runtimes, private weights, checkpoints and qualification receipts
+/.venv-laptop/
+/.laptop-state/
+/p3b/
+/sr3-*/
+/HiveMIND-laptop*.zip

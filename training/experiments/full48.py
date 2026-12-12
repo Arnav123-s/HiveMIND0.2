@@ -1,7 +1,4 @@
 """S-W12b guarded full-model CPU sessions, isolated from last-block state."""
-from contextlib import contextmanager
-import fcntl
-import os
 from pathlib import Path
 import re
 import struct
@@ -12,10 +9,12 @@ import torch
 
 if __package__:
     from . import full48_snapshot as snapshot, ondevice as device
+    from .store_io import locked, publish
     from .update_store import BASE, HISTORY, _check_id, _sha, _write
 else:
     import full48_snapshot as snapshot
     import ondevice as device
+    from store_io import locked, publish
     from update_store import BASE, HISTORY, _check_id, _sha, _write
 
 
@@ -107,15 +106,6 @@ class FullStore:
         self.update = None
         self.reload()
 
-    @contextmanager
-    def _locked(self):
-        fd = os.open(self.folder, os.O_DIRECTORY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)
-
     def _current(self):
         path = self.folder / "HEAD"
         if not path.exists():
@@ -156,11 +146,11 @@ class FullStore:
         return key
 
     def reload(self):
-        with self._locked():
+        with locked(self.folder):
             return self._select(self._current())
 
     def rollback(self, target=BASE):
-        with self._locked():
+        with locked(self.folder):
             if self._current() != self.head:
                 raise ValueError("stale parent")
             return self._select(target, publish=True)
@@ -172,7 +162,7 @@ class FullStore:
         if self.update.step_n:
             # This owner just completed a window. Reopen its durable bits
             # and levels with new Adam, governor, evidence and random state.
-            with self._locked():
+            with locked(self.folder):
                 if self._current() != self.head:
                     raise ValueError("stale parent")
                 self._select(self.head)
@@ -210,11 +200,10 @@ class FullStore:
                 session = self.step // device.STEPS + 1
                 state, data = self._verify(path, session)
                 key = _sha(data)
-                with self._locked():
+                with locked(self.folder):
                     if self._current() != self.head:
                         raise ValueError("stale parent")
-                    # _write checks exact readback and fsyncs the directory.
-                    os.replace(path, self.folder / (key + ".npz"))
+                    publish(path, self.folder / (key + ".npz"))
                     _write(self.folder, key + ".bin", data, lambda raw: _metadata(raw, key))
                     self.engine.swap_full(self.update.bits, self.update.alpha, self.update.beta)
                     self._publish(key)

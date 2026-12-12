@@ -7,26 +7,29 @@
 #include <limits>
 #include <map>
 #include <mutex>
-#include <omp.h>
+#include "native_platform.h"
 #include <set>
 #include <sstream>
 #include <stdexcept>
-#include <sys/resource.h>
-#include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#include <mach/mach.h>
 #endif
 
 namespace {
 using Bytes = std::uint64_t;
 constexpr Bytes unlimited = std::numeric_limits<Bytes>::max();
 
+#ifdef __linux__
 std::string line(const std::string& path) {
     std::ifstream f(path);
     std::string value;
     std::getline(f, value);
     return value;
 }
+#endif
 
 // Only bind probes if every permitted CPU corresponds to an eligible
 // worker. Group shared caches first for compact and spread placements.
@@ -77,10 +80,19 @@ std::vector<std::string> groups() {
 }
 
 Bytes rss_bytes() {
+#ifdef _WIN32
+    return working_set_bytes(false);
+#else
 #ifdef __linux__
     std::ifstream status("/proc/self/statm");
     Bytes total, resident;
     if (status >> total >> resident) return resident * sysconf(_SC_PAGESIZE);
+#elif defined(__APPLE__)
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+                  reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+        return info.resident_size;
 #endif
     rusage ru{};
     if (getrusage(RUSAGE_SELF, &ru)) throw std::runtime_error("Unable to determine RSS");
@@ -89,11 +101,16 @@ Bytes rss_bytes() {
 #else
     return ru.ru_maxrss * 1024ULL;
 #endif
+#endif
 }
 
 Bytes headroom() {
     Bytes available = unlimited;
-#ifdef __linux__
+#ifdef _WIN32
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (GlobalMemoryStatusEx(&status)) available = status.ullAvailPhys;
+#elif defined(__linux__)
     std::ifstream info("/proc/meminfo");
     std::string key;
     Bytes kib;
@@ -130,7 +147,33 @@ CpuLimits detect_cpu() {
     CpuLimits cpu;
     cpu.avx512 = cpu_has_avx512_vpopcntdq();
     cpu.physical = std::max(1, omp_get_num_procs());
-#ifdef __linux__
+#ifdef _WIN32
+    // On laptops a single process mask covers all eligible logical CPUs.
+    // Count SMT siblings only once, including for a restricted process.
+    DWORD_PTR allowed = 0, system = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) && allowed) {
+        int logical = 0;
+        for (auto bits = allowed; bits; bits &= bits - 1) ++logical;
+        cpu.affinity = std::to_string(allowed);
+        cpu.physical = logical;
+        DWORD bytes = 0;
+        GetLogicalProcessorInformation(nullptr, &bytes);
+        if (bytes) {
+            std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> entries(bytes / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION));
+            if (GetLogicalProcessorInformation(entries.data(), &bytes)) {
+                int cores = 0;
+                for (const auto& info : entries)
+                    if (info.Relationship == RelationProcessorCore && (info.ProcessorMask & allowed)) ++cores;
+                if (cores) cpu.physical = cores;
+            }
+        }
+    }
+#elif defined(__APPLE__)
+    int physical = 0;
+    std::size_t size = sizeof(physical);
+    if (sysctlbyname("hw.physicalcpu", &physical, &size, nullptr, 0) == 0 && physical > 0)
+        cpu.physical = physical;
+#elif defined(__linux__)
     cpu_set_t allowed;
     if (!sched_getaffinity(0, sizeof(allowed), &allowed)) {
         std::set<std::string> cores;

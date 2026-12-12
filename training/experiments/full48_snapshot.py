@@ -1,16 +1,16 @@
 """S-W12b full CPU snapshots with W13 uint64 Adam clocks. Restore into fresh models only."""
 import hashlib
-import os
 from pathlib import Path
-import tempfile
 
 import numpy as np
 import torch
 
 if __package__:
     from . import ondevice as device
+    from .store_io import write_atomic
 else:
     import ondevice as device
+    from store_io import write_atomic
 from checkpoint_inputs import P3B_HASHES, sha256_file
 
 
@@ -44,22 +44,7 @@ def save(path, update, data):
         raise ValueError("invalid snapshot step")
     path = Path(path)
     state = _state(update, data)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        name = Path(tmp.name)
-        try:
-            np.savez(tmp, **state)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            digest = sha256_file(name)
-            os.link(name, path)
-        finally:
-            name.unlink(missing_ok=True)
-    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    return digest
+    return write_atomic(path, lambda tmp: np.savez(tmp, **state), sha256_file, replace=False)
 
 
 def _array(archive, name, dest):

@@ -4,7 +4,6 @@ Excludes BiVote, Adam, reinstall and checkpoint I/O. No parameters are updated.
 """
 import argparse
 from pathlib import Path
-import resource
 from statistics import median
 import sys
 from time import perf_counter
@@ -12,6 +11,7 @@ from time import perf_counter
 import torch
 
 from benchmark_p3 import git_rev, hardware, sha256, write_json
+from portable import peak_rss_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "training" / "experiments"))
@@ -112,7 +112,7 @@ def run(export, threads, repeats):
                 arithmetic_speedup={k: full["dense"] / full[k] for k in methods[1:]},
                 common_overhead_budget_s_for_1_5x={
                     k: 2 * full["dense"] - 3 * full[k] for k in methods[1:]},
-                peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+                peak_rss_bytes=peak_rss_bytes(),
                 excluded="hook overhead, BiVote, Adam, reinstall, checkpoint I/O")
 
 

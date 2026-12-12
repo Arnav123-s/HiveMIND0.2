@@ -8,6 +8,7 @@ import weakref
 import numpy as np
 
 from p3b_gate import prepare
+from portable import library_path
 
 
 class _Plan(C.Structure):
@@ -24,7 +25,7 @@ def _check(error, fn, args):
 
 
 def _library():
-    lib = C.CDLL(str(Path(__file__).resolve().with_name("libengine_b.so")))
+    lib = C.CDLL(str(library_path("libengine_b")))
     handle, path, floats = C.c_void_p, C.c_char_p, C.POINTER(C.c_float)
     lib.hmb_open.argtypes = [C.POINTER(handle), path, path, path, C.c_int, C.c_int,
                              C.c_uint64, C.POINTER(_Plan)]

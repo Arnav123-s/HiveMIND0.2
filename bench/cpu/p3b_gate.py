@@ -12,6 +12,7 @@ import numpy as np
 
 from checkpoint_inputs import sha256_file
 from cpu_steal import elapsed, snapshot
+from portable import executable_path
 
 HASHES = {
     "p3b_packed_weights.bin": "6fe8152f81b45f0b2d89950a6236c527bcb3728ff079f2bdc0e3b3bd7cf88dfe",
@@ -80,7 +81,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="Parallel single-thread forced workers")
     parser.add_argument("--baseline", type=Path, help="Optional pinned scalar summary with shards")
     args = parser.parse_args()
-    engine = Path(__file__).resolve().with_name("binary_engine")
+    engine = executable_path("binary_engine")
 
     with tempfile.TemporaryDirectory() as tmp:
         shared = Path(tmp) / "shared.bin"

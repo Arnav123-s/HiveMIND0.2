@@ -1,11 +1,16 @@
 """CPU steal on the aggregate Linux /proc/stat line, in scheduler ticks."""
 from pathlib import Path
+import sys
 
 LIMIT_PCT = 5
 
 
-def snapshot(path="/proc/stat"):
+def snapshot(path=None):
     """Read user through steal. Guest and guest_nice are already in user/nice."""
+    if path is None:
+        if not sys.platform.startswith("linux"):
+            return None
+        path = "/proc/stat"
     try:
         with Path(path).open("rb") as stat:
             fields = stat.readline().split()

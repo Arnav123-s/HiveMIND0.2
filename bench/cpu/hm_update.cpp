@@ -5,9 +5,12 @@
 #include <cstddef>
 #include <algorithm>
 #include <cstring>
-#if defined(__x86_64__) || defined(__i386__)
+#if HM_X86
 #include <immintrin.h>
-#define HM_AVX_TARGET __attribute__((target("avx512f")))
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+#define HM_AVX_TARGET HM_TARGET("avx512f")
 #endif
 
 namespace {
@@ -34,7 +37,7 @@ HM_AVX_TARGET void wide(const uint8_t* bits, const float* a, const float* b, flo
 }
 
 template<bool Install>
-__attribute__((target("avx2")))
+HM_TARGET("avx2")
 void medium(const uint8_t* bits, const float* a, const float* b, float* out, int k) {
     int i = 0;
     for (; i <= k-8; i += 8) {
@@ -57,7 +60,10 @@ constexpr int width = 48;
 // at shift (t ^ 7) within its word. The checkpoint has a positive alpha.
 // Keep the bit masks out of the FMA loop's register allocation. Inlining
 // this helper makes GCC 14 spill a weight vector on every inner iteration.
-HM_AVX_TARGET __attribute__((noinline))
+HM_AVX_TARGET
+#if !defined(_MSC_VER) || defined(__clang__)
+__attribute__((noinline))
+#endif
 void expand(const uint8_t* raw, const float* a, const float* b,
                           int k, float* panel) {
     auto offsets = _mm512_mullo_epi32(
@@ -166,7 +172,11 @@ HM_AVX_TARGET int vote_row(uint8_t* bits, int8_t* evidence, const float* vote,
                         _mm512_cmpge_epi32_mask(e, _mm512_set1_epi32(64));
         __mmask16 dn = _mm512_cmpeq_epi32_mask(state, one) &
                         _mm512_cmple_epi32_mask(e, _mm512_set1_epi32(-64));
+#if defined(_MSC_VER) && !defined(__clang__)
+        flips += __popcnt(up | dn);
+#else
         flips += __builtin_popcount(up | dn);
+#endif
         state = _mm512_mask_xor_epi32(state, up | dn, state, one);
         e = _mm512_mask_set1_epi32(e, up, 32);
         e = _mm512_mask_set1_epi32(e, dn, -32);

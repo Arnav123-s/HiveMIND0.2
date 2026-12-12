@@ -1,4 +1,5 @@
 #include "kernel.h"
+#include "msvc_cpu.h"
 #include <algorithm>
 #include <cstring>
 
@@ -11,8 +12,18 @@ static inline std::uint32_t swar_popcnt64(std::uint64_t x) {
 }
 
 #if defined(__x86_64__) || defined(_M_X64)
+#if defined(_MSC_VER) && !defined(__clang__)
+static inline std::uint32_t hardware_popcnt(std::uint64_t x) {
+    return static_cast<std::uint32_t>(__popcnt64(x));
+}
+#else
 __attribute__((target("popcnt,no-avx,no-avx2,no-avx512f")))
-#ifndef __clang__
+static inline std::uint32_t hardware_popcnt(std::uint64_t x) {
+    return static_cast<std::uint32_t>(__builtin_popcountll(x));
+}
+__attribute__((target("popcnt,no-avx,no-avx2,no-avx512f")))
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-tree-vectorize")))
 #endif
 static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t* b,
@@ -34,29 +45,29 @@ static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t*
             const std::uint64_t b3 = b[3 * 8 + w];
             const std::uint64_t b4 = b[4 * 8 + w];
 
-            s[0][0] += static_cast<std::uint32_t>(__builtin_popcountll(a0 & b0));
-            s[0][1] += static_cast<std::uint32_t>(__builtin_popcountll(a0 & b1));
-            s[0][2] += static_cast<std::uint32_t>(__builtin_popcountll(a0 & b2));
-            s[0][3] += static_cast<std::uint32_t>(__builtin_popcountll(a0 & b3));
-            s[0][4] += static_cast<std::uint32_t>(__builtin_popcountll(a0 & b4));
+            s[0][0] += hardware_popcnt(a0 & b0);
+            s[0][1] += hardware_popcnt(a0 & b1);
+            s[0][2] += hardware_popcnt(a0 & b2);
+            s[0][3] += hardware_popcnt(a0 & b3);
+            s[0][4] += hardware_popcnt(a0 & b4);
 
-            s[1][0] += static_cast<std::uint32_t>(__builtin_popcountll(a1 & b0));
-            s[1][1] += static_cast<std::uint32_t>(__builtin_popcountll(a1 & b1));
-            s[1][2] += static_cast<std::uint32_t>(__builtin_popcountll(a1 & b2));
-            s[1][3] += static_cast<std::uint32_t>(__builtin_popcountll(a1 & b3));
-            s[1][4] += static_cast<std::uint32_t>(__builtin_popcountll(a1 & b4));
+            s[1][0] += hardware_popcnt(a1 & b0);
+            s[1][1] += hardware_popcnt(a1 & b1);
+            s[1][2] += hardware_popcnt(a1 & b2);
+            s[1][3] += hardware_popcnt(a1 & b3);
+            s[1][4] += hardware_popcnt(a1 & b4);
 
-            s[2][0] += static_cast<std::uint32_t>(__builtin_popcountll(a2 & b0));
-            s[2][1] += static_cast<std::uint32_t>(__builtin_popcountll(a2 & b1));
-            s[2][2] += static_cast<std::uint32_t>(__builtin_popcountll(a2 & b2));
-            s[2][3] += static_cast<std::uint32_t>(__builtin_popcountll(a2 & b3));
-            s[2][4] += static_cast<std::uint32_t>(__builtin_popcountll(a2 & b4));
+            s[2][0] += hardware_popcnt(a2 & b0);
+            s[2][1] += hardware_popcnt(a2 & b1);
+            s[2][2] += hardware_popcnt(a2 & b2);
+            s[2][3] += hardware_popcnt(a2 & b3);
+            s[2][4] += hardware_popcnt(a2 & b4);
 
-            s[3][0] += static_cast<std::uint32_t>(__builtin_popcountll(a3 & b0));
-            s[3][1] += static_cast<std::uint32_t>(__builtin_popcountll(a3 & b1));
-            s[3][2] += static_cast<std::uint32_t>(__builtin_popcountll(a3 & b2));
-            s[3][3] += static_cast<std::uint32_t>(__builtin_popcountll(a3 & b3));
-            s[3][4] += static_cast<std::uint32_t>(__builtin_popcountll(a3 & b4));
+            s[3][0] += hardware_popcnt(a3 & b0);
+            s[3][1] += hardware_popcnt(a3 & b1);
+            s[3][2] += hardware_popcnt(a3 & b2);
+            s[3][3] += hardware_popcnt(a3 & b3);
+            s[3][4] += hardware_popcnt(a3 & b4);
         }
         a += MR * 8;
         b += NR * 8;
@@ -71,7 +82,7 @@ static void tile4x5_scalar_hwpopcnt(const std::uint64_t* a, const std::uint64_t*
 }
 #endif
 
-#ifndef __clang__
+#if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-tree-vectorize")))
 #endif
 static void tile4x5_scalar_swar(const std::uint64_t* a, const std::uint64_t* b,
@@ -111,7 +122,11 @@ void gemm_scalar(const std::uint64_t* a, const std::uint64_t* b,
     const std::size_t n_tiles = (n + NR - 1) / NR;
 
 #if defined(__x86_64__) || defined(_M_X64)
+#if defined(_MSC_VER)
+    const bool has_popcnt = hm_msvc::popcnt_available();
+#else
     const bool has_popcnt = __builtin_cpu_supports("popcnt");
+#endif
     auto tile_fn = has_popcnt ? tile4x5_scalar_hwpopcnt : tile4x5_scalar_swar;
 #else
     auto tile_fn = tile4x5_scalar_swar;

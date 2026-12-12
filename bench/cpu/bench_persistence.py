@@ -22,6 +22,7 @@ import persistence_streams as long_run
 from benchmark_p3 import git_rev, hardware, write_json
 from checkpoint_inputs import sha256_file
 from cpu_steal import elapsed, quiet, snapshot
+from portable import address_space_limit
 from update_store import BASE, UpdateStore
 
 device = bench.device
@@ -176,9 +177,12 @@ def read_stream(row):
 
 def disk(folder):
     paths = [folder, *folder.iterdir()]
+    sizes = [p.stat() for p in paths]
+    # Windows stat exposes only logical lengths. Missing allocation data
+    # cannot qualify a cloud disk measurement.
+    allocated = sum(s.st_blocks * 512 for s in sizes) if hasattr(sizes[0], "st_blocks") else None
     return dict(files=len(paths)-1, snapshots=sum(p.suffix == ".npz" for p in paths),
-                bytes=sum(p.stat().st_size for p in paths[1:]),
-                allocated_bytes=sum(p.stat().st_blocks * 512 for p in paths))
+                bytes=sum(s.st_size for s in sizes[1:]), allocated_bytes=allocated)
 
 
 def engine_probe(engine, tokens):
@@ -412,7 +416,8 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
     times = [r["wall_s"] for r in rows]
     gains = [r["local_gain_bpb"] for r in rows]
     drifts = [r["cumulative_drift_bpb"] for r in rows]
-    size = max(max(r["disk"]["bytes"], r["disk"]["allocated_bytes"]) for r in rows)
+    size = max(max(r["disk"]["bytes"], r["disk"]["allocated_bytes"] or 0) for r in rows)
+    allocation_known = all(r["disk"]["allocated_bytes"] is not None for r in rows)
     peak = max(bench.peak_bytes(), *peaks)
     reload_gap = max(r["absolute_bpb_gap"] for r in reloads)
     rollback_gap = max(r["absolute_bpb_gap"] for r in rebound)
@@ -429,10 +434,11 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
                  **learning,
-                 wall=within_time, rss=within_ram, disk=size <= 1_000_000_000)
+                 wall=within_time, rss=within_ram, disk=size <= 1_000_000_000 if allocation_known else None)
     if standalone:
         gates.update(simd=all(r["update_backend"] in ("avx512", "avx2", "neon") for r in rows),
                      cap=all(0 < r["engine"]["cap_bytes"] <= 9_500_000_000 and
+                             r["address_space_limit"] is not None and
                              r["address_space_limit"] <= 9_500_000_000 for r in rows))
     machine = hardware()
     machine.pop("flags")
@@ -481,8 +487,7 @@ def main():
             # W9b times the full learning cycle separately from inference startup.
             with Standalone(args.export, folder, threads=args.threads) as machine:
                 result = fn(args.export, args.output, args.threads, *params, machine=machine)
-            import resource
-            result.update(address_space_limit=resource.getrlimit(resource.RLIMIT_AS)[1])
+            result.update(address_space_limit=address_space_limit())
         elif job == "prepare":
             result = prepare(args.export, args.output, args.threads, standalone=args.standalone)
         else:

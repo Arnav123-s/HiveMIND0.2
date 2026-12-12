@@ -8,7 +8,7 @@ namespace {
 // Narrow one byte of 32 quantized values, undoing the lane-local pack order.
 inline __m256i gather_bytes(const __m256i* q, int shift) {
     auto byte = [shift](__m256i v) {
-        return _mm256_and_si256(_mm256_srli_epi32(v, shift), _mm256_set1_epi32(255));
+        return _mm256_and_si256(_mm256_srl_epi32(v, _mm_cvtsi32_si128(shift)), _mm256_set1_epi32(255));
     };
     const auto lo = _mm256_packus_epi32(byte(q[0]), byte(q[1]));
     const auto hi = _mm256_packus_epi32(byte(q[2]), byte(q[3]));

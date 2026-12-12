@@ -1,4 +1,5 @@
 #include "kernel.h"
+#include "msvc_cpu.h"
 #include <stdexcept>
 #include <string>
 #if (defined(__arm__) || defined(__aarch64__)) && defined(__linux__)
@@ -11,6 +12,8 @@
 bool cpu_has_avx512_vpopcntdq() {
 #if defined(HM_SCALAR_ONLY)
     return false;
+#elif defined(_MSC_VER) && defined(_M_X64)
+    return hm_msvc::avx512_available();
 #elif defined(__x86_64__) || defined(__i386__)
     return __builtin_cpu_supports("avx512f") &&
            __builtin_cpu_supports("avx512vpopcntdq");
@@ -26,6 +29,8 @@ bool backend_available(ExecBackend backend) {
     case ExecBackend::AVX512: return cpu_has_avx512_vpopcntdq();
 #if defined(HM_SCALAR_ONLY)
     // Portable build omits all vector objects.
+#elif defined(_MSC_VER) && defined(_M_X64)
+    case ExecBackend::AVX2: return hm_msvc::avx2_available();
 #elif defined(__x86_64__) || defined(__i386__)
     case ExecBackend::AVX2: return __builtin_cpu_supports("avx2");
 #elif defined(__aarch64__) && defined(__linux__)
@@ -64,7 +69,7 @@ KernelSet select_backend(ExecBackend backend) {
     switch (backend) {
 #if defined(HM_SCALAR_ONLY)
     // Portable build omits all vector objects.
-#elif defined(__x86_64__) || defined(__i386__)
+#elif defined(__x86_64__) || defined(__i386__) || defined(_M_X64)
     case ExecBackend::AVX512: return {backend, pack_activations_avx512, gemm_avx512};
     case ExecBackend::AVX2: return {backend, pack_activations_avx2, gemm_avx2, xnor16_avx2};
 #elif defined(__aarch64__) || defined(__arm__)
@@ -96,7 +101,7 @@ std::vector<std::uint8_t> pack_xnor16_weights(const Words& b, std::size_t n, std
     return packed;
 }
 
-#if defined(HM_SCALAR_ONLY) || (!defined(__x86_64__) && !defined(__i386__))
+#if defined(HM_SCALAR_ONLY) || (!defined(__x86_64__) && !defined(__i386__) && !defined(_M_X64))
 // Non-x86 builds omit the AVX-512 translation unit entirely.
 TokenQuantMeta subset_sum_avx512(const float*, const std::uint32_t*, std::size_t,
                                  std::size_t, int, std::uint32_t*, std::uint32_t*, int) {

@@ -1,5 +1,6 @@
 // Native API invariants. No model or privileged cgroup writes required.
 #include "engine.h"
+#include "engine_math.h"
 #include <cassert>
 #include <chrono>
 #include <iostream>
@@ -20,7 +21,25 @@ static void refused(F call, const std::string& expected) {
     throw std::logic_error("Unexpected admission: " + expected);
 }
 
+static void check_portable_libm() {
+    // These ordinary binary fractions round differently on MinGW and the
+    // glibc 2.41 reference. Check the shim on every host without model data.
+    namespace math = engine_math::portable;
+    float s, c;
+    math::sincos(47.0f/1024, s, c);
+    assert(s == 0x1.77de36p-5f);
+    math::sincos(27.0f/32, s, c);
+    assert(c == 0x1.544f12p-1f);
+    math::sincos(511.0f, s, c);
+    assert(s == 0x1.c37768p-1f && c == -0x1.e2ffcap-2f);
+    assert(math::exp(-103.0f/1024) == 0x1.cf0162p-1f);
+    assert(math::exp(-0x1.f8cbb2p+5f) == 0x1.f45326p-92f);
+    assert(math::exp(0) == 1 && math::exp(-104) == 0);
+    assert(math::erff(-1.0f/1024) == -0x1.20dd6ep-10f);
+}
+
 int main() {
+    check_portable_libm();
     assert(!resolve_avx512(ExecBackend::Auto, false));
     assert(resolve_avx512(ExecBackend::Auto, true));
     assert(!resolve_avx512(ExecBackend::Scalar, true));
@@ -170,7 +189,14 @@ int main() {
     arena.allocate();
     plan();
     assert(arena.aligned() && NativeWorkspace::alignment == (512ull << 20));
-    assert(reinterpret_cast<std::uintptr_t>(second.data()) % sysconf(_SC_PAGESIZE) == 0);
+#ifdef _WIN32
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    const auto page = system.dwPageSize;
+#else
+    const auto page = sysconf(_SC_PAGESIZE);
+#endif
+    assert(reinterpret_cast<std::uintptr_t>(second.data()) % page == 0);
     assert(a.end() <= second.begin() && second[4999] == 0);
     refused([&] { arena.place(second, {1}); }, "RAM cap");
 

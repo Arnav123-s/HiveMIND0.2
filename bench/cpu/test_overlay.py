@@ -9,6 +9,7 @@ import pytest
 
 from engine_b import EngineB
 from p3_engine import load_p3b
+from portable import ensure_standalone
 
 
 def test_deep_mode_requires_explicit_flag(tmp_path):
@@ -22,7 +23,7 @@ def test_deep_mode_requires_explicit_flag(tmp_path):
 def test_full_overlay_and_rejection():
     if not os.environ.get("P3B"):
         pytest.skip("set P3B to the authenticated export")
-    subprocess.run(["make", "libengine_b.so"], cwd=Path(__file__).parent, check=True)
+    ensure_standalone(Path(__file__).resolve().parents[2])
     export = Path(os.environ["P3B"])
     layers, _, _ = load_p3b(export)
     packed, alpha, beta = zip(*layers)
