@@ -387,3 +387,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-11 21:21 UTC N: done Core K14-F build. Local notebook PILOT at 37344b9 passed 41/41 live tests with zero skips. Projected 2699.00 CPU seconds and 2212.13 wall seconds. No scored screen.
 
 - 2026-12-12 05:13 UTC O: claim Core K19b on core/k19b-soft-rehearsal from K14-F 28d1624. Check soft rehearsal, paired controls, CPU pilot, preflight, suite and one A to B diagnostic only.
+
+- 2026-12-12 05:36 UTC O: done Core K19b design at e1ec606. Preflight 93/93 twice, zero skips and no new lean failures. Revised pilot T/N 1.113x B-D and 1.055x A-D, projection 1.0851 CPU-h, 3801.92 s wall and 581623808 B. Seed 1901 BA 12088 vs W2 12051 of 32768, BB 11932 vs 11989. PASS to review only. No full screen.
