@@ -371,3 +371,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 19:09 R: claim S-W22. Profile S-W3 at 4e8c4da, preserve FP32 BiVote evidence and run pre-flight for a paired T4 race.
 
 - 2026-12-12 19:24 R: S-W22 local pre-flight PASS at a985689. Matched 201/201 CPU checkpoints, 23 new tests passed and zero new failures. Inherited 83 failures and 4 collection errors. GPU profile and paired T4 verdict pending in colab/S-W22-T4.ipynb.
+
+- 2026-12-13 00:04 R: claim S-W26. Profile S-W22 at a985689, preserve vote precision and pre-flight the three-seed T4 comparison off 1b451da.
