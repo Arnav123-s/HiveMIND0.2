@@ -1,0 +1,320 @@
+[
+  {
+    "id": "enwikinews-20220501",
+    "revision": "enwikinews-20220501",
+    "lang": "en",
+    "project": "wikinews",
+    "url": "https://archive.org/download/enwikinews-20220501/enwikinews-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "shares": [
+      "reporting",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/enwikinews-20220501/enwikinews-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/enwikinews-20220501/enwikinews-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "enwikisource-20220501",
+    "revision": "enwikisource-20220501",
+    "lang": "en",
+    "project": "wikisource",
+    "url": "https://archive.org/download/enwikisource-20220501/enwikisource-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "Public domain (explicit work declaration required); editorial contributions CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "fiction",
+      "essays",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/enwikisource-20220501/enwikisource-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/enwikisource-20220501/enwikisource-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "enwikibooks-20220501",
+    "revision": "enwikibooks-20220501",
+    "lang": "en",
+    "project": "wikibooks",
+    "url": "https://archive.org/download/enwikibooks-20220501/enwikibooks-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/enwikibooks-20220501/enwikibooks-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/enwikibooks-20220501/enwikibooks-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "enwikiversity-20220501",
+    "revision": "enwikiversity-20220501",
+    "lang": "en",
+    "project": "wikiversity",
+    "url": "https://archive.org/download/enwikiversity-20220501/enwikiversity-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/enwikiversity-20220501/enwikiversity-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/enwikiversity-20220501/enwikiversity-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "enwikivoyage-20220501",
+    "revision": "enwikivoyage-20220501",
+    "lang": "en",
+    "project": "wikivoyage",
+    "url": "https://archive.org/download/enwikivoyage-20220501/enwikivoyage-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "reference",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/enwikivoyage-20220501/enwikivoyage-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/enwikivoyage-20220501/enwikivoyage-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "eswikinews-20220501",
+    "revision": "eswikinews-20220501",
+    "lang": "es",
+    "project": "wikinews",
+    "url": "https://archive.org/download/eswikinews-20220501/eswikinews-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "shares": [
+      "reporting",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/eswikinews-20220501/eswikinews-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/eswikinews-20220501/eswikinews-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "eswikisource-20220501",
+    "revision": "eswikisource-20220501",
+    "lang": "es",
+    "project": "wikisource",
+    "url": "https://archive.org/download/eswikisource-20220501/eswikisource-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "Public domain (explicit work declaration required); editorial contributions CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "fiction",
+      "essays",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/eswikisource-20220501/eswikisource-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/eswikisource-20220501/eswikisource-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "eswikibooks-20220501",
+    "revision": "eswikibooks-20220501",
+    "lang": "es",
+    "project": "wikibooks",
+    "url": "https://archive.org/download/eswikibooks-20220501/eswikibooks-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/eswikibooks-20220501/eswikibooks-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/eswikibooks-20220501/eswikibooks-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "eswikiversity-20220501",
+    "revision": "eswikiversity-20220501",
+    "lang": "es",
+    "project": "wikiversity",
+    "url": "https://archive.org/download/eswikiversity-20220501/eswikiversity-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/eswikiversity-20220501/eswikiversity-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/eswikiversity-20220501/eswikiversity-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "eswikivoyage-20220501",
+    "revision": "eswikivoyage-20220501",
+    "lang": "es",
+    "project": "wikivoyage",
+    "url": "https://archive.org/download/eswikivoyage-20220501/eswikivoyage-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "reference",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/eswikivoyage-20220501/eswikivoyage-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/eswikivoyage-20220501/eswikivoyage-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "zhwikinews-20220501",
+    "revision": "zhwikinews-20220501",
+    "lang": "zh",
+    "project": "wikinews",
+    "url": "https://archive.org/download/zhwikinews-20220501/zhwikinews-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-2.5 (post-2005-09-25 original contributions)",
+    "shares": [
+      "reporting",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/zhwikinews-20220501/zhwikinews-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/zhwikinews-20220501/zhwikinews-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "zhwikisource-20220501",
+    "revision": "zhwikisource-20220501",
+    "lang": "zh",
+    "project": "wikisource",
+    "url": "https://archive.org/download/zhwikisource-20220501/zhwikisource-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "Public domain (explicit work declaration required); editorial contributions CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "fiction",
+      "essays",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/zhwikisource-20220501/zhwikisource-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/zhwikisource-20220501/zhwikisource-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "zhwikibooks-20220501",
+    "revision": "zhwikibooks-20220501",
+    "lang": "zh",
+    "project": "wikibooks",
+    "url": "https://archive.org/download/zhwikibooks-20220501/zhwikibooks-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/zhwikibooks-20220501/zhwikibooks-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/zhwikibooks-20220501/zhwikibooks-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "zhwikiversity-20220501",
+    "revision": "zhwikiversity-20220501",
+    "lang": "zh",
+    "project": "wikiversity",
+    "url": "https://archive.org/download/zhwikiversity-20220501/zhwikiversity-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "technical",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/zhwikiversity-20220501/zhwikiversity-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/zhwikiversity-20220501/zhwikiversity-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  },
+  {
+    "id": "zhwikivoyage-20220501",
+    "revision": "zhwikivoyage-20220501",
+    "lang": "zh",
+    "project": "wikivoyage",
+    "url": "https://archive.org/download/zhwikivoyage-20220501/zhwikivoyage-20220501_files.xml",
+    "published_before": "2022-04-30T23:59:59Z",
+    "license": "CC-BY-SA-3.0",
+    "project_registry": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+    "license_basis": "https://github.com/wikimedia/operations-mediawiki-config/blob/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php#L26096-L26104",
+    "discussion_license": "CC-BY-SA-3.0",
+    "shares": [
+      "reference",
+      "forums",
+      "dialogues"
+    ],
+    "publication_evidence": "MediaWiki revision UTC timestamp, page creation and matching text SHA1",
+    "single_history_url": "https://archive.org/download/zhwikivoyage-20220501/zhwikivoyage-20220501-pages-meta-history.xml.bz2",
+    "single_history_7z_url": "https://archive.org/download/zhwikivoyage-20220501/zhwikivoyage-20220501-pages-meta-history.xml.7z",
+    "shard_policy": "Use original full history bz2, or 7z if bz2 absent. If split, take every numbered history shard in order, verifying SHA1."
+  }
+]

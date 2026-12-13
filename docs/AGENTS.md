@@ -377,3 +377,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-12 23:05 K: claim K28. Check L4-v2 Rung 0 inputs against Watch v1.1 before compression or the local seed-11 pilot.
 - 2026-12-12 23:05 K: drop K28 claim pending inputs. Stopped before the overlap scan. The frozen D_dev and training manifests, verified cutoff, provenance and comparison pools could not be located. Overlap is unknown. No training, scoring or blind task draw.
+
+- 2026-12-13 00:04 K: claim K28-DATA-BUILD. Assemble L4-v2 train/dev and comparison pools or CPU-only offline builder under Ruling 69. No panel access.

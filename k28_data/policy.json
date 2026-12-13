@@ -1,0 +1,7 @@
+{
+  "cutoff": "2022-11-29T23:59:59Z",
+  "auxiliary": {"dictionaries": [], "lexicons": [], "tuning": [], "replay": []},
+  "family_links": [],
+  "excluded_keys": [],
+  "explanation": "Fresh pre-training packet. No fitted dictionaries, lexicons, tuning or replay inputs used. Any later addition invalidates this coverage statement and requires a new signed inventory and scan."
+}

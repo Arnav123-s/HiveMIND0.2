@@ -1,0 +1,110 @@
+[
+  {
+    "id": "gh-2019-10-17-12",
+    "revision": "2019-10-17-12",
+    "url": "https://data.gharchive.org/2019-10-17-12.json.gz",
+    "published_before": "2019-10-17T12:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  },
+  {
+    "id": "gh-2020-04-22-20",
+    "revision": "2020-04-22-20",
+    "url": "https://data.gharchive.org/2020-04-22-20.json.gz",
+    "published_before": "2020-04-22T20:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  },
+  {
+    "id": "gh-2020-10-26-13",
+    "revision": "2020-10-26-13",
+    "url": "https://data.gharchive.org/2020-10-26-13.json.gz",
+    "published_before": "2020-10-26T13:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  },
+  {
+    "id": "gh-2021-05-13-21",
+    "revision": "2021-05-13-21",
+    "url": "https://data.gharchive.org/2021-05-13-21.json.gz",
+    "published_before": "2021-05-13T21:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  },
+  {
+    "id": "gh-2021-12-03-12",
+    "revision": "2021-12-03-12",
+    "url": "https://data.gharchive.org/2021-12-03-12.json.gz",
+    "published_before": "2021-12-03T12:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  },
+  {
+    "id": "gh-2022-09-22-19",
+    "revision": "2022-09-22-19",
+    "url": "https://data.gharchive.org/2022-09-22-19.json.gz",
+    "published_before": "2022-09-22T19:59:59Z",
+    "license": "GitHub public event metadata only (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). No event text licensed for inclusion.",
+    "lang": "multi",
+    "shares": [
+      "workflows"
+    ],
+    "eligible_licenses": [
+      "Apache-2.0",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "max_bytes": 536870912,
+    "max_repositories": 40
+  }
+]
