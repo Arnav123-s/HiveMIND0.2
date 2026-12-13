@@ -1,13 +1,13 @@
 """Reproducible S-W3 step breakdown. Run from a worker with S-W3 first on sys.path."""
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import functools
 from unittest.mock import patch
 
 import torch
 
 
-def measure(ch, fp16, trainer, step, *, cuda=True):
+def measure(ch, fp16, trainer, step, *, cuda=True, extra_spans=()):
     """Exclusive times. CUDA events bracket work on the trainer's current stream.
 
     Includes stalls when the host cannot keep the stream fed. This is a diagnostic
@@ -55,7 +55,10 @@ def measure(ch, fp16, trainer, step, *, cuda=True):
           trace(trainer.precision_audit, "record", "numerical scans"),
           trace(trainer.precision_audit, "check", "alarm readback"),
           trace(fp16, "mm_fp32", "half-input GEMMs"),
+          ExitStack() as stack,
           span("input, unscale and other")):
+        for obj, method, label in extra_spans:
+            stack.enter_context(trace(obj, method, label))
         step()
     if cuda:
         torch.cuda.synchronize()
