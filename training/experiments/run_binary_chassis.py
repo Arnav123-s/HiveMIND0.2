@@ -18,6 +18,7 @@
 #   binary  — {0,1} BinaryDirect vote trainer (votes=32): THIS arm.
 # Judge: bits-per-byte on the fixed held-out byte slice (never trained on).
 # Fail-closed: an arm that errors is reported FAILED with the exception.
+from contextlib import nullcontext
 import argparse, json, math, random, sys, time, traceback
 from pathlib import Path
 import numpy as np
@@ -49,6 +50,7 @@ ap.add_argument("--fast-sync", action="store_true", help="batch BiVote flip-coun
 ap.add_argument("--device-stats", action="store_true", help="keep BiVote scalar control on device")
 ap.add_argument("--tensor-cores", action="store_true", help="S-W3 FP16 operands with FP32 GEMM outputs and checked FP32 vote updates")
 ap.add_argument("--t4-v2", action="store_true", help="fuse checked S-W3 casts, NS-3 arithmetic and BiVote on CUDA")
+ap.add_argument("--t4-v3", action="store_true", help="S-W22 with fused rotary and NS-3 input preparation")
 ap.add_argument("--fast-fp16", action="store_true", help="use FP16 autocast for the BiVote training forward")
 ap.add_argument("--fast-ns3", action="store_true", help="batch BiVote NS-3 across equal-shaped layers")
 ap.add_argument("--seed", type=int, default=0)
@@ -66,8 +68,13 @@ if a.tensor_cores and (a.arm != "bivote" or a.fast_fp16 or a.fast_ns3):
     ap.error("--tensor-cores requires BiVote and is separate from --fast-fp16/--fast-ns3")
 if a.t4_v2 and not (a.tensor_cores and a.device_stats):
     ap.error("--t4-v2 requires --tensor-cores --device-stats")
+if a.t4_v3 and (a.t4_v2 or not (a.tensor_cores and a.device_stats)):
+    ap.error("--t4-v3 requires --tensor-cores --device-stats and excludes --t4-v2")
 if a.tensor_cores and not torch.cuda.is_available():
     ap.error("--tensor-cores requires a CUDA GPU; omit the flag for CPU training")
+training_buffers = nullcontext
+if a.t4_v3:
+    from w26_kernels import training_buffers
 if a.margin_gate and a.arm != "bivote":
     ap.error("--margin-gate requires --arm bivote")
 
@@ -113,7 +120,8 @@ elif a.arm == "binary":  # [BIN]
 elif a.arm == "bivote":  # [BIN]
     trainer = CH.BiVote(model, lr=1e-3, gamma=a.gamma, tau=a.tau,
                         route_d=a.route_d, fast_sync=a.fast_sync, fast_ns3=a.fast_ns3,
-                        device_stats=a.device_stats, tensor_cores=a.tensor_cores, t4_v2=a.t4_v2)
+                        device_stats=a.device_stats, tensor_cores=a.tensor_cores, t4_v2=a.t4_v2,
+                        t4_v3=a.t4_v3)
 else:
     trainer = CH.Direct(model, lr=1e-3, mode="plain", votes=32)
 
@@ -170,23 +178,24 @@ try:
             at = [rnd.randrange(0, train_end - CTX - 1) for _ in range(a.batch)]
             x = torch.stack([torch.from_numpy(stream[i:i + CTX + 1].astype(np.int64)) for i in at]).to(dev, non_blocking=a.device_stats)
         text_bytes += int(x.numel())
-        if a.fast_fp16:
-            # Autocast only the forward; backward uses the forward's chosen
-            # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
-            with torch.autocast(device_type=dev, dtype=torch.float16):
-                if a.margin_gate:
-                    loss, rho_t, s_t = CH.chunked_margin_gated_loss(
-                        model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
-                    trainer.margin_scale = s_t
-                else:
-                    loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
-        elif a.margin_gate:
-            loss, rho_t, s_t = CH.chunked_margin_gated_loss(
-                model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
-            trainer.margin_scale = s_t
-        else:
-            loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
-        trainer.step(loss, done)
+        with training_buffers(trainer):
+            if a.fast_fp16:
+                # Autocast only the forward; backward uses the forward's chosen
+                # dtypes and accumulates into FP32 parameters. Evaluation stays FP32.
+                with torch.autocast(device_type=dev, dtype=torch.float16):
+                    if a.margin_gate:
+                        loss, rho_t, s_t = CH.chunked_margin_gated_loss(
+                            model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
+                        trainer.margin_scale = s_t
+                    else:
+                        loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+            elif a.margin_gate:
+                loss, rho_t, s_t = CH.chunked_margin_gated_loss(
+                    model, x[:, :-1], x[:, 1:], device_stats=a.device_stats)
+                trainer.margin_scale = s_t
+            else:
+                loss = CH.chunked_ce_loss(model, x[:, :-1], x[:, 1:])
+            trainer.step(loss, done)
         steps += 1
         if a.margin_gate and a.device_stats:
             pending_margins.append((steps, rho_t, s_t))
@@ -231,6 +240,8 @@ try:
              "stream_passes": batches.passes if batches else None,  # [BIN]
              "flips": getattr(trainer, "flips", None),  # [BIN]
              "bit_balance": trainer.balance() if hasattr(trainer, "balance") else None}  # [BIN]
+    if a.t4_v3:
+        final["t4_v3"] = True
     if a.t4_v2:
         final["t4_v2"] = True
     if a.tensor_cores:

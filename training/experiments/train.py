@@ -103,12 +103,16 @@ class Block(nn.Module):
         B, T, d = x.shape
         hd = d // self.heads
         qkv = self.qkv(self.ln1(x)).view(B, T, 3, self.heads, hd)
-        if getattr(self.qkv, "t4_v2", False) and self.training:
+        fused_rotary = self.rotary and self.training and getattr(self.qkv, "t4_v3", False)
+        if fused_rotary:
+            from w26_rotary import rotary_qkv
+            q, k, v = rotary_qkv(qkv, *rope)
+        elif getattr(self.qkv, "t4_v2", False) and self.training:
             # A single stacked gradient instead of three scatter/add passes.
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
         else:
             q, k, v = (qkv[:, :, i].transpose(1, 2) for i in range(3))
-        if self.rotary:
+        if self.rotary and not fused_rotary:
             q, k = apply_rotary(q, *rope), apply_rotary(k, *rope)
         h = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         x = x + self.proj(h.transpose(1, 2).reshape(B, T, d))
@@ -274,7 +278,7 @@ class BiVote:
                  route_d=False, total_steps=None, eta0=LOCKED["eta0"],
                  eta_min=LOCKED["eta_min"], seed=LOCKED["seed"], fast=False, *,
                  fast_sync=False, fast_ns3=False, device_stats=False, tensor_cores=False,
-                 t4_v2=False):
+                 t4_v2=False, t4_v3=False):
         if route_d:
             raise ValueError("Route D is not part of the locked binary trainer")
         self.model = model
@@ -286,9 +290,13 @@ class BiVote:
         self.gamma, self.tau, self.eta0, self.eta_min = gamma, int(tau), eta0, eta_min
         self.total, self.step_n = total_steps, 0
         self.layers = model.qlinears()
+        if t4_v2 and t4_v3:
+            raise ValueError("Select only one T4 version")
+        self.t4_v3 = t4_v3
+        t4_v2 = t4_v2 or t4_v3  # V3 retains W22's casting, voting and installation.
         self.t4_v2 = t4_v2
         if t4_v2 and not (tensor_cores and device_stats and self.layers):
-            raise ValueError("t4_v2 requires tensor_cores, device_stats and binary layers")
+            raise ValueError("T4 training requires tensor_cores, device_stats and binary layers")
         self.tensor_cores = tensor_cores
         self.precision_audit = None
         if tensor_cores:
@@ -316,7 +324,7 @@ class BiVote:
                                                generator=gen).to(torch.int8).to(w0.device, non_blocking=device_stats))
                 self.eta_mult.append(1.0)
         shared = [p for p in model.parameters() if id(p) not in own]
-        # One group per layer: every row of a layer starts at the same fan-in scale.
+        # Every row of a layer starts at the same fan-in scale.
         groups = [{"params": shared, "lr": lr}]
         if device_stats and self.layers:
             dev = self.layers[0].weight.device
@@ -326,9 +334,21 @@ class BiVote:
             initial_scales = torch.stack([a[0] for a in self.alpha_0]).tolist()
         else:
             initial_scales = [a[0].item() for a in self.alpha_0]
+        # In V3 group only calibration parameters with exactly equal learning
+        # rates. AdamW still tracks separate steps and moments per tensor.
+        calibration = {}
         for a, b, scale in zip(self.alpha, self.beta, initial_scales):
+            if t4_v3 and scale in calibration:
+                calibration[scale].extend((a, b))
+                continue
             groups.append({"params": [a, b], "lr": LOCKED["ab_lr_scale"] * scale,
                            "weight_decay": 0.0, "betas": LOCKED["ab_betas"], "eps": 1e-8})
+            if t4_v3:
+                calibration[scale] = groups[-1]["params"]
+        if t4_v3:
+            lo, hi = LOCKED["alpha_clamp"]
+            self._alpha_min = [lo * a0 for a0 in self.alpha_0]
+            self._alpha_max = [hi * a0 for a0 in self.alpha_0]
         self.opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
         dev = self.layers[0].weight.device if self.layers else torch.device("cpu")
         self.rng = torch.Generator(device=dev).manual_seed(seed + 1)
@@ -336,12 +356,17 @@ class BiVote:
             from w22_kernels import FusedAudit
             from w22_vote import install, vote
             self._install, self._vote = install, vote
-            self.precision_audit = FusedAudit(self)
+            if t4_v3:
+                from w26_kernels import PreparedAudit
+                self.precision_audit = PreparedAudit(self)
+            else:
+                self.precision_audit = FusedAudit(self)
         elif self.tensor_cores:
             from fp16_matmul import StepAudit
             self.precision_audit = StepAudit(self)
         for m in self.layers:
             m.t4_v2 = t4_v2
+            m.t4_v3 = t4_v3
             m.fp16_matmul = tensor_cores
             m.precision_audit = self.precision_audit
         self.install()
@@ -401,16 +426,21 @@ class BiVote:
                 if g is None:
                     continue
                 st = self.bits[i]
-                inst = st.to(g.dtype)  # bits used in this step's forward
-                self.alpha[i].grad = (g * inst).sum(dim=1)
-                self.beta[i].grad = g.sum(dim=1)
-                if self.t4_v2:
-                    gv = self.precision_audit.ns3(g, LOCKED["ns_steps"])
-                elif self.tensor_cores:
-                    gv = ns3(g, LOCKED["ns_steps"], fp16_matmul=True,
-                             audit=self.precision_audit)
+                if self.t4_v3:
+                    self.alpha[i].grad, gv = self.precision_audit.scale_grad_and_vote_direction(
+                        g, st, LOCKED["ns_steps"])
+                    self.beta[i].grad = g.sum(dim=1)
                 else:
-                    gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
+                    inst = st.to(g.dtype)  # bits used in this step's forward
+                    self.alpha[i].grad = (g * inst).sum(dim=1)
+                    self.beta[i].grad = g.sum(dim=1)
+                    if self.t4_v2:
+                        gv = self.precision_audit.ns3(g, LOCKED["ns_steps"])
+                    elif self.tensor_cores:
+                        gv = ns3(g, LOCKED["ns_steps"], fp16_matmul=True,
+                                 audit=self.precision_audit)
+                    else:
+                        gv = votes.pop(i) if self.fast_ns3 else ns3(g, LOCKED["ns_steps"])
                 rms = gv.pow(2).mean(dim=1, keepdim=True).sqrt().clamp(min=1e-8)
                 eta_i = eta_by_layer[i] if self.device_stats else eta * self.eta_mult[i]
                 if self.t4_v2:
@@ -478,9 +508,16 @@ class BiVote:
                         self.eta_mult[i] *= 1.05
         self.opt.step()
         with torch.no_grad():
-            for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
-                a.clamp_(min=lo * a0, max=hi * a0)
-                b.clamp_(min=-2 * a, max=a)
+            if self.t4_v3:
+                # The post-step audit still sees the unclamped optimizer output.
+                torch._foreach_clamp_min_(self.alpha, self._alpha_min)
+                torch._foreach_clamp_max_(self.alpha, self._alpha_max)
+                torch._foreach_clamp_min_(self.beta, torch._foreach_mul(self.alpha, -2.0))
+                torch._foreach_clamp_max_(self.beta, self.alpha)
+            else:
+                for a, b, a0 in zip(self.alpha, self.beta, self.alpha_0):
+                    a.clamp_(min=lo * a0, max=hi * a0)
+                    b.clamp_(min=-2 * a, max=a)
         self.install()
 
     @property
