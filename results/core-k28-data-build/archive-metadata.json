@@ -1,0 +1,87 @@
+{
+  "scope": "Metadata references only, no downloaded reference text enters either split or pool.",
+  "known_open_databases": [
+    "enwikibooks",
+    "enwikinews",
+    "enwikisource",
+    "enwikiversity",
+    "enwikivoyage",
+    "eswikibooks",
+    "eswikinews",
+    "eswikisource",
+    "eswikiversity",
+    "eswikivoyage",
+    "zhwikibooks",
+    "zhwikinews",
+    "zhwikisource",
+    "zhwikiversity",
+    "zhwikivoyage"
+  ],
+  "license_lines_1based": [
+    26096,
+    26104
+  ],
+  "license_basis": {
+    "default": "CC-BY-SA-3.0",
+    "wikinews": "CC-BY-2.5"
+  },
+  "metadata_receipts": [
+    {
+      "url": "https://raw.githubusercontent.com/wikimedia/operations-mediawiki-config/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/all.dblist",
+      "fetched_utc": "2026-12-13T00:24:16Z",
+      "sha256": "4fe8224b65efbdf84686410d840cbb654e45a2116ca4285ba3dfcfea18e248af",
+      "blob": "194039903b442d8689d4040a028a8b34da13df59",
+      "size": 11006
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wikimedia/operations-mediawiki-config/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/closed.dblist",
+      "fetched_utc": "2026-12-13T00:24:16Z",
+      "sha256": "c042c09eb9e04bbc0991870bea05ce63b4f88604b684a2b975415abc2467853e",
+      "blob": "0769c1a19236d73b67eb1031ebfd82e193ae8f94",
+      "size": 1777
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wikimedia/operations-mediawiki-config/9805e61f7006edf45199a3e22494945bffaaeb4d/dblists/private.dblist",
+      "fetched_utc": "2026-12-13T00:24:16Z",
+      "sha256": "a77d34cf81ed1dafaf36c5c5107622a24fde09406f14591ef8f38af72be2431f",
+      "blob": "5980d70223f75ef71faaf86802de0ec345330997",
+      "size": 625
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wikimedia/operations-mediawiki-config/9805e61f7006edf45199a3e22494945bffaaeb4d/wmf-config/InitialiseSettings.php",
+      "fetched_utc": "2026-12-13T00:24:17Z",
+      "sha256": "87780d91d3d8f46b974acd53e04bbada90edd453a9bfa36eede7b7636bcf58e1",
+      "blob": "a354afe9151abb70f6c25a719a4498dcf7237926",
+      "size": 825319
+    },
+    {
+      "url": "https://raw.githubusercontent.com/igrigorik/gharchive.org/f1f4200e4a14da266081697adda7f1119cc54c03/cron/tasks.cron",
+      "fetched_utc": "2026-12-13T00:24:17Z",
+      "sha256": "89c9ac93794c0b13bdb78fa471a5b9b4aed5a2d1af97e3460195c9e12288dcda",
+      "blob": "dec6654c87cd7d7ae380d0227add78964582d597",
+      "size": 1446
+    },
+    {
+      "url": "https://raw.githubusercontent.com/wikimedia/operations-dumps/cd309394414535e6156d3e5dd10e21b39bac52ce/xmldumps-backup/dumps/fileutils.py",
+      "fetched_utc": "2026-12-13T00:24:17Z",
+      "sha256": "219b970a3fbb95c199a39e9f59ba992ef6e218675c61c9832a60d409a399ff5f",
+      "blob": "f0b1ffe719d8b16739c886387f76c333a8d86985",
+      "size": 44727
+    }
+  ],
+  "blocked_urls": [
+    {
+      "test_utc": "2026-12-13T00:15:22Z",
+      "retry_utc": "2026-12-13T00:15:29Z",
+      "connect_status": 403,
+      "url": "https://archive.org/download/enwikinews-20220501/enwikinews-20220501_files.xml"
+    },
+    {
+      "test_utc": "2026-12-13T00:15:22Z",
+      "retry_utc": "2026-12-13T00:15:30Z",
+      "connect_status": 403,
+      "url": "https://data.gharchive.org/2020-04-22-20.json.gz"
+    }
+  ],
+  "live_archive_contents_verified": false
+}

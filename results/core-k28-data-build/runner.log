@@ -1,0 +1,212 @@
+WARNING: The directory '/home/agent/.cache/pip' or its parent directory is not owned or is not writable by the current user. The cache has been disabled. Check the permissions and owner of that directory. If executing pip with sudo, you should use sudo's -H flag.
+Requirement already satisfied: anyio==4.16.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 2)) (4.16.0)
+Requirement already satisfied: certifi==2026.11.20 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 3)) (2026.11.20)
+Requirement already satisfied: click==8.5.1 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 4)) (8.5.1)
+Requirement already satisfied: filelock==4.5.2 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 5)) (4.5.2)
+Requirement already satisfied: flatbuffers==26.12.11 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 6)) (26.12.11)
+Requirement already satisfied: fsspec==2026.9.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 7)) (2026.9.0)
+Requirement already satisfied: h11==0.16.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 8)) (0.16.0)
+Requirement already satisfied: hf-xet==1.8.2 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 9)) (1.8.2)
+Requirement already satisfied: httpcore==1.0.9 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 10)) (1.0.9)
+Requirement already satisfied: httpx==0.29.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 11)) (0.29.0)
+Requirement already satisfied: huggingface_hub==1.33.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 12)) (1.33.0)
+Requirement already satisfied: idna==3.22 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 13)) (3.22)
+Requirement already satisfied: mpmath==1.3.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 14)) (1.3.0)
+Requirement already satisfied: numpy==2.3.5 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 15)) (2.3.5)
+Requirement already satisfied: onnxruntime==1.24.4 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 16)) (1.24.4)
+Requirement already satisfied: packaging==26.4 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 17)) (26.4)
+Requirement already satisfied: protobuf==7.37.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 18)) (7.37.0)
+Requirement already satisfied: PyYAML==6.0.4 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 19)) (6.0.4)
+Requirement already satisfied: sympy==1.14.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 20)) (1.14.0)
+Requirement already satisfied: tokenizers==0.22.2 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 21)) (0.22.2)
+Requirement already satisfied: tqdm==4.70.1 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 22)) (4.70.1)
+Requirement already satisfied: typing_extensions==4.16.0 in /workspace/work/host/venv/lib/python3.12/site-packages (from -r k28_data/requirements-semantic.txt (line 23)) (4.16.0)
+Evidence in /workspace/work/host/attempt.liL73buz
+test_aliases_and_transitive_exclusion (k28_data.test_assembly.AssemblyTests.test_aliases_and_transitive_exclusion) ... ok
+test_catalog_and_policy (k28_data.test_assembly.AssemblyTests.test_catalog_and_policy) ... ok
+test_duplicate_forms_and_publication_validation (k28_data.test_assembly.AssemblyTests.test_duplicate_forms_and_publication_validation) ... ok
+test_integer_solver_including_even_english_projection (k28_data.test_assembly.AssemblyTests.test_integer_solver_including_even_english_projection) ... ok
+test_missing_auxiliary_is_fatal (k28_data.test_assembly.AssemblyTests.test_missing_auxiliary_is_fatal) ... ok
+test_only_explicit_collection (k28_data.test_assembly.AssemblyTests.test_only_explicit_collection) ... ok
+test_quarantine_entire_family (k28_data.test_assembly.AssemblyTests.test_quarantine_entire_family) ... ok
+test_real_floors_and_negative_mutations (k28_data.test_assembly.AssemblyTests.test_real_floors_and_negative_mutations) ... ok
+test_reconstruct_across_checkpoints (k28_data.test_assembly.AssemblyTests.test_reconstruct_across_checkpoints) ... ok
+test_whole_docs_bottom_up (k28_data.test_assembly.AssemblyTests.test_whole_docs_bottom_up) ... ok
+test_digest_and_replay (k28_data.test_assembly.TransportTests.test_digest_and_replay) ... ok
+test_pin_and_time (k28_data.test_assembly.TransportTests.test_pin_and_time) ... ok
+test_discovery_budget_replay_and_duplicate (k28_data.test_events.EventTests.test_discovery_budget_replay_and_duplicate) ... ok
+test_fixed_catalog (k28_data.test_events.EventTests.test_fixed_catalog) ... ok
+test_full_legal_grant_required (k28_data.test_events.EventTests.test_full_legal_grant_required) ... ok
+test_no_bot_private_tag_mixed_or_misdirected_fetches (k28_data.test_events.EventTests.test_no_bot_private_tag_mixed_or_misdirected_fetches) ... ok
+test_pinned_push_roundtrip (k28_data.test_events.EventTests.test_pinned_push_roundtrip) ... ok
+test_bytes_inside_codepoints_and_document_edges (k28_data.test_lexical.LexicalTests.test_bytes_inside_codepoints_and_document_edges) ... ok
+test_exact_all_alignments_and_bounds (k28_data.test_lexical.LexicalTests.test_exact_all_alignments_and_bounds) ... ok
+test_inverted_index_vs_all_pairs (k28_data.test_lexical.LexicalTests.test_inverted_index_vs_all_pairs) ... ok
+test_normalization_and_cjk_windows (k28_data.test_lexical.LexicalTests.test_normalization_and_cjk_windows) ... ok
+test_persistent_hashes_and_determinism (k28_data.test_lexical.LexicalTests.test_persistent_hashes_and_determinism) ... ok
+test_threshold_short_and_fold_only (k28_data.test_lexical.LexicalTests.test_threshold_short_and_fold_only) ... ok
+test_404_drops_but_access_failure_is_fatal (k28_data.test_publication.PublicationTests.test_404_drops_but_access_failure_is_fatal) ... ok
+test_cached_event_identity_matches_discovery (k28_data.test_publication.PublicationTests.test_cached_event_identity_matches_discovery) ... ok
+test_catalog_covers_git_hours_exactly (k28_data.test_publication.PublicationTests.test_catalog_covers_git_hours_exactly) ... ok
+test_cutoff_and_invalid_origin (k28_data.test_publication.PublicationTests.test_cutoff_and_invalid_origin) ... ok
+test_negative_controls (k28_data.test_publication.PublicationTests.test_negative_controls) ... ok
+test_one_pass_per_hour_and_earliest_witness (k28_data.test_publication.PublicationTests.test_one_pass_per_hour_and_earliest_witness) ... ok
+test_boundary_and_no_top_k (k28_data.test_semantic.RangeJoinTests.test_boundary_and_no_top_k) ... ok
+test_cache_corruption_never_triggers_substitution (k28_data.test_semantic.RangeJoinTests.test_cache_corruption_never_triggers_substitution) ... ok
+test_missing_cache_offline (k28_data.test_semantic.RangeJoinTests.test_missing_cache_offline) ... ok
+test_cross_language_and_negative (k28_data.test_semantic.RealModelTests.test_cross_language_and_negative) ... ok
+test_every_passage_tail_and_deterministic_selection (k28_data.test_semantic.RealModelTests.test_every_passage_tail_and_deterministic_selection) ... ok
+test_long_document_includes_last_tokens (k28_data.test_semantic.RealModelTests.test_long_document_includes_last_tokens) ... ok
+test_refuse_wrong_model_and_modified_vectors (k28_data.test_semantic.RealModelTests.test_refuse_wrong_model_and_modified_vectors) ... ok
+test_catalog (k28_data.test_wiki.WikiTest.test_catalog) ... ok
+test_earliest_body_across_header_only_edits (k28_data.test_wiki.WikiTest.test_earliest_body_across_header_only_edits) ... ok
+test_history_codec_choice (k28_data.test_wiki.WikiTest.test_history_codec_choice) ... ok
+test_instruction_template (k28_data.test_wiki.WikiTest.test_instruction_template) ... ok
+test_reject_history_forgery (k28_data.test_wiki.WikiTest.test_reject_history_forgery) ... ok
+test_reject_unverifiable (k28_data.test_wiki.WikiTest.test_reject_unverifiable) ... ok
+test_section_dates_and_roles (k28_data.test_wiki.WikiTest.test_section_dates_and_roles) ... ok
+test_stream_real_7z (k28_data.test_wiki.WikiTest.test_stream_real_7z) ... ok
+test_unrelated_discussions_are_not_merged_by_generic_board_name (k28_data.test_wiki.WikiTest.test_unrelated_discussions_are_not_merged_by_generic_board_name) ... ok
+test_work_link_and_genre (k28_data.test_wiki.WikiTest.test_work_link_and_genre) ... ok
+test_xml_to_fetch_cache (k28_data.test_wiki.WikiTest.test_xml_to_fetch_cache) ... ok
+test_zh_and_technical (k28_data.test_wiki.WikiTest.test_zh_and_technical) ... ok
+test_archive_checks_before_publication (k28_data.test_workflows.Workflows.test_archive_checks_before_publication) ... ok
+test_git_blob_introduction_not_tip (k28_data.test_workflows.Workflows.test_git_blob_introduction_not_tip) ... ok
+test_pin_tampering (k28_data.test_workflows.Workflows.test_pin_tampering) ... ok
+test_recovery_and_original_bytes (k28_data.test_workflows.Workflows.test_recovery_and_original_bytes) ... ok
+test_revision_with_result (k28_data.test_workflows.Workflows.test_revision_with_result) ... ok
+test_unobserved_and_unrelated_cells (k28_data.test_workflows.Workflows.test_unobserved_and_unrelated_cells) ... ok
+
+----------------------------------------------------------------------
+Ran 54 tests in 7.716s
+
+OK
+{"misses":0,"preflight":"PASS","scope":"offline preflight, no corpus overlap claim","sha256":"270adf1a96b59c89fc3cbfecc976f35c4c7e5cda7898e1c77012cb5c6b6ae0b7"}
+test_aliases_and_transitive_exclusion (k28_data.test_assembly.AssemblyTests.test_aliases_and_transitive_exclusion) ... ok
+test_catalog_and_policy (k28_data.test_assembly.AssemblyTests.test_catalog_and_policy) ... ok
+test_duplicate_forms_and_publication_validation (k28_data.test_assembly.AssemblyTests.test_duplicate_forms_and_publication_validation) ... ok
+test_integer_solver_including_even_english_projection (k28_data.test_assembly.AssemblyTests.test_integer_solver_including_even_english_projection) ... ok
+test_missing_auxiliary_is_fatal (k28_data.test_assembly.AssemblyTests.test_missing_auxiliary_is_fatal) ... ok
+test_only_explicit_collection (k28_data.test_assembly.AssemblyTests.test_only_explicit_collection) ... ok
+test_quarantine_entire_family (k28_data.test_assembly.AssemblyTests.test_quarantine_entire_family) ... ok
+test_real_floors_and_negative_mutations (k28_data.test_assembly.AssemblyTests.test_real_floors_and_negative_mutations) ... ok
+test_reconstruct_across_checkpoints (k28_data.test_assembly.AssemblyTests.test_reconstruct_across_checkpoints) ... ok
+test_whole_docs_bottom_up (k28_data.test_assembly.AssemblyTests.test_whole_docs_bottom_up) ... ok
+test_digest_and_replay (k28_data.test_assembly.TransportTests.test_digest_and_replay) ... ok
+test_pin_and_time (k28_data.test_assembly.TransportTests.test_pin_and_time) ... ok
+test_discovery_budget_replay_and_duplicate (k28_data.test_events.EventTests.test_discovery_budget_replay_and_duplicate) ... ok
+test_fixed_catalog (k28_data.test_events.EventTests.test_fixed_catalog) ... ok
+test_full_legal_grant_required (k28_data.test_events.EventTests.test_full_legal_grant_required) ... ok
+test_no_bot_private_tag_mixed_or_misdirected_fetches (k28_data.test_events.EventTests.test_no_bot_private_tag_mixed_or_misdirected_fetches) ... ok
+test_pinned_push_roundtrip (k28_data.test_events.EventTests.test_pinned_push_roundtrip) ... ok
+test_bytes_inside_codepoints_and_document_edges (k28_data.test_lexical.LexicalTests.test_bytes_inside_codepoints_and_document_edges) ... ok
+test_exact_all_alignments_and_bounds (k28_data.test_lexical.LexicalTests.test_exact_all_alignments_and_bounds) ... ok
+test_inverted_index_vs_all_pairs (k28_data.test_lexical.LexicalTests.test_inverted_index_vs_all_pairs) ... ok
+test_normalization_and_cjk_windows (k28_data.test_lexical.LexicalTests.test_normalization_and_cjk_windows) ... ok
+test_persistent_hashes_and_determinism (k28_data.test_lexical.LexicalTests.test_persistent_hashes_and_determinism) ... ok
+test_threshold_short_and_fold_only (k28_data.test_lexical.LexicalTests.test_threshold_short_and_fold_only) ... ok
+test_404_drops_but_access_failure_is_fatal (k28_data.test_publication.PublicationTests.test_404_drops_but_access_failure_is_fatal) ... ok
+test_cached_event_identity_matches_discovery (k28_data.test_publication.PublicationTests.test_cached_event_identity_matches_discovery) ... ok
+test_catalog_covers_git_hours_exactly (k28_data.test_publication.PublicationTests.test_catalog_covers_git_hours_exactly) ... ok
+test_cutoff_and_invalid_origin (k28_data.test_publication.PublicationTests.test_cutoff_and_invalid_origin) ... ok
+test_negative_controls (k28_data.test_publication.PublicationTests.test_negative_controls) ... ok
+test_one_pass_per_hour_and_earliest_witness (k28_data.test_publication.PublicationTests.test_one_pass_per_hour_and_earliest_witness) ... ok
+test_boundary_and_no_top_k (k28_data.test_semantic.RangeJoinTests.test_boundary_and_no_top_k) ... ok
+test_cache_corruption_never_triggers_substitution (k28_data.test_semantic.RangeJoinTests.test_cache_corruption_never_triggers_substitution) ... ok
+test_missing_cache_offline (k28_data.test_semantic.RangeJoinTests.test_missing_cache_offline) ... ok
+test_cross_language_and_negative (k28_data.test_semantic.RealModelTests.test_cross_language_and_negative) ... ok
+test_every_passage_tail_and_deterministic_selection (k28_data.test_semantic.RealModelTests.test_every_passage_tail_and_deterministic_selection) ... ok
+test_long_document_includes_last_tokens (k28_data.test_semantic.RealModelTests.test_long_document_includes_last_tokens) ... ok
+test_refuse_wrong_model_and_modified_vectors (k28_data.test_semantic.RealModelTests.test_refuse_wrong_model_and_modified_vectors) ... ok
+test_catalog (k28_data.test_wiki.WikiTest.test_catalog) ... ok
+test_earliest_body_across_header_only_edits (k28_data.test_wiki.WikiTest.test_earliest_body_across_header_only_edits) ... ok
+test_history_codec_choice (k28_data.test_wiki.WikiTest.test_history_codec_choice) ... ok
+test_instruction_template (k28_data.test_wiki.WikiTest.test_instruction_template) ... ok
+test_reject_history_forgery (k28_data.test_wiki.WikiTest.test_reject_history_forgery) ... ok
+test_reject_unverifiable (k28_data.test_wiki.WikiTest.test_reject_unverifiable) ... ok
+test_section_dates_and_roles (k28_data.test_wiki.WikiTest.test_section_dates_and_roles) ... ok
+test_stream_real_7z (k28_data.test_wiki.WikiTest.test_stream_real_7z) ... ok
+test_unrelated_discussions_are_not_merged_by_generic_board_name (k28_data.test_wiki.WikiTest.test_unrelated_discussions_are_not_merged_by_generic_board_name) ... ok
+test_work_link_and_genre (k28_data.test_wiki.WikiTest.test_work_link_and_genre) ... ok
+test_xml_to_fetch_cache (k28_data.test_wiki.WikiTest.test_xml_to_fetch_cache) ... ok
+test_zh_and_technical (k28_data.test_wiki.WikiTest.test_zh_and_technical) ... ok
+test_archive_checks_before_publication (k28_data.test_workflows.Workflows.test_archive_checks_before_publication) ... ok
+test_git_blob_introduction_not_tip (k28_data.test_workflows.Workflows.test_git_blob_introduction_not_tip) ... ok
+test_pin_tampering (k28_data.test_workflows.Workflows.test_pin_tampering) ... ok
+test_recovery_and_original_bytes (k28_data.test_workflows.Workflows.test_recovery_and_original_bytes) ... ok
+test_revision_with_result (k28_data.test_workflows.Workflows.test_revision_with_result) ... ok
+test_unobserved_and_unrelated_cells (k28_data.test_workflows.Workflows.test_unobserved_and_unrelated_cells) ... ok
+
+----------------------------------------------------------------------
+Ran 54 tests in 8.438s
+
+OK
+{"misses":0,"preflight":"PASS","scope":"offline preflight, no corpus overlap claim","sha256":"270adf1a96b59c89fc3cbfecc976f35c4c7e5cda7898e1c77012cb5c6b6ae0b7"}
+Traceback (most recent call last):
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 1344, in do_open
+    h.request(req.get_method(), req.selector, req.data, headers,
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1386, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1432, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1381, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1141, in _send_output
+    self.send(msg)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1085, in send
+    self.connect()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1520, in connect
+    super().connect()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1061, in connect
+    self._tunnel()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1029, in _tunnel
+    raise OSError(f"Tunnel connection failed: {code} {message.strip()}")
+OSError: Tunnel connection failed: 403 Forbidden
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HiveMIND0.2/k28_data/__main__.py", line 162, in <module>
+    main()
+  File "/workspace/HiveMIND0.2/k28_data/__main__.py", line 158, in main
+    print(canonical(build(path, cache, pins, provenance, encoder, offline)), end='')
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HiveMIND0.2/k28_data/__main__.py", line 107, in build
+    packet.assemble(staging, source_rows(pins, fetch, reject), fetch.seen,
+  File "/workspace/HiveMIND0.2/k28_data/packet.py", line 126, in assemble
+    docs, aux = units(rows, policy, sources, exclude, limits)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HiveMIND0.2/k28_data/assembly.py", line 58, in units
+    for row in records:
+               ^^^^^^^
+  File "/workspace/HiveMIND0.2/k28_data/__main__.py", line 59, in source_rows
+    yield from wiki.records(src, fetch, exclude)
+  File "/workspace/HiveMIND0.2/k28_data/wiki.py", line 488, in records
+    index = Path(fetch(source))
+                 ^^^^^^^^^^^^^
+  File "/workspace/HiveMIND0.2/k28_data/common.py", line 122, in __call__
+    row = self.download(raw, src, identity)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HiveMIND0.2/k28_data/common.py", line 154, in download
+    with self.opener(request, timeout=120) as resp, tempfile.NamedTemporaryFile(
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 215, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 1392, in https_open
+    return self.do_open(http.client.HTTPSConnection, req,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 1347, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error Tunnel connection failed: 403 Forbidden>

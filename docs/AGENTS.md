@@ -379,3 +379,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 - 2026-12-12 23:05 K: drop K28 claim pending inputs. Stopped before the overlap scan. The frozen D_dev and training manifests, verified cutoff, provenance and comparison pools could not be located. Overlap is unknown. No training, scoring or blind task draw.
 
 - 2026-12-13 00:04 K: claim K28-DATA-BUILD. Assemble L4-v2 train/dev and comparison pools or CPU-only offline builder under Ruling 69. No panel access.
+
+- 2026-12-13 00:25 K: K28-DATA-BUILD offline return at recipe 54435a0. 54/54 tests and zero canary misses twice. Archive HTTP 403 blocked publication verification. Unfrozen, no scoring or panel access. See results/core-k28-data-build/RETURN.md.

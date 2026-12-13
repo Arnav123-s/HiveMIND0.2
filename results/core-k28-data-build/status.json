@@ -1,0 +1,114 @@
+{
+  "mode": "b",
+  "status": "OFFLINE_PREFLIGHT_PASS",
+  "corpus_status": "UNFROZEN",
+  "signed": false,
+  "production_command": "bash k28_data/run.sh /srv/k28",
+  "revision": {
+    "builder_git_sha": "54435a08ecc2515b9a958571dabfa20576bf6ab2",
+    "scanner_git_sha": "54435a08ecc2515b9a958571dabfa20576bf6ab2",
+    "tree": "3c0676b4cbc7a117e917ed304d84e9d202099ccd",
+    "base_git_sha": "eb2ab17819bfda81da4f14391d09c4686c6b3537"
+  },
+  "T_cutoff": "2022-11-29T23:59:59Z",
+  "gpu": 0,
+  "kaggle_cpu": 0,
+  "panel_access": false,
+  "tests_passed": [
+    54,
+    54
+  ],
+  "preflight_sha256": "270adf1a96b59c89fc3cbfecc976f35c4c7e5cda7898e1c77012cb5c6b6ae0b7",
+  "expanded_catalog_sha256": "825ebcfc25fe1bbca5a6653acb929b278fdf95b3c146684ef099fe75ba96eab2",
+  "archive_replay_sha256": "8240f5d9a927106da6fb5f1d7d5712257088bc837ea80ec8c08335fb54724bdc",
+  "instrumentation_only": {
+    "canary_misses": [
+      0,
+      0
+    ],
+    "control_scores": {
+      "edit": 0.6652542372881356,
+      "translation_es": 0.972630303524699,
+      "translation_zh": 0.977943058236777
+    },
+    "negative_integrity_check": true
+  },
+  "network": {
+    "observed": "HTTP CONNECT 403",
+    "hosts": [
+      "archive.org",
+      "data.gharchive.org"
+    ],
+    "production_exit": 1
+  },
+  "pin_counts": {
+    "workflows": 497,
+    "wiki": 15,
+    "publication": 1546,
+    "events": 6
+  },
+  "downloaded_notebooks": {
+    "archive_bytes": 3961571518,
+    "archives_sha256": "64c94fa5b3f7bb27a3ad09733d26801f8591c75462b2244ec0b68d5b1080b5d1",
+    "candidate_upper_bounds": [
+      {
+        "bytes": 44103212,
+        "documents": 509,
+        "families": 131,
+        "lang": "en",
+        "longest": 6828699,
+        "share": "workflows",
+        "shortest": 32798
+      },
+      {
+        "bytes": 15960007,
+        "documents": 239,
+        "families": 82,
+        "lang": "es",
+        "longest": 573101,
+        "share": "workflows",
+        "shortest": 33014
+      },
+      {
+        "bytes": 18356087,
+        "documents": 205,
+        "families": 74,
+        "lang": "zh",
+        "longest": 2031137,
+        "share": "workflows",
+        "shortest": 32795
+      }
+    ],
+    "catalog_sha256": "5d879ea7357ed9d71072a0078d176e8b775144b76c8604915b2b15161713102f",
+    "correction_evidence": {
+      "error_then_retry": 234,
+      "revised_call_only": 2559
+    },
+    "exclusions": {
+      "checkpoint or outside notebook size bounds": 866,
+      "duplicate blob": 20,
+      "insufficient context within collection": 165,
+      "outside frozen language/execution/history eligibility set": 5733
+    },
+    "extraction_sha256": "8657b911a6161ba325766239fd9ee126eae295a1a188dd82301b30649dbced28",
+    "fetched_archives": 497,
+    "git_blobs": {
+      "en": 1461,
+      "es": 674,
+      "zh": 658
+    },
+    "publication_verified": false,
+    "raw_bytes": 81026004,
+    "scope": "archive replay only, not publication-verified or split"
+  },
+  "corpus": {
+    "D_train": null,
+    "D_dev": null,
+    "pool_lexical": null,
+    "pool_semantic": null,
+    "overlap": null,
+    "family_counts": null,
+    "byte_totals": null,
+    "publication_verification": null
+  }
+}
