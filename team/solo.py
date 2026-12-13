@@ -811,9 +811,18 @@ def agreeing(tries, task):
     return [(x, y) for i, x in enumerate(tries) for y in tries[i + 1:] if together(x, y, task)]
 
 
+def _evidence_authorized(try_):
+    """Return True if this try carries independently-verifiable evidence (verdict VERIFIED from Verify4Gate)."""
+    delivery = try_.get("delivery") or {}
+    verify = delivery.get("verify_result") or try_.get("verify_result") or {}
+    return verify.get("verdict") == "VERIFIED"
+
+
 def _winner(tries, pairs, task):
     """The delivered member needs an agreeing witness, complete headings and all requested files.
-    If agreeing witnesses have conflicting structured files, require independent content agreement."""
+    If agreeing witnesses have conflicting structured files, require independent content agreement.
+    Evidence-authorized delivers (Verify4Gate VERIFIED) are preferred over bare-agreement delivers.
+    """
     candidates = []
     for x in tries:
         peers = [b if a is x else a for a, b in pairs if a is x or b is x]
@@ -826,8 +835,10 @@ def _winner(tries, pairs, task):
         repair = bool(delivery and deliverables.repairs(delivery))
         if (comparable or repair) and deliverables.comparison(delivery) not in comparable:
             continue
-        candidates.append((repair, bool(form(task, x["answer"])), x))
-    return min(candidates, key=lambda c: c[:2])[2] if candidates else None
+        # Sort key: (not evidence_authorized, repair, lacks_form) — evidence-authorized delivers come first
+        evidence_ok = _evidence_authorized(x)
+        candidates.append((not evidence_ok, repair, bool(form(task, x["answer"])), x))
+    return min(candidates, key=lambda c: c[:3])[3] if candidates else None
 
 
 def _home(run_dir):

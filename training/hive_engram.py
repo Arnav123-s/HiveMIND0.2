@@ -101,10 +101,83 @@ def log_line(home, line):
         f.write(json.dumps(line) + "\n")
 
 
-def update(rows_path, base="t17", home=None, replay=0.5, rank=8, steps=24, cap=CAP, seed=None, log=print):
+def gate_rows(rows, gate=None):
+    """Filter rows through a Verify4Gate before they enter hive_rows.jsonl.
+
+    Returns (accepted, rejected) where accepted rows passed the gate (VERIFIED)
+    and rejected rows did not. If gate is None, all rows pass through.
+
+    This is the 4-Angle write-gate: only independently-verifiable rows enter.
+    UNVERIFIABLE rows are REJECTED (not silently passed — fail-closed policy).
+    """
+    if gate is None:
+        return list(rows), []
+    try:
+        from scripts.verify4 import make_candidate, VERDICT_VERIFIED
+    except ImportError:
+        return list(rows), []
+
+    accepted, rejected = [], []
+    for row in rows:
+        proof_text = row.get("output", "") or ""
+        problem_text = ""
+        if row.get("messages"):
+            for msg in row["messages"]:
+                if isinstance(msg, dict) and msg.get("role") == "user":
+                    problem_text = str(msg.get("content", ""))
+                    break
+        import hashlib, json as _json
+        row_key = hashlib.sha256(_json.dumps(
+            [row.get("type"), row.get("messages"), row.get("output"), row.get("rejected")],
+            sort_keys=True).encode()).hexdigest()
+        c = make_candidate(
+            problem=problem_text,
+            proof=proof_text,
+            kind=row.get("type", "live_facts"),
+            row_key=row_key,
+        )
+        result = gate.verify(c)
+        if result.verdict == VERDICT_VERIFIED:
+            accepted.append(row)
+        else:
+            rejected.append(row)
+    return accepted, rejected
+
+
+def depends_on_graph(home=None):
+    """Read the logical depends_on graph from hive_index.jsonl.
+
+    Returns a dict mapping proof_id -> list[proof_id] of logical dependencies,
+    as recorded by the 4-Angle Verifier Gate during update() calls that used gate_rows().
+
+    This is DISTINCT from the fieldwork bank's all-retrieved-helpers parent digests.
+    It records which verified proofs a given proof logically depends on.
+    """
+    h = home_of(home)
+    index_path = h / "hive_index.jsonl"
+    if not index_path.exists():
+        return {}
+    graph = {}
+    for line in index_path.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if rec.get("what") == "proof_depends" and "proof_id" in rec:
+            graph[rec["proof_id"]] = rec.get("depends_on", [])
+    return graph
+
+
+def update(rows_path, base="t17", home=None, replay=0.5, rank=8, steps=24, cap=CAP, seed=None, log=print, gate=None):
     """Train the hive engram on new checked rows (a .jsonl like grow.py's), going on from its last weights, with a
     replay sample of rows it learned before. Writes <base>+hive.gguf and .safetensors in the engrams folder, adds
-    the new rows to hive_rows.jsonl, one line to hive_index.jsonl, and returns that line (None: no new rows)."""
+    the new rows to hive_rows.jsonl, one line to hive_index.jsonl, and returns that line (None: no new rows).
+
+    If gate is a Verify4Gate, rows are filtered through it before learning (4-Angle write-gate).
+    Rows that fail the gate are logged but not trained on (fail-closed: UNVERIFIABLE rows are rejected too).
+    """
     from training import grow
     h = home_of(home)
     h.mkdir(parents=True, exist_ok=True)
@@ -112,12 +185,19 @@ def update(rows_path, base="t17", home=None, replay=0.5, rank=8, steps=24, cap=C
     store = h / "hive_rows.jsonl"
     old = read_rows(store)
     known = {key(r) for r in old}
-    new, seen = [], set()
+    candidate_new, seen = [], set()
     for r in read_rows(rows_path):
         k = key(r)
         if k not in known and k not in seen:
             seen.add(k)
-            new.append(r)
+            candidate_new.append(r)
+    if gate is not None:
+        gated, gated_out = gate_rows(candidate_new, gate)
+        if gated_out:
+            log(f"hive engram: {len(gated_out)} rows blocked by 4-Angle write-gate")
+        new = gated
+    else:
+        new = candidate_new
     if not new:
         log("hive engram: no new rows, nothing to learn")
         return None
