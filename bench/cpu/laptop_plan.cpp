@@ -74,20 +74,25 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
         }
     }
 
+    constexpr int samples_per_visit = 3;
+    const bool mixed_four = cpu.workers == 4 && cpu.private_workers == 3;
     struct Trial {
         Choice choice;
         bool prefill;
         std::vector<double> times, spread;
+        bool confirm_visits;
         int visits = 0;
 
         // Screen on the median of a warmed triplet. With more samples
         // estimate uncontended latency without trusting a single minimum.
         double estimate(const std::vector<double>& v) const {
             if (v.empty()) return 0;
-            if (v.size() < 6) return v[v.size() / 2];
-            // Short projection chunks are especially sensitive to stalls.
-            // Require at least two fast samples even for the lower decile.
-            return v[std::max<std::size_t>(1, v.size() / (prefill ? 10 : 5))];
+            if (v.size() < 2 * samples_per_visit) return v[v.size() / 2];
+            // Two fast chunks can belong to the same short-lived team.
+            // For the shared-cache AVX2 finalists require evidence from
+            // at least two visits to each placement (fourth order statistic).
+            const std::size_t floor = confirm_visits ? samples_per_visit : 1;
+            return v[std::max(floor, v.size() / (prefill ? 10 : 5))];
         }
         double latency() const {
             return std::max(estimate(times), estimate(spread));
@@ -103,9 +108,12 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     for (auto backend : {ExecBackend::AVX512, ExecBackend::AVX2, ExecBackend::NEON, ExecBackend::Scalar}) {
         if (backend != request && request != ExecBackend::Auto) continue;
         if (!backend_available(backend) || (backend == ExecBackend::AVX512 && !cpu.avx512)) continue;
-        for (int threads : counts)
+        for (int threads : counts) {
+            const bool finalist = mixed_four && backend == ExecBackend::AVX2 &&
+                                  threads >= cpu.private_workers;
             for (bool prefill : {true, false})
-                trials.push_back({{threads, backend}, prefill, {}, {}});
+                trials.push_back({{threads, backend}, prefill, {}, {}, prefill && finalist});
+        }
     }
 
     DevicePlan result;
@@ -117,7 +125,7 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
         if (Clock::now() >= deadline) return;
         probe(t.choice, t.prefill);  // exclude team creation and cold pages
         ++result.probes;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < samples_per_visit; ++i) {
             const auto begin = Clock::now();
             if (begin >= deadline) break;
             probe(t.choice, t.prefill);
@@ -127,6 +135,8 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
         std::sort(times.begin(), times.end());
     };
     [[maybe_unused]] const auto cpus = probe_cpus(cpu);
+    const bool joint = mixed_four && request == ExecBackend::Auto &&
+                       backend_available(ExecBackend::AVX2);
     auto sample = [&](Trial& t) {
 #ifdef __linux__
         const int threads = t.choice.threads;
@@ -137,6 +147,13 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
             // team to be competitive even when two workers share a cache.
             // A temporary thread keeps the calling team's affinity intact.
             const int visit = t.visits++;
+            // There is only one full mask, but pinning its first two
+            // workers to the shared L2 can skew short AVX2 projections.
+            // Alternate that placement with the actual inference team.
+            if (t.confirm_visits && threads == n && visit % 2) {
+                measure(t, t.times);
+                return;
+            }
             const bool spread = t.prefill && threads < n && visit % 2;
             const int offset = t.prefill ? (spread ? n - threads : 0) : visit;
             std::async(std::launch::async, [&] {
@@ -219,11 +236,18 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
                 // Confirm prefill on four visits (twice per mixed placement).
                 // After the broad decode screen, spend the remaining
                 // startup budget only on genuinely close decode teams.
-                if (pass == 2 || (!prefill && pass == 0)) {
+                const bool trim_fallback = joint && prefill && pass == 0;
+                if (pass == 2 || (!prefill && pass == 0) || trim_fallback) {
                     auto* leader = *std::min_element(group.begin(), group.end(), faster);
-                    const double cutoff = cost(leader) * (!prefill && pass == 2 ? 1.08 : 1.25);
+                    // Avoid repeatedly running the scalar fallback when
+                    // two warmed visits already show a twofold gap.
+                    const double margin = !prefill && pass == 2 ? 1.08 : 1.25;
+                    const double cutoff = cost(leader) * (trim_fallback ? 2.0 : margin);
                     group.erase(std::remove_if(group.begin(), group.end(),
-                        [&](const Trial* t) { return cost(t) > cutoff; }), group.end());
+                        [&](const Trial* t) {
+                            return (!trim_fallback || t->choice.backend == ExecBackend::Scalar) &&
+                                   cost(t) > cutoff;
+                        }), group.end());
                 }
             }
         }
@@ -243,8 +267,13 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
             }
             (prefill ? result.prefill : result.decode) = best->choice;
         }
-        // End with the selected cached step on the calling team, so the
-        // last probe warms the chosen decode path.
+        // Warm both parts of a split plan on the caller. The screening
+        // threads have gone away, and their last ISA need not have won.
+        if (joint && result.prefill.backend == ExecBackend::AVX2 &&
+                result.prefill.threads == cpu.workers && Clock::now() < deadline) {
+            probe(result.prefill, true);
+            ++result.probes;
+        }
         if (Clock::now() < deadline) {
             probe(result.decode, false);
             ++result.probes;
