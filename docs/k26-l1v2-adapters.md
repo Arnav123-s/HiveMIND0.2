@@ -3,6 +3,7 @@
 These opt-in adapters run in the W13 Linux process. The default graph remains the 48 P3b projections. One immutable store identity selects the flags. Use a separate private directory for each combination. Both paths use the same build.
 
 ```sh
+export P3B=/absolute/path/to/speed-p3b-export
 make -C bench/cpu standalone
 export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python bench/cpu/standalone.py "$P3B" "$STORE" --init --k20c --k24
@@ -35,7 +36,12 @@ The locked overlay permits only the 4,608 anchored P3b scales to learn. Full all
 
 The checked `sw9-2` NPZ stores the 16,896-float overlay, moments and unsigned 64-bit clocks, source, original bytes, phase, replay pool, RNGs, adapter fields, parent and receipt. The schema and flags must match. On Linux a directory lock covers staging, durable object and HEAD replacement, refresh and GC. A temporary hard link identifies an unpublished object after a crash. Keep the store on a filesystem with flock, hard links, atomic replacement and directory fsync. `migrate` accepts verified bare `sw9-1` clocks through 2²⁴, requires the digest-matched source slice and leaves the original intact.
 
-For older, unflagged W13 Python callers only, omitting `initialize` retains implicit directory creation and unnumbered checkout semantics. Use explicit `initialize=True` for a new strict store and `False` to reopen. Never use implicit checkout as a numbered rollback.
+Older W13 callers can omit `initialize` for implicit directory creation
+and unnumbered mutations. Use `initialize=True` for a new strict store
+and `False` to reopen. A strict store always requires numbered mutations.
+Both rollback paths publish a fresh HEAD with the next sequence number,
+the previous HEAD as parent and the selected target in `restored_from`.
+Use the new HEAD for the next expected parent, even after restoring P3b.
 
 ## Verification
 

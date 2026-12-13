@@ -15,7 +15,6 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install numpy orjson==3.13.0 pytest
-make -C bench/cpu -j4 standalone
 ```
 
 Copy these files from the [P3b export](https://drive.google.com/drive/folders/1F2IjY-2z-6477X4tIxVzMzrHl1GtxbHx)
@@ -24,11 +23,27 @@ into one private directory. Each name starts with `p3b_`.
 * `packed_weights.bin`, `scales.json`, `fp32_tensors.npz`, `eval_slice.bin`
 * `summary.json`, `hashes.txt`, `run.py` (verified as data, never executed)
 
+Set `P3B` **before** building. The build verifies all seven files and embeds
+the inference data in `binary_engine`. Treat the binary and generated objects as
+private. The following check runs the binary from an empty directory with
+no environment variables or file arguments.
+
+```sh
+export P3B=/absolute/path/to/speed-p3b-export
+make -C bench/cpu -j4 standalone
+engine="$PWD/bench/cpu/binary_engine"
+(cd "$(mktemp -d)" && env -i "$engine" --plan --threads 1)
+```
+
+Without an export in `P3B` or `p3b/`, a clean build supports explicit model
+files only. Python commands still use the private export for validation,
+training and scoring. Never commit exported data or generated binaries.
+
 Choose a private local store with file locking, atomic rename and directory fsync.
 Snapshots contain replay bytes. Keep the export immutable and the store private.
 
 ```sh
-export P3B=/path/to/speed-p3b-export STORE=/path/to/private/store
+export STORE=/path/to/private/store
 export OPENBLAS_NUM_THREADS=1
 cli=bench/cpu/standalone.py
 printf 'A short byte prompt' > prompt.txt
@@ -42,16 +57,22 @@ python "$cli" "$P3B" "$STORE" --infer prompt.txt
 Inference accepts 1–512 bytes and reports the next byte, FP32 logit digest and
 active snapshot. Learning takes 1,025 bytes for eight updates. Use the printed
 `head` digest for rollback to a retained version. The store keeps up to 128.
+Each rollback publishes a fresh HEAD. The sequence increases, `parent` names
+the previous HEAD and `restored_from` identifies the selected snapshot. The
+returned `state_key` identifies the restored state. This also applies to
+unnumbered rollback to P3b. For strict numbered mutations and restart after
+an interrupted session see the [K26 guide](../../docs/k26-l1v2-adapters.md).
 Each command reopens durable HEAD. For multiple calls in one process, use
 `Standalone` as a context manager and call `infer`, `learn` and `rollback`.
 
 Engine B selects scalar, AVX-512, AVX2 or NEON and tunes decode and prefill independently.
-The trainer uses the prefill thread count and W10's own SIMD resolver.
-`--threads N` fixes both counts. `--backend scalar --simd scalar` forces the
+Training selects its own team of 1, 2 or 4 workers and uses W10's SIMD resolver.
+`--threads N` fixes all three counts. `--training-threads N` separately fixes
+the training count. `--backend scalar --simd scalar` forces the
 native fallbacks. PyTorch still dispatches its own CPU kernels.
-`--ram-cap-bytes N` can lower the 9.5 GB default. The CLI sets a Linux address
-space limit for the entire process. Engine B also applies W11's admission and
-RSS checks. Embedders can call `limit_process` in a dedicated worker before
+`--ram-cap-bytes N` can lower the resident limit of 2 GB (2.5 GB in deep mode).
+Native admission always has a 2 GB ceiling. Linux also sets a separate 9.5 GB
+address space limit by default. Embedders can call `limit_process` in a dedicated worker before
 loading libraries. The hard limit lasts for that process.
 
 ## Default layout and learning
@@ -126,7 +147,7 @@ C=bench/cpu
 R=$(mktemp -d)
 export OMP_WAIT_POLICY=PASSIVE OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 git worktree add --detach "$R/sources" 758afd5
-git worktree add --detach "$R/reference" 73a692ae007c14fb0b73bbde11adb60e51136fdc
+git worktree add --detach "$R/reference" 1bca26003236f63ccf8411d524a5e33e3173386c
 # Use the same interpreter, libraries and export in both worktrees.
 for arm in base final; do
     src=$PWD
@@ -146,7 +167,7 @@ for arm in base final; do
     )
 done
 python "$C/compare_suites.py" "$R"
-python "$C/standalone_startup.py" "$P3B" "$R/startup.json" --cpus 0 2 4 1
+python "$C/standalone_startup.py" "$P3B" "$R/startup.json" --cpus 0 2 4 1 --repeats 12
 python "$C/paired_stability.py" "$P3B" "$R/startup.json" "$R/paired.json"
 taskset -c 0,1,2,4 python "$C/p3b_gate.py" "$P3B" "$R/p3b.json" --jobs 3 \
     --baseline results/speed/w11/d5fb8f1-scalar.json
@@ -155,13 +176,17 @@ taskset -c 0,1,2,4 python "$C/standalone_loop.py" "$P3B" "$R/loop.json"
 taskset -c 0,1,2,4 python "$C/bench_persistence.py" "$P3B" "$R/run" \
     --standalone --sessions 100 --threads 4 --source-tree "$R/sources"
 cp "$R/run/"*.json "$R/"
-python "$C/standalone_verdict.py" "$R"
+python "$C/standalone_verdict.py" "$R" --default
 ```
+
+The `--default` report covers the fourteen laptop gates. Running without it
+also checks the blueprint's paired replay, full cold CLI and cycle evidence.
+Absent required evidence prevents a positive blueprint verdict.
 
 The W13c sweep measures unrestricted dispatch and each available ISA with
 automatic threads. For each core count and mode, both the automatic rate
 and every selected setting must reach 95% of the fastest eligible fixed
-median. The suite comparison uses 73a692a. A cold tune
+median. The suite comparison uses S-W13e at 1bca260. A cold tune
 may take at most 2 s, and the three separate load-plus-tune trials must
 finish in under 2 s.
 

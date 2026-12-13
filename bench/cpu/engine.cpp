@@ -250,6 +250,9 @@ void BinaryTransformerEngine::activate(Choice choice) {
 void BinaryTransformerEngine::set_runtime(ExecBackend backend, int num_threads, int bitplanes) {
     if (bitplanes < 1 || bitplanes > MAX_BITPLANES)
         throw std::runtime_error("bitplanes must be between 1 and 24");
+    // Fixed dispatch is also used by the weight-free kernel self-test.
+    // Loaded engines keep the CPU limits used to size their workspace.
+    if (blocks_.empty()) cpu_ = detect_cpu();
     if (num_threads < 0 || num_threads > cpu_.workers)
         throw std::runtime_error("Requested threads exceed the available CPU limit");
     // A positive ISA probe on just one core cannot authorize the whole team.

@@ -71,11 +71,13 @@ python bench/cpu/sr3-laptop.py p3b --check
 - To roll back the default model run
   `python bench/cpu/standalone.py p3b .laptop-state --rollback P3b`.
   Append `--deep-adapt` for the separate deep model. A saved digest can
-  replace `P3b` to select a retained version.
+  replace `P3b` to select a retained version. In the default store, rollback
+  publishes a new HEAD with the restored version in `restored_from`.
 - `bench` times one 512-byte prefill and checks 64 cached steps. The banner
   shows the native ISA and chosen thread counts. Use `--threads 1` to fix
-  both counts or leave the existing tuner enabled. `--ram-cap-bytes N`
-  lowers the 9,500,000,000-byte default. Linux limits address space,
+  the inference and learning teams or leave the existing tuner enabled.
+  `--ram-cap-bytes N` lowers the 2 GB resident limit (2.5 GB for deep
+  learning). Linux also limits address space to 9.5 GB by default,
   Windows limits private commit using a Job Object, and macOS checks RSS
   at worker and trainer boundaries. The macOS checks cannot prevent
   transient peaks. Native admission checks apply on all platforms.
@@ -85,7 +87,8 @@ python bench/cpu/sr3-laptop.py p3b --check
   repository, local historical revisions and temperature counters.
 - The archive includes only the seven required P3b files. The archived
   `p3b_run.py` is verified as data and never imported. For a repository
-  checkout place those files in `p3b/` or set `P3B` to the export directory.
+  checkout place those files in `p3b/` or export `P3B` before building.
+  The native executable embeds the inference weights. Keep it private too.
   Keep that directory separate from stores. No runtime command needs Git,
   a network connection or a GPU.
 
@@ -96,10 +99,11 @@ and `P3B` pointing to the private export, run the Linux checks below.
 Use fresh paths for the detached worktree and the archive.
 
 ```sh
-git worktree add --detach ../w13d c558b5c4bd7e6889a369e48f90d2afcf904586b4
-make -C ../w13d/bench/cpu -j4 standalone
+base=1bca26003236f63ccf8411d524a5e33e3173386c
+git worktree add --detach ../w13e "$base"
+make -C ../w13e/bench/cpu -j4 standalone
 make -C bench/cpu -j4 standalone
-python bench/cpu/verify_laptop_parity.py "$P3B" parity.json --reference ../w13d --threads 2
+python bench/cpu/verify_laptop_parity.py "$P3B" parity.json --reference ../w13e --baseline "$base" --threads 2
 python -m pytest -q bench/cpu tests/test_store_io.py
 cmake -S bench/cpu -B ../win64 -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_BUILD_TYPE=Release
 cmake --build ../win64 --parallel 4
@@ -107,7 +111,8 @@ python bench/cpu/package_laptop.py "$P3B" ../HiveMIND-laptop.zip --windows ../wi
 ```
 
 The parity harness checks 32 ordered groups of eight P3b blocks, learning
-losses and HEADs, and exact FP32 recovery after fresh restarts. Linux keeps
+losses, the learned state in W13 format and exact FP32 recovery after fresh
+restarts. The new HEAD also authenticates publication metadata. Linux keeps
 the original scalar math library calls. On Windows and macOS a compatibility
 layer preserves the reference FP32 rounding points for rotary angles,
 softmax and GELU. Training still uses the original PyTorch and native update
