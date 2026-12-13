@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-constexpr std::uint64_t DEFAULT_RAM_CAP = 9'500'000'000ULL;  // decimal bytes
+constexpr std::uint64_t DEFAULT_RAM_CAP = 2'000'000'000ULL;  // RSS in decimal bytes
 
 struct CpuLimits {
     int physical = 1;
@@ -39,6 +39,8 @@ private:
 struct Choice {
     int threads = 1;
     ExecBackend backend = ExecBackend::Scalar;
+    // Source compatibility for v1 probes using the original two-ISA field.
+    bool avx512 = backend == ExecBackend::AVX512;
 };
 
 struct DevicePlan {
@@ -49,5 +51,17 @@ struct DevicePlan {
 };
 
 // The probe must use engine scratch only and leave the session's KV state intact.
+// Both APIs have independent, workload-keyed caches. The v1 API only needs
+// the CPU capability probe. The laptop API links the full kernel dispatcher.
+namespace v1 {
 DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& workload,
                 const std::function<void(Choice, bool prefill)>& probe);
+}  // namespace v1
+
+namespace laptop {
+DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& workload,
+                const std::function<void(Choice, bool prefill)>& probe);
+}  // namespace laptop
+
+// Preserve the standalone device_plan.h API for callers without a dispatcher.
+using v1::tune;

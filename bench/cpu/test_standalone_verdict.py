@@ -27,3 +27,9 @@ def test_misclassified_cycle_is_rejected():
     row["host_noisy"] = True
     with pytest.raises(ValueError, match="inconsistent"):
         cycle_result([row])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 0, -1])
+def test_invalid_duration_even_during_noisy_sample(value):
+    with pytest.raises(ValueError, match="cycle"):
+        cycle_result([trial(1, 1.20, 0), trial(2, value, 60)])

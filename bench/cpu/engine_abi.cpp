@@ -1,4 +1,6 @@
 // Narrow ctypes boundary for Engine B. No tensor library or Python headers here.
+#define HMB_BUILD
+#include "engine_abi.h"
 #include "engine.h"
 #include <algorithm>
 #include <array>
@@ -9,7 +11,8 @@
 
 using Engine = BinaryTransformerEngine;
 
-// The default last-block bridge keeps its immutable fallback outside the engine.
+// Keep the immutable fallback outside the engine. Only this adapter can
+// mutate the live parameters, and a swap always invalidates the KV cache.
 class LastBlockOverlay {
     std::vector<float> original_overlay_;
 public:
@@ -60,16 +63,7 @@ void LastBlockOverlay::swap(Engine& engine, const float* values, std::size_t cou
     engine.reset_kv_cache();
 }
 
-struct Handle {
-    Engine engine;
-    LastBlockOverlay overlay;
-};
-
-struct Plan {
-    int prefill_threads, decode_threads, prefill_backend, decode_backend;
-    std::uint64_t cap_bytes;
-    double autotune_s;
-};
+static_assert(sizeof(HmbRequest) == 40 && sizeof(HmbPlan) == 48);
 
 template <typename Fn>
 static const char* guarded(Fn fn) noexcept {
@@ -85,53 +79,91 @@ static const char* guarded(Fn fn) noexcept {
     }
 }
 
-#ifdef _WIN32
-#define HMB_API __declspec(dllexport)
-#else
-#define HMB_API
-#endif
+// Only the owning standalone binding has the private per-instance operations.
+// None is exported as a callable C entry point.
+struct HmbHandle {
+    using Swap = const char* (*)(HmbHandle*, const float*, std::size_t);
+    using Step = const char* (*)(HmbHandle*, std::uint8_t, std::size_t, float*);
+    using Read = const char* (*)(HmbHandle*, const std::uint8_t*, std::size_t, float*, const float*);
+    Swap swap = [](HmbHandle* h, const float* p, std::size_t n) {
+        return guarded([&] { h->overlay.swap(h->engine, p, n); });
+    };
+    Step step = [](HmbHandle* h, std::uint8_t token, std::size_t pos, float* out) {
+        return guarded([&] { h->engine.forward_step(token, pos, out); });
+    };
+    Read read = [](HmbHandle* h, const std::uint8_t* p, std::size_t n, float* out, const float* delta) {
+        return guarded([&] { h->engine.forward_sequence(p, n, out, delta); });
+    };
+    using Admit = const char* (*)(HmbHandle*, std::uint64_t);
+    Admit admit = [](HmbHandle* h, std::uint64_t delta) {
+        return guarded([&] { h->engine.budget().check(delta); });
+    };
+    using SwapFull = const char* (*)(HmbHandle*, const std::uint8_t*, std::size_t,
+                                      const float*, std::size_t);
+    SwapFull swap_full = [](HmbHandle* h, const std::uint8_t* bits, std::size_t bytes,
+                            const float* levels, std::size_t count) {
+        return guarded([&] { h->engine.swap_full(bits, bytes, levels, count); });
+    };
+    Engine engine;
+    LastBlockOverlay overlay;
+};
 
-extern "C" {
-HMB_API const char* hmb_open(Handle** out, const char* packed, const char* scales, const char* shared,
-                     int threads, int backend, std::uint64_t cap, Plan* info) {
+static ExecBackend backend(std::uint32_t id) {
+    switch (id) {
+        case 0: return ExecBackend::Auto;
+        case 1: return ExecBackend::Scalar;
+        case 2: return ExecBackend::AVX512;
+        case 3: return ExecBackend::AVX2;
+        case 4: return ExecBackend::NEON;
+        default: throw std::invalid_argument("Unsupported forced Engine B backend");
+    }
+}
+
+const char* hmb_open_v1(HmbHandle** out, const HmbSpans* s, const HmbRequest* r, HmbPlan* plan) {
+    if (out) *out = nullptr;
     return guarded([&] {
+        const std::uint16_t one = 1;
+        if (!out || !s || !r || !plan || !*reinterpret_cast<const std::uint8_t*>(&one) ||
+            r->struct_size < sizeof(*r) || r->version != 1 ||
+            plan->struct_size < sizeof(*plan) || plan->version != 1)
+            throw std::invalid_argument("Invalid v1 request or plan");
         EngineConfig cfg;
-        cfg.num_threads = threads;
-        cfg.ram_cap_bytes = cap;
-        switch (backend) {
-            case 0: cfg.backend = ExecBackend::Auto; break;
-            case 1: cfg.backend = ExecBackend::Scalar; break;
-            case 2: cfg.backend = ExecBackend::AVX512; break;
-            case 3: cfg.backend = ExecBackend::AVX2; break;
-            case 4: cfg.backend = ExecBackend::NEON; break;
-            default: throw std::invalid_argument("Unknown Engine B backend");
-        }
-        auto handle = std::make_unique<Handle>();
-        auto& engine = handle->engine;
-        engine.load(packed, scales, shared, cfg);
-        const auto& plan = engine.plan();
-        *info = {plan.prefill.threads, plan.decode.threads, int(plan.prefill.backend),
-                 int(plan.decode.backend), engine.budget().cap(), plan.seconds};
-        *out = handle.release();
+        if (!r->cap_bytes || r->cap_bytes > cfg.ram_cap_bytes ||
+            std::max({r->prefill_threads, r->decode_threads, r->training_threads}) > 4)
+            throw std::invalid_argument("Invalid threads or RAM cap");
+        const auto pre = backend(r->prefill_backend), dec = backend(r->decode_backend);
+        const auto train = backend(r->training_backend);
+        if (std::max({s->packed_size, s->scales_size, s->shared_size}) > SIZE_MAX)
+            throw std::invalid_argument("Invalid model spans");
+        cfg.ram_cap_bytes = r->cap_bytes;
+        // Ordinary laptop requests retain their joint S-W13e sweep. For
+        // independent ISAs use the bounded v1 policy and validate both choices.
+        cfg.v1_tuning = pre != dec;
+        cfg.backend = pre == dec ? pre : ExecBackend::Auto;
+        cfg.num_threads = (r->prefill_threads && r->decode_threads) ? int(r->prefill_threads) : 0;
+        auto h = std::make_unique<HmbHandle>();
+        auto& e = h->engine;
+        e.load_spans(s->packed, s->packed_size, s->scales, s->scales_size,
+                     s->shared, s->shared_size, cfg);
+        if (r->training_threads > unsigned(e.cpu().workers) || !backend_available(train) ||
+            (train == ExecBackend::AVX512 && !e.cpu().avx512))
+            throw std::invalid_argument("Unsupported training request");
+        auto resolve = [](Choice sampled, unsigned n, ExecBackend mode) -> Choice {
+            return {n ? int(n) : sampled.threads, mode == ExecBackend::Auto ? sampled.backend : mode};
+        };
+        const auto& p = e.plan();
+        e.set_choices(resolve(p.prefill, r->prefill_threads, pre),
+                      resolve(p.decode, r->decode_threads, dec));
+        *plan = {sizeof(*plan), 1, unsigned(p.prefill.threads), unsigned(p.prefill.backend),
+                 unsigned(p.decode.threads), unsigned(p.decode.backend),
+                 0, 0, e.budget().cap(), p.seconds};
+        *out = h.release();
     });
 }
 
-HMB_API void hmb_close(Handle* handle) { delete handle; }
+void hmb_close_v1(HmbHandle* h) { delete h; }
 
-HMB_API const char* hmb_swap(Handle* handle, const float* data, std::size_t count) {
-    return guarded([&] { handle->overlay.swap(handle->engine, data, count); });
-}
-
-HMB_API const char* hmb_swap_full(Handle* handle, const std::uint8_t* packed, std::size_t bytes,
-                          const float* levels, std::size_t count) {
-    return guarded([&] { handle->engine.swap_full(packed, bytes, levels, count); });
-}
-
-HMB_API const char* hmb_forward(Handle* handle, const std::uint8_t* data, std::size_t count, float* out) {
-    return guarded([&] { handle->engine.forward_sequence(data, count, out); });
-}
-
-HMB_API const char* hmb_step(Handle* handle, std::uint8_t token, std::size_t pos, float* out) {
-    return guarded([&] { handle->engine.forward_step(token, pos, out); });
-}
+const char* hmb_forward_v1(HmbHandle* h, const std::uint8_t* data, std::uint64_t count, float* out) {
+    if (!h || !data || !out || count == 0 || count > 512) return "Invalid forward arguments";
+    return guarded([&] { h->engine.forward_sequence(data, count, out); });
 }

@@ -1,4 +1,5 @@
 """Exercise the laptop UI separately from the real P3b qualification run."""
+from contextlib import nullcontext
 import importlib.util
 from pathlib import Path
 import signal
@@ -14,6 +15,11 @@ spec.loader.exec_module(cli)
 
 
 class Fake:
+    # Exercise the real sequence owner with a deterministic fake engine.
+    generate = cli.Standalone.generate
+    decode = cli.Standalone.decode
+    _serving = nullcontext
+
     def __init__(self):
         self.engine = self
         self.store = SimpleNamespace(step=0, head="P3b")
@@ -23,8 +29,10 @@ class Fake:
         self.calls.append(data)
         return np.eye(256, dtype=np.float32)[[ord("A")] * len(data)]
 
-    def forward_step(self, byte, position):
-        self.calls.append((byte, position))
+    forward = infer
+
+    def _append(self, prefix, byte):
+        self.calls.append((byte, len(prefix)))
         return np.eye(256, dtype=np.float32)[ord("B")]
 
 
@@ -56,7 +64,8 @@ def test_interrupt_after_publish(monkeypatch, capsys):
     m = Fake()
     previous = signal.getsignal(signal.SIGINT)
 
-    def save(data):
+    def save(data, *, file_boundary):
+        assert file_boundary
         signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
         m.store.step, m.store.head = 8, "durable"
         return [1.] * 8

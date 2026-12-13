@@ -56,7 +56,7 @@ endif
 ifneq ($(EXE),)
 binary_engine: binary_engine$(EXE)
 endif
-ENGINE_B = engine.o device_plan.o $(KERNELS)
+ENGINE_B = engine.o device_plan.o laptop_plan.o $(KERNELS)
 libengine_b.$(LIBEXT): engine_abi.o $(ENGINE_B)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(SHARED) $^ $(PLATFORM_LIBS) -o $@
 
@@ -65,11 +65,27 @@ libengine_b.$(LIBEXT): engine_abi.o $(ENGINE_B)
 all: cpu_bench binary_engine
 
 cpu_bench: bench.o $(KERNELS)
+# Private release builds authenticate the source export at build time. A
+# kernel-only source tree can still build for explicit, file-based inputs.
+P3B ?= $(if $(wildcard ../../p3b/p3b_hashes.txt),../../p3b)
+PYTHON ?= python3
+ifneq ($(and $(strip $(P3B)),$(wildcard embed_p3b.py)),)
+.PHONY: verify-export
+.p3b-build/embedded.cpp: verify-export embed_p3b.py checkpoint_inputs.py p3b_gate.py
+	$(PYTHON) embed_p3b.py "$(P3B)" $@
+.p3b-build/embedded.o: .p3b-build/embedded.cpp engine.h device_plan.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -I. -c $< -o $@
+infer_embedded.o: infer_main.cpp engine.h device_plan.h native_workspace.h native_platform.h kernel.h
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) -fPIC -ffp-contract=off -DHM_EMBED_P3B -c $< -o $@
+binary_engine$(EXE): infer_embedded.o .p3b-build/embedded.o $(ENGINE_B)
+else
 binary_engine$(EXE): infer_main.o $(ENGINE_B)
+endif
 cpu_bench binary_engine$(EXE):
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(ENTRY_FLAGS) $(EXE_FLAGS) $^ $(PLATFORM_LIBS) -o $@
 
-infer_main.o engine.o engine_abi.o device_plan.o: engine.h device_plan.h native_workspace.h native_platform.h
+infer_main.o engine.o engine_abi.o device_plan.o laptop_plan.o: engine.h device_plan.h native_workspace.h native_platform.h
+engine_abi.o: engine_abi.h
 engine.o: engine_math.h
 dispatch.o kernel_scalar.o hm_dispatch.o: msvc_cpu.h
 kernel_avx2.o kernel_neon.o: xnor_tiles.inc
@@ -95,7 +111,8 @@ check-device: test_device_plan binary_engine
 
 clean:
 	rm -f $(addsuffix $(EXE),check_subset test_device_plan cpu_bench binary_engine check_hm_cpu)
-	rm -f engine_abi.o $(KERNELS) bench.o infer_main.o engine.o device_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS)
+	rm -f .p3b-build/embedded.cpp .p3b-build/embedded.o infer_embedded.o
+	rm -f engine_abi.o $(KERNELS) bench.o infer_main.o engine.o device_plan.o laptop_plan.o kernel.o kernel_scalar.o $(ENGINE_OBJECTS)
 	rm -f libengine_b.$(LIBEXT) libhm_cpu.$(LIBEXT)
 
 # S-W10 updater with runtime ISA dispatch.

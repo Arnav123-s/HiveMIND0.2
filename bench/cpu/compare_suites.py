@@ -1,4 +1,4 @@
-"""Compare against the pinned W13c suites by test identity, including collection errors."""
+"""Compare against the pinned W13e suites by test identity, including collection errors."""
 from collections import Counter
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-BASE = "73a692ae007c14fb0b73bbde11adb60e51136fdc"
+BASE = "1bca26003236f63ccf8411d524a5e33e3173386c"
 
 
 def results(folder):

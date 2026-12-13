@@ -56,17 +56,17 @@ int main() {
         const int best = prefill ? 2 : 1;
         std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == best ? 1 : 6));
     };
-    auto cold = tune(cpu, ExecBackend::Auto, "model", sample);
+    auto cold = laptop::tune(cpu, ExecBackend::Auto, "model", sample);
     assert(cold.decode.threads == 1 && cold.prefill.threads == 2);
     assert(cold.probes > 0 && !cold.cached && cold.seconds < 2);
-    auto hit = tune(cpu, ExecBackend::Auto, "model", sample);
+    auto hit = laptop::tune(cpu, ExecBackend::Auto, "model", sample);
     assert(hit.cached && !hit.probes && hit.prefill.threads == 2);
-    assert(!tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
+    assert(!laptop::tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
     cpu.workers = 1;
-    auto changed = tune(cpu, ExecBackend::Auto, "new-model", sample);
+    auto changed = laptop::tune(cpu, ExecBackend::Auto, "new-model", sample);
     assert(!changed.cached && changed.prefill.threads == 1);
     cpu.affinity = "2";
-    assert(!tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
+    assert(!laptop::tune(cpu, ExecBackend::Auto, "new-model", sample).cached);
 
     CpuLimits uneven{4, 4, "0,1,2,4", false, 3};
     // Shared L2 is a hint. All four workers can win prefill even if
@@ -77,7 +77,7 @@ int main() {
     assert(!sched_getaffinity(0, sizeof(original), &original));
 #endif
     int probes[2][5]{};
-    auto shared = tune(uneven, ExecBackend::Scalar, "shared", [&](Choice c, bool prefill) {
+    auto shared = laptop::tune(uneven, ExecBackend::Scalar, "shared", [&](Choice c, bool prefill) {
         assert(c.threads <= 4 && c.backend == ExecBackend::Scalar);
         const int index = ++probes[prefill][c.threads];
         const bool winner = c.threads == (prefill ? 4 : 3);
@@ -95,7 +95,7 @@ int main() {
     // An entire early round may stall. Both placements of the best
     // prefill candidate start out slow, then consistently beat the rest.
     int visits = 0;
-    auto delayed = tune(uneven, ExecBackend::Scalar, "delayed", [&](Choice c, bool prefill) {
+    auto delayed = laptop::tune(uneven, ExecBackend::Scalar, "delayed", [&](Choice c, bool prefill) {
         const bool contender = prefill && c.threads == 3;
         const int ms = contender ? (++visits <= 8 ? 8 : 1) : 4;
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
@@ -105,7 +105,7 @@ int main() {
     // Uniform masks used to prune after just two visits. Reproduce two
     // stalled prefill visits without making decode prefer the larger team.
     int wide_calls = 0;
-    auto uniform = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "uniform", [&](Choice c, bool prefill) {
+    auto uniform = laptop::tune({2, 2, "0,2", false}, ExecBackend::Scalar, "uniform", [&](Choice c, bool prefill) {
         int ms = 3;
         if (c.threads == 2) ms = prefill && ++wide_calls > 8 ? 1 : 7;
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
@@ -115,7 +115,7 @@ int main() {
     // Rank the eventual winner below four alternatives on the first visit.
     // Include one worker per cache to put five counts in the same screen.
     int full_calls = 0;
-    auto screened = tune({5, 5, "synthetic", false, 3}, ExecBackend::Scalar, "screen", [&](Choice c, bool prefill) {
+    auto screened = laptop::tune({5, 5, "synthetic", false, 3}, ExecBackend::Scalar, "screen", [&](Choice c, bool prefill) {
         int ms = 3;
         if (c.threads == 5) ms = prefill && ++full_calls > 4 ? 1 : 8;
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
@@ -123,7 +123,7 @@ int main() {
     assert(full_calls >= 16 && screened.prefill.threads == 5 && screened.decode.threads < 5);
 
     // Extra confirmation must not force a wide team past saturation.
-    auto saturated = tune(uneven, ExecBackend::Scalar, "saturated", [](Choice c, bool) {
+    auto saturated = laptop::tune(uneven, ExecBackend::Scalar, "saturated", [](Choice c, bool) {
         std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == 2 ? 1 : 4));
     });
     assert(saturated.prefill.threads == 2 && saturated.decode.threads == 2);
@@ -131,7 +131,7 @@ int main() {
     // A small probe lead is insufficient to justify sharing the last
     // private cache for decode. A substantial speedup must still win.
     for (bool decisive : {false, true}) {
-        auto placement = tune(uneven, ExecBackend::Scalar, decisive ? "gain" : "near",
+        auto placement = laptop::tune(uneven, ExecBackend::Scalar, decisive ? "gain" : "near",
                               [&](Choice c, bool prefill) {
             int us = 4500;
             if (c.threads == 3) us = 2100;
@@ -144,7 +144,7 @@ int main() {
 
     // Three workers win the isolated projection by more than the tie
     // margin. Four win once the missing parallel work is accounted for.
-    auto sequence = tune(uneven, ExecBackend::Scalar, "sequence", [](Choice c, bool prefill) {
+    auto sequence = laptop::tune(uneven, ExecBackend::Scalar, "sequence", [](Choice c, bool prefill) {
         const int us[] = {0, 8000, 5100, 3000, 3600};
         const int decode = c.threads == 2 ? 1000 : 3000;
         std::this_thread::sleep_for(std::chrono::microseconds(prefill ? us[c.threads] : decode));
@@ -152,13 +152,13 @@ int main() {
     assert(sequence.prefill.threads == 4 && sequence.decode.threads == 2);
 
     // A machine without measured speedup must be allowed to stay serial.
-    auto serial = tune(uneven, ExecBackend::Scalar, "no-scaling", [](Choice c, bool) {
+    auto serial = laptop::tune(uneven, ExecBackend::Scalar, "no-scaling", [](Choice c, bool) {
         std::this_thread::sleep_for(std::chrono::microseconds(c.threads == 1 ? 1500 : 2200));
     });
     assert(serial.prefill.threads == 1 && serial.decode.threads == 1);
 
     // A vector-free two-core process still needs independent thread tuning.
-    auto scalar = tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
+    auto scalar = laptop::tune({2, 2, "0,2", false}, ExecBackend::Scalar, "scalar", [](Choice c, bool) {
         assert(c.backend == ExecBackend::Scalar);
         std::this_thread::sleep_for(std::chrono::milliseconds(c.threads == 2 ? 2 : 4));
     });

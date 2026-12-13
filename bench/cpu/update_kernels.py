@@ -247,7 +247,9 @@ class UpdateKernels:
     def backward_mm(self, a, b):
         # As for forward, fall back on a different BLAS accumulation order.
         key = (a.shape, b.shape, a.stride(), b.stride(), torch.get_num_threads())
-        if key in self.disabled:
+        # The learned read needs dL/dinput through QKV. Its reduction
+        # width (2304) is outside the W10 kernel's supported set.
+        if key in self.disabled or a.size(1) == 2304:
             return a @ b
         result = self.mm(a, b)
         if key not in self.verified:

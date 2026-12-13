@@ -54,11 +54,20 @@ def check(store, expected):
         np.testing.assert_array_equal(state[key], expected[key], err_msg=key)
 
 
+def _w13_state(store):
+    """Keep the original receipt-free sw9-1-u64 fixture after the format upgrade."""
+    state = store.state()
+    for name in ("flags", "start_cursor", "phase", "mode", "original"):
+        del state[name]
+    state["schema"] = np.array("sw9-1-u64")
+    return state
+
+
 def _clock_snapshot(store, step, *, legacy=False, **overrides):
     """Seed a valid all-fresh cursor near a boundary without millions of updates."""
-    state = store.state()
+    state = _w13_state(store)
     dtype = np.int64 if legacy else np.uint64
-    state.update(schema=np.array("sw9-1" if legacy else us.SCHEMA),
+    state.update(schema=np.array("sw9-1" if legacy else "sw9-1-u64"),
                  step=np.array(step, dtype), cursor=np.array(step * 128, dtype),
                  replay=np.array(0, dtype), source=np.array(us._sha(DATA)))
     for i in range(45, 48):
@@ -98,14 +107,15 @@ def test_verified_legacy_migration_retains_original(factory, step, monkeypatch):
     store = factory()
     old = _clock_snapshot(store, step, legacy=True)
     original = (store.folder / (old + ".npz")).read_bytes()
-    store.rollback(old)
+    publication = store.rollback(old)
     store = factory()
+    assert store.head == publication != old and store.restored_from == old
     if step % 8:
         with pytest.raises(ValueError, match="wrong stream"):
             store.advance(OTHER)
         with pytest.raises(ValueError, match="no new updates"):
             store.save()
-        assert factory().head == old
+        assert factory().head == publication
     store.advance(DATA)
     new = store.save()
     assert new != old and (store.folder / (old + ".npz")).read_bytes() == original
@@ -257,9 +267,14 @@ def test_reject_hash_corruption_and_recover_base(factory):
     with pytest.raises(ValueError, match="hash"):
         factory()
     recovered = factory(rollback_to=current)
-    assert recovered.head == current
-    assert recovered.rollback() == us.BASE
-    assert factory().head == us.BASE
+    assert recovered.head not in (first, current)
+    assert recovered.restored_from == current and recovered.sequence == 3
+    check(recovered, store.state())
+    publication = recovered.rollback()
+    restarted = factory()
+    assert restarted.head == publication != us.BASE
+    assert restarted.restored_from == us.BASE and restarted.sequence == 4
+    check(restarted, restarted._base)
 
 
 @pytest.mark.parametrize("field,value", [
@@ -270,7 +285,7 @@ def test_reject_hash_corruption_and_recover_base(factory):
 def test_reject_incompatible_state_even_with_recomputed_hash(factory, field, value):
     s = factory()
     s.advance(DATA)
-    state = s.state()
+    state = _w13_state(s)
     state[field][...] = value
     buf = io.BytesIO()
     np.savez(buf, **state, parent=s.head)
@@ -290,8 +305,11 @@ def test_pruning_preserves_new_head_and_recent_history(factory, monkeypatch):
         s.advance(DATA)
         keys.append(s.save())
     assert {p.stem for p in s.folder.glob("*.npz")} == set(keys[-2:])
-    s.rollback(keys[-2])
-    assert factory().head == keys[-2]
+    publication = s.rollback(keys[-2])
+    reopened = factory()
+    assert reopened.head == publication and publication not in keys
+    assert reopened.restored_from == keys[-2] and reopened.parent == keys[-1]
+    assert {p.stem for p in s.folder.glob("*.npz")} == {publication, keys[-1]}
 
 
 def _interrupt(store, stage):
@@ -340,7 +358,17 @@ def _crash_matrix(tmp_path):
         reader.reload()
         assert (reader.head == old) == (stage < 8)
         check(reader, before if stage < 8 else after)
-        reader.rollback(old)
+        assert reader.sequence == s.sequence + int(stage >= 8)
+        # Rollback now publishes a new parent. Restage the same interval
+        # against that parent so the next cut exercises a real save.
+        parent = reader.head
+        previous = old
+        old = reader.rollback(previous)
+        assert old not in (previous, parent) and reader.restored_from == previous
+        check(reader, before)
+        assert s.reload() == old
+        s.advance(OTHER)
+        check(s, after)
     assert not list(s.folder.glob(".pending-*"))
 
 

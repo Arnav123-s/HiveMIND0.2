@@ -16,7 +16,7 @@ sys.path.insert(0, str(CPU))
 
 from checkpoint_inputs import p3b_inputs
 from portable import peak_rss_bytes
-from standalone import DEFAULT_CAP, Standalone, limit_process
+from standalone import Standalone, limit_process
 
 
 def arguments(argv):
@@ -37,7 +37,7 @@ def arguments(argv):
         cmd.add_argument("--store", type=Path, default=ROOT / ".laptop-state",
                          help="private checkpoint directory, reopened on every launch")
         cmd.add_argument("--threads", type=int, default=0, help="0 uses the built-in tuner")
-        cmd.add_argument("--ram-cap-bytes", type=int, default=DEFAULT_CAP)
+        cmd.add_argument("--ram-cap-bytes", type=int, help="lower the resident memory limit")
         if name in ("adapt", "deep-adapt"):
             cmd.add_argument("file", type=Path, help="local training data, at least 1,025 bytes")
             cmd.add_argument("--offset", type=int, default=0, help="starting byte in the file")
@@ -54,9 +54,9 @@ def arguments(argv):
     return args
 
 
-def banner(plan, mode, update):
-    kind = {"win32": "private commit", "darwin": "RSS checks"}.get(sys.platform, "address space")
-    print(f"{mode} | RAM cap {plan['cap_bytes']:,} bytes ({kind}) | "
+def banner(plan, mode, update, rss_cap):
+    kind = "RSS and private commit" if sys.platform == "win32" else "RSS"
+    print(f"{mode} | worker {rss_cap:,} bytes ({kind}) | native cap {plan['cap_bytes']:,} bytes | "
           f"prefill {plan['prefill_backend']} / {plan['prefill_threads']} threads | "
           f"decode {plan['decode_backend']} / {plan['decode_threads']} threads | "
           f"update {update}", file=sys.stderr, flush=True)
@@ -74,22 +74,14 @@ def qualify(export, out):
         row = json.loads(line)
         if row["phase"] == "base":
             result = row["result"]
-            banner(result["plan"], row["mode"], result["update_backend"])
+            banner(result["plan"], row["mode"], result["update_backend"], result["rss_cap_bytes"])
 
 
 def complete(machine, prompt, count):
     """Greedy continuation using the existing prefill and KV-cache API."""
     if not 1 <= len(prompt) <= 512:
         raise ValueError("enter 1..512 bytes of UTF-8 text")
-    logits = machine.infer(prompt)[-1]
-    answer = bytearray()
-    for i in range(min(count, 513 - len(prompt))):
-        if i:
-            logits = machine.engine.forward_step(answer[-1], len(prompt) + i - 1)
-        answer.append(int(logits.argmax()))
-        if answer[-1] == 10:
-            break
-    return bytes(answer)
+    return machine.generate(prompt, min(count, 513 - len(prompt)), stop_byte=10)
 
 
 def chat(machine, prompt, count):
@@ -125,17 +117,15 @@ def bench(machine, export):
     start = perf_counter()
     logits = machine.infer(data)
     middle = perf_counter()
-    digest = hashlib.sha256()
-    for i, token in enumerate(data[:64]):
-        digest.update(machine.engine.forward_step(token, i))
+    cached = machine.decode(data[:64])
     end = perf_counter()
-    if digest.digest() != hashlib.sha256(logits[:64]).digest():
+    if hashlib.sha256(cached).digest() != hashlib.sha256(logits[:64]).digest():
         raise RuntimeError("cached decode disagrees with prefill")
     return dict(prefill_bytes_s=512 / (middle - start), decode_bytes_s=64 / (end - middle),
                 logits_sha256=hashlib.sha256(logits).hexdigest(), peak_rss_bytes=peak_rss_bytes())
 
 
-def learn(machine, data):
+def learn(machine, data, *, deep=False):
     # Both stores publish only verified checkpoints. Defer Ctrl-C until the entire
     # window is durable so the very next launch can resume at that boundary.
     interrupted = False
@@ -146,7 +136,8 @@ def learn(machine, data):
 
     previous = signal.signal(signal.SIGINT, stop)
     try:
-        losses = machine.learn(data)
+        # Each explicit adapt command starts a separate file window.
+        losses = machine.learn(data) if deep else machine.learn(data, file_boundary=True)
     finally:
         signal.signal(signal.SIGINT, previous)
     if interrupted:
@@ -175,20 +166,26 @@ def run(args):
             data = stream.read(1025)
         if len(data) != 1025:
             raise ValueError("need 1,025 training bytes at the requested offset")
-    cap = limit_process(args.ram_cap_bytes)
+    cap = limit_process(args.ram_cap_bytes, deep_adapt=deep)
     with Standalone(export, folder, threads=args.threads, cap_bytes=cap, deep_adapt=deep) as machine:
-        store = machine.attach()
         mode = "deep-adapt" if deep else "default"
-        banner(machine.engine.plan, mode, store.update.kernels.backend)
-        print(f"Opened step {store.step} at {store.head}", file=sys.stderr, flush=True)
+        if args.command in ("chat", "bench"):
+            # Load the overlay before timing a prefill. The default inference
+            # process does not allocate the FP32 trainer.
+            status = machine.prepare_inference()
+        else:
+            machine.attach()
+            status = machine.status()
+        banner(machine.engine.plan, mode, machine.engine.plan["training_backend"], machine.cap_bytes)
+        print(f"Opened step {status['step']} at {status['head']}", file=sys.stderr, flush=True)
         if args.command == "chat":
             return chat(machine, args.prompt, args.bytes)
         if args.command == "bench":
             result = bench(machine, export)
         else:
             print("Learning one window. Ctrl-C will stop after checkpoint save.", file=sys.stderr)
-            result = learn(machine, data)
-        result.update(mode=mode, step=store.step, cursor=store.cursor, head=store.head)
+            result = learn(machine, data, deep=deep)
+        result.update(machine.status(), mode=mode)
         print(json.dumps(result, allow_nan=False))
 
 

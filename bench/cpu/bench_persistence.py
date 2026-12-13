@@ -161,7 +161,9 @@ def identity(store):
     for k, v in sorted(store.state().items()):
         digest.update(k.encode())
         digest.update(v.tobytes())
-    return dict(key=store.head, step=store.step, byte_cursor=store.cursor,
+    # The model identity of a rollback is the restored version. Its new
+    # publication and sequence are verified independently in checkout().
+    return dict(key=store.state_key, step=store.step, byte_cursor=store.cursor,
                 state_sha256=digest.hexdigest(),
                 installed_sha256=bench.digest(q.weight for q in store.update.layers))
 
@@ -193,7 +195,7 @@ def engine_probe(engine, tokens):
                 packed_probe_bpb=bench.score(actual, probe)/(63*math.log(2)))
 
 
-def session(directory, scratch, threads, row, *, machine=None):
+def session(directory, scratch, threads, row, replay=False, *, machine=None):
     """One continuous load-through-durable-save interval, then offline scoring."""
     cpu = snapshot()
     started = now()
@@ -203,7 +205,9 @@ def session(directory, scratch, threads, row, *, machine=None):
     before = identity(store)
     incoming = {k: p.detach().clone() for k, p in device.overlay(store.update).items()}
     ready = now()
-    losses = store.advance(raw[:1025])
+    # Every row is an independent, pinned file. Only this boundary drops
+    # unused input from the previous file, preserving moments and reservoir.
+    losses = store.advance(raw[:1025], replay=replay, file_boundary=True)
     trained = now()
     store.save()
     end = now()
@@ -239,20 +243,32 @@ def session(directory, scratch, threads, row, *, machine=None):
 def checkout(directory, scratch, threads, target=None, *, machine=None):
     """Exercise both engines on a retained version, then independently reopen HEAD."""
     files, manifest, tokens, _ = bench.inputs(directory)
+    def publication(store, prior):
+        if target is not None and (store.head in (target, prior[0]) or
+                                   store.parent != prior[0] or store.restored_from != target or
+                                   store.sequence != prior[1] + 1):
+            raise ValueError("rollback did not create a new publication")
+        return dict(head=store.head, sequence=store.sequence, parent=store.parent,
+                    restored_from=store.restored_from)
+
     if machine:
         store = machine.attach()
+        prior = store.head, store.sequence
         if target is not None:
             engine_probe(machine.engine, tokens)
             machine.rollback(target)
-        return dict(**identity(store), **held_score(store.model, tokens, scratch, update=store.update),
+        return dict(**identity(store), publication=publication(store, prior),
+                    **held_score(store.model, tokens, scratch, update=store.update),
                     **engine_probe(machine.engine, tokens))
     with bench.packed(files, manifest, threads) as engine:
         store = UpdateStore(directory, scratch / "store", engine=engine)
         probe = tokens[:1]
+        prior = store.head, store.sequence
         if target is not None:
             engine(probe)  # warm the old engine before changing versions
             store.rollback(target)
         result = identity(store)
+        result["publication"] = publication(store, prior)
         result.update(held_score(store.model, tokens, scratch, update=store.update))
         actual = torch.from_numpy(engine(probe))
         with torch.no_grad():
@@ -271,7 +287,8 @@ def readme(directory, scratch, threads, arm, offset, stop=8, *, machine=None):
         raise ValueError("wrong README")
     store = machine.attach() if machine else UpdateStore(directory, scratch / arm)
     before = bench.local_bpb(store.model, text, offset)
-    losses = store.advance(text[offset:offset+1025], replay=arm != "fresh", stop=stop)
+    losses = store.advance(text[offset:offset+1025], replay=arm != "fresh", stop=stop,
+                           file_boundary=not store.step % 8)
     store.save()
     scores = [bench.local_bpb(store.model, text, o) for _, o in bench.WINDOWS]
     with torch.no_grad():
@@ -321,7 +338,13 @@ def horizon(drifts, gains):
     return summary, gates
 
 
-def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, standalone=False, source_tree=ROOT):
+def cursor(n, replay):
+    """Use n=i before reading and n=i+1 after saving, with i zero-based."""
+    return 1024 + (n - 1) * 768 if replay and n else n * 1024
+
+
+def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, standalone=False,
+           source_tree=ROOT, replay=False):
     peaks = []
     def call(job, *args):
         cmd = [sys.executable, str(Path(__file__).resolve()), str(directory), str(scratch),
@@ -375,10 +398,10 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
 
     prev = base
     for i, row in enumerate(sources, 1):
-        result = call("session", row)
+        result = call("session", row, replay)
         reloads.append(compare(prev, result["before"]))
         prev = result["after"]
-        if (prev["step"] != i * 8 or prev["byte_cursor"] != i * 1024
+        if (prev["step"] != i * 8 or prev["byte_cursor"] != cursor(i, replay)
                 or result["flips"] or len(result["losses"]) != 8):
             raise ValueError("not a continuous eight-update run")
         drift = prev["held_bpb"] - base["held_bpb"]
@@ -402,6 +425,8 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
         expected = base if not index else rows[index-1]["after"]
         restored = call("checkout", expected["key"])
         reopened = call("checkout")
+        if restored["publication"] != reopened["publication"]:
+            raise ValueError("rollback receipt changed on cold restart")
         rollbacks.append(dict(session=index, restored=restored, reopened=reopened,
                               swap=compare(expected, restored), restart=compare(expected, reopened),
                               packed_exact=restored["packed_logits_sha256"] == reopened["packed_logits_sha256"]
@@ -434,10 +459,10 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                  step_four=all(legacy["exact_restart"].values()),
                  p3b=abs(reference-base["held_bpb"]) <= .0005,
                  **learning,
-                 wall=within_time, rss=within_ram, disk=size <= 1_000_000_000 if allocation_known else None)
+                 wall=within_time, rss=within_ram, disk=size <= 50_000_000 if allocation_known else None)
     if standalone:
         gates.update(simd=all(r["update_backend"] in ("avx512", "avx2", "neon") for r in rows),
-                     cap=all(0 < r["engine"]["cap_bytes"] <= 9_500_000_000 and
+                     cap=all(0 < r["engine"]["cap_bytes"] <= 2_000_000_000 and
                              r["address_space_limit"] is not None and
                              r["address_space_limit"] <= 9_500_000_000 for r in rows))
     machine = hardware()
@@ -451,7 +476,7 @@ def verify(directory, output, scratch, threads, *, prepared=None, sessions=25, s
                   runtime=dict(torch=torch.__version__, numpy=np.__version__, python=sys.version.split()[0],
                                wait_policy=os.environ.get("OMP_WAIT_POLICY"),
                                mkl_cbwr=os.environ.get("MKL_CBWR")),
-                  standalone=standalone, sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
+                  standalone=standalone, replay=replay, sessions=len(rows), reload_max_bpb_gap=reload_gap, rollback_max_bpb_gap=rollback_gap,
                   p3b_bpb=base["held_bpb"], p3b_export_bpb=reference, final_bpb=final["held_bpb"],
                   **trajectory, slowest_session=times.index(max(times)) + 1,
                   last_ten_strictly_increasing=all(x < y for x,y in zip(drifts[-10:-1], drifts[-9:])),
@@ -470,6 +495,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--sessions", type=int, choices=(25, 100), default=25)
+    parser.add_argument("--replay", action="store_true",
+                        help="after session one, replace the last two windows with reservoir draws")
     parser.add_argument("--standalone", action="store_true",
                         help="use Engine B with SIMD persistence and the 1.5 s cycle gate")
     parser.add_argument("--source-tree", type=Path, default=ROOT,
@@ -498,7 +525,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
         result = verify(args.export, args.output, Path(tmp), args.threads, sessions=args.sessions,
-                        standalone=args.standalone, source_tree=args.source_tree)
+                        standalone=args.standalone, source_tree=args.source_tree, replay=args.replay)
     print(json.dumps(result, indent=2))
     return 0 if result["verdict"] == "KEEP" else 1
 

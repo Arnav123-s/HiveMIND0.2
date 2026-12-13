@@ -74,8 +74,12 @@ class _CPUAdamW:
                 m, v = state["exp_avg"], state["exp_avg_sq"]
                 m.lerp_(p.grad, 1 - b1)
                 v.mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
-                denom = (v.sqrt() / (1 - b2**step)**0.5).add_(group["eps"])
-                p.addcdiv_(m, denom, value=-lr / (1 - b1**step))
+                # At the locked betas (<= .99) the correction is exactly
+                # one in double precision by 8192. Keep big clocks integral.
+                fix1 = 1 - b1**step if step < 8192 or b1 > .99 else 1.
+                fix2 = 1 - b2**step if step < 8192 or b2 > .99 else 1.
+                denom = (v.sqrt() / fix2**0.5).add_(group["eps"])
+                p.addcdiv_(m, denom, value=-lr / fix1)
 
 
 class LastBlock(train.BiVote):
@@ -243,6 +247,9 @@ class AnchoredLastBlock(LastBlock):
                 rms = (a - a_base).square().mean().sqrt()
                 if rms > radius:
                     a.copy_(torch.lerp(a_base, a, radius / rms))
+                    # A rounded lerp can land one ULP outside the allowed ball.
+                    if getattr(self, "strict_radius", False) and (a-a_base).square().mean().sqrt() > radius:
+                        a.copy_(torch.lerp(a_base, a, 1. - 16 * torch.finfo(a.dtype).eps))
             b.copy_(b_base - p * (a - a_base)).clamp_(min=-2*a, max=a)
         self.install()
 
@@ -538,6 +545,8 @@ def adapt_window(model, update, x, y, *, prefix=None, rope=None):
     if prefix is None:
         loss, _, update.margin_scale = train.chunked_margin_gated_loss(model, x, y)
     else:
+        if getattr(model, "read_head", None) is not None:
+            prefix = prefix + model.read_head(x)
         hidden = model.lnf(model.blocks[-1](prefix, rope, project=update.kernels.project))
         loss, _, update.margin_scale = train.margin_loss_from_hidden(model, hidden, y)
     value = loss.item()

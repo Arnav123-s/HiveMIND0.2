@@ -1,0 +1,311 @@
+{
+  "adjacent": {
+    "pass": 126,
+    "skipped": 2
+  },
+  "base": "1e560f97c594e63ebd93582db350ea897ac914d1",
+  "blueprint_sha256": "75063ee52806b5b80b4c73fc41381d84b80756a343af0b62ba57ec56f26dc175",
+  "cases": {
+    "crash": {
+      "pass": 4
+    },
+    "full-final": {
+      "pass": 6
+    },
+    "history": {
+      "pass": 4
+    },
+    "k26cli": {
+      "pass": 4
+    },
+    "target-final": {
+      "pass": 108,
+      "skipped": 2
+    }
+  },
+  "checks": "479453d1cb3a465c97aa1804c8b323bb0fdec58e",
+  "cli_children_peak_bytes": 517488640,
+  "contract": {
+    "base": {
+      "failure": 51,
+      "pass": 123
+    },
+    "failures": [
+      "tests.test_blueprint-v2_contract.TestD03Boundary::test_empty_directory_native_startup",
+      "tests.test_blueprint-v2_contract.TestD06Durability::test_rollback_is_a_new_publication"
+    ],
+    "focused_passed": 27,
+    "negative_passed": 93,
+    "runtime": {
+      "failure": 2,
+      "pass": 172
+    },
+    "timed_peak_bytes": 1086455808
+  },
+  "fixture": "Synthetic P3b geometry. No trained weights.",
+  "full_lifecycle_and_steps_peak_bytes": 827072512,
+  "hardware": "AMD EPYC 9V74, 4 CPU quota, 0 GPU",
+  "k20c": "4d2fed6e4c377582adba652256af1a11f05d1c39",
+  "k24": "bf153b2552d6282e439ae48e2b4d1d8ddeb0ca11",
+  "k26": {
+    "pass": 59
+  },
+  "l3": "f3ac745998285b585dd40aff1c23ecc88f038f36",
+  "l3_sha256": "31dc07c96e171c0dd527dcbe1c0c9e67b14a8b78afce6463c72931b860df5ce4",
+  "native": {
+    "concurrent": "test_device_plan.cpp:38 assertion failed",
+    "initial": "pass",
+    "isolated_final": "pass",
+    "isolated_first": "same timing assertion failed"
+  },
+  "parity": {
+    "dense_auto": {
+      "identical_updates": 32,
+      "peak_bytes": 802832384
+    },
+    "mode_names": [
+      "Both off",
+      "K20c",
+      "K24",
+      "Both on"
+    ],
+    "modes": [
+      {
+        "base": "11ba895c7555ebdf73ce760524d9e1fdefcc3baff005e2c2bb066ea4bc0f6fcc",
+        "learned": "cb7e8a553c9b8e5845e8cfa12103b0d651f14fe68a233ceae32899b9ae927a79",
+        "losses": [
+          5.802824020385742,
+          6.016207218170166,
+          6.046113014221191,
+          5.91815185546875,
+          6.0445356369018555,
+          5.994475364685059,
+          6.003750324249268,
+          5.847530364990234
+        ],
+        "mask": 0,
+        "peak_bytes": 764100608,
+        "snapshot_bytes": 136810,
+        "state": "d2bfdf3a387bfc48ec53b552e2fdff25dc4f9f0b9ccc4372c2fd98030836c5ce"
+      },
+      {
+        "base": "5a844ec7a08e6085e1522dfb2f21a03f2ec120618d74ccf8fa83deb566ce5a5c",
+        "learned": "8a6b49d1a4c1dc270010810b8be9b8f1237f8451ab703ef0808f6a21901ffaba",
+        "losses": [
+          5.820762634277344,
+          6.062521457672119,
+          6.044491767883301,
+          5.927915573120117,
+          6.067359447479248,
+          5.992877006530762,
+          5.996913909912109,
+          5.862683296203613
+        ],
+        "mask": 1,
+        "peak_bytes": 776175616,
+        "snapshot_bytes": 188268,
+        "state": "080b4e3413e7c20deb6aa4b8a3053b31fc6b4df773172694759cf4603f37a81a"
+      },
+      {
+        "base": "11ba895c7555ebdf73ce760524d9e1fdefcc3baff005e2c2bb066ea4bc0f6fcc",
+        "learned": "cb7e8a553c9b8e5845e8cfa12103b0d651f14fe68a233ceae32899b9ae927a79",
+        "losses": [
+          5.802824020385742,
+          6.016207218170166,
+          6.046113014221191,
+          5.91815185546875,
+          6.0445356369018555,
+          5.994475364685059,
+          6.003750324249268,
+          5.847530364990234
+        ],
+        "mask": 2,
+        "peak_bytes": 802865152,
+        "snapshot_bytes": 188176,
+        "state": "246deb86b9c21d679675cff52b5365ee323ea94021871126c4acff26e0209e8f"
+      },
+      {
+        "base": "5a844ec7a08e6085e1522dfb2f21a03f2ec120618d74ccf8fa83deb566ce5a5c",
+        "learned": "8a6b49d1a4c1dc270010810b8be9b8f1237f8451ab703ef0808f6a21901ffaba",
+        "losses": [
+          5.820762634277344,
+          6.062521457672119,
+          6.044491767883301,
+          5.927915573120117,
+          6.067359447479248,
+          5.992877006530762,
+          5.996913909912109,
+          5.862683296203613
+        ],
+        "mask": 3,
+        "peak_bytes": 827072512,
+        "snapshot_bytes": 239634,
+        "state": "b4e9b4867ab9694da2fa7d9d13f5e72ac23657f1b487e4e22f9e1ff66bd951b4"
+      }
+    ],
+    "pinned_sources": [
+      "K20c read and projection gradient exact at lengths 1, 64, 128, 512",
+      "K24 bits, counters, governor and both RNGs exact for 64 steps and 205 crossings"
+    ],
+    "strict_bare_against_w13": {
+      "base512": "e7a0e5c659e33d716e2eebc6a7b74efe7eec8508cbd85be85bd2ca26e478eb28",
+      "base64": "11ba895c7555ebdf73ce760524d9e1fdefcc3baff005e2c2bb066ea4bc0f6fcc",
+      "learned512": "0080a15c66e079aa22664855c6176510d049ef30a761cbc3bfbfcb47723d1567",
+      "learned64": "cb7e8a553c9b8e5845e8cfa12103b0d651f14fe68a233ceae32899b9ae927a79",
+      "losses": [
+        5.802824020385742,
+        6.016207218170166,
+        6.046113014221191,
+        5.91815185546875,
+        6.0445356369018555,
+        5.994475364685059,
+        6.003750324249268,
+        5.847530364990234
+      ],
+      "replay": [
+        6.112955093383789,
+        6.074586868286133,
+        6.167666912078857,
+        6.041409969329834,
+        5.940455436706543,
+        5.96562385559082,
+        5.880328178405762,
+        5.977479934692383
+      ],
+      "replay512": "bddd2f52696095bad87198c91f8739181e30e3390805342c48a25ab653732ac0",
+      "replay64": "0d22f69ca828702d83cb745a100d9f91413bde3d1738b37dc2c73b3a725da4ae",
+      "rollback512": "e7a0e5c659e33d716e2eebc6a7b74efe7eec8508cbd85be85bd2ca26e478eb28",
+      "rollback64": "11ba895c7555ebdf73ce760524d9e1fdefcc3baff005e2c2bb066ea4bc0f6fcc",
+      "state0": "778dbb74122b27b1f9b41a14cfaaeaf75b15475bc4910fead09e43995fbc0dd3",
+      "state1": "fac363f3713a900ea2349b7c6127f05bf4ff4c6a2a142cd18b64b0b5367fa1cb",
+      "state10": "dac7fdee123affa68b9bd317508624cacac4fee90717c254d2179f7ea1823567",
+      "state11": "ba07ca98eddf8d34288c2d6fa6489462b96bcc6d3572189de23ed83047ac9e41",
+      "state12": "1c139cc9064b9e135cac889754d0ff7a986ca8e88369c44dbe465c534da98acc",
+      "state13": "5083f7e3ca6aa1ecc70ea3b68008bdffe24f0963db86d4b161846df7f2d05264",
+      "state14": "b593b17d5c3c5fc86444b592ded9e1a1e633436cc9dada61f41898b493fc4d47",
+      "state15": "9881607754706f68b50de335b6579f614eb8bc30ceaf654c567eede2cfb6d282",
+      "state16": "f597d5db50f5b48abcb9b805e55b0ab6fa1637a03f23391c440a8b489ac5d519",
+      "state2": "ade310bcfeaceb2bcafe9d322fea76aa0830baae18e383814572ea89b42385f2",
+      "state3": "492109b26c5680cc6a4b6ac29c98e524bb3b3c3d7f53ea4429dee45a8a424e7d",
+      "state4": "3b18590332b94d62af008811ea27fcdce0bf5a1f40dc35f4f2c0212fdc9977ae",
+      "state5": "4f7caa4d835e15886425ea33d5c3545b74d0faf2d632666feecef851e32e6424",
+      "state6": "ffe9879d63b4c39e9f62f121abc9c04446a35c61d8ebcfadcd7c6ba744f172e8",
+      "state7": "7f9d09393b57f72558b468bc2c47599248287bdec8929e2e11a9c9dd8c5904a8",
+      "state8": "ca9ea76d609611e83c9894245e09da92800e01dc832b1c2d75dfa562bde8325d",
+      "state9": "db22137e68c5cc8b887f93a871304d32b3c52b6d38df36f1ce763d24f192336c"
+    },
+    "trace_sha256": "e3a5132d207b66289e105f185cf3e2c82c8ee091fa272621653c25c1a96b9024"
+  },
+  "private_skips": [
+    "bench.cpu.test_standalone::test_native_budget_and_cache",
+    "bench.cpu.test_p3_engine::test_optional_full_payload"
+  ],
+  "repository_units": {
+    "base": {
+      "error": 4,
+      "failure": 83,
+      "pass": 1112,
+      "skipped": 21
+    },
+    "changed": {},
+    "collection_errors": [
+      "::tests.test_gate_split",
+      "::tests.test_hours",
+      "::tests.test_slice_deadline",
+      "::tests.test_talk_saved"
+    ],
+    "inherited_failures": [
+      "tests.test_binary_train::test_locked_trainer_matches_micro_lab_recal_golden[8-16-1-8-10-1601-f3b47b157d6238bc778f010d9e118b007b03d9921dc3dbe5aef0f29130958ee3]",
+      "tests.test_binary_train::test_locked_trainer_matches_micro_lab_recal_golden[64-16-1-8-10-107-df1a4dc463f6d215c725fc20aa9c1b6baba60be1311d382d79f79f2fdd3e6288]",
+      "tests.test_binary_train::test_margin_gate_off_matches_base_30_steps",
+      "tests.test_cells::test_splits_disjoint_and_labelled",
+      "tests.test_colab::test_the_notebook_is_offered_only_the_children_it_can_finish_a_different_one_each_generation",
+      "tests.test_colab::test_the_step_slice_0_orders_from_a_notebook_that_is_there_and_marks_the_cell",
+      "tests.test_colab::test_the_step_other_slices_stand_aside_once_the_order_exists",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[85-hash-off]",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[110-hash-off]",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[170-hash-off]",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[auto-cost-off]",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[auto-hash-observe]",
+      "tests.test_colab::test_explicit_cpu_trials_use_the_requested_clock_even_with_a_live_notebook[auto-hash-stop]",
+      "tests.test_colab::test_the_step_waits_the_window_then_trains_as_always_with_no_order_and_no_notebook",
+      "tests.test_colab::test_the_step_no_one_waits_for_a_notebook_not_seen_for_12_hours_nor_for_a_child_not_offered",
+      "tests.test_cpu_fieldwork::test_climate_forecasts_only_future_and_thermal_uses_fresh_reset",
+      "tests.test_exposure::test_tidal_observations_via_cli",
+      "tests.test_exposure::test_numeric_units_custom_columns_and_discontinuities",
+      "tests.test_exposure::test_timezone_offsets_compare_as_instants",
+      "tests.test_exposure::test_no_intervals_are_measurable",
+      "tests.test_exposure::test_decimal_intervals_at_gap_limit_and_large_finite_readings",
+      "tests.test_fresh_run::test_a_run_whose_body_is_still_the_branchs_goes_on",
+      "tests.test_fresh_run::test_a_run_queued_behind_a_generation_that_recorded_ends",
+      "tests.test_fresh_run::test_the_schedule_starts_nothing_while_the_line_runs",
+      "tests.test_fresh_run::test_a_scheduled_run_ends_when_the_line_ran_2_hours_ago",
+      "tests.test_fresh_run::test_the_schedule_restarts_a_line_that_stopped",
+      "tests.test_fresh_run::test_a_dispatched_run_ends_when_a_newer_line_run_is_queued",
+      "tests.test_fresh_run::test_a_dispatched_run_alone_goes_on",
+      "tests.test_fresh_run::test_a_trial_is_not_ended_by_a_newer_line_run",
+      "tests.test_fresh_run::test_every_later_job_waits_for_the_answer",
+      "tests.test_hive_cpu_learning::test_cell_messages_bind_the_code_to_task_sender_role_and_version",
+      "tests.test_knowledge::test_the_knowledge_holds_together_and_the_page_is_drawn_from_it",
+      "tests.test_lessons::test_t4_the_log_lesson_reads_the_file_and_its_rows_fit_a_32_bit_runner",
+      "tests.test_lessons::test_t4_module_and_search_lessons_fit_508_pieces_and_are_drawn_again_when_their_values_do_not",
+      "tests.test_lessons::test_t4_the_website_and_fact_lessons_fit_without_a_site",
+      "tests.test_measure::test_the_parts_graph_is_drawn_and_the_line_sits_four_seeds_with_three_lessons_a_kind",
+      "tests.test_practice_arms::test_the_shell_of_the_practice_job_gives_each_runner_its_arm",
+      "tests.test_release_store::test_the_workflow_reads_and_writes_cells_through_the_store",
+      "tests.test_slices::test_the_workflow_grows_each_child_on_its_slices_and_joins_them_before_the_trunk",
+      "tests.test_spawn::test_the_workflow_that_grows_the_hive_is_a_valid_file",
+      "tests.test_ternary_restart::test_the_runtime_kept_between_runs_is_keyed_by_the_cpus_instructions_not_its_name",
+      "tests.test_versus_pull::test_versus_flag_lists_accept_pull_and_reject_unknown_flags",
+      "tests.test_versus_pull::test_a_versus_trial_may_pass_orpo_and_the_line_stays_on_dpo",
+      "tests.test_workflow_shell::test_slices_are_joined_under_bash_e",
+      "tests.test_workflow_shell::test_a_whole_cell_is_taken_as_it_is",
+      "tests.test_workflow_shell::test_an_earlier_runs_cell_from_before_slices_is_taken_whole",
+      "tests.test_workflow_shell::test_nothing_grown_says_so_and_fails",
+      "tests.test_workflow_shell::test_a_failed_read_is_said_on_the_page_and_the_job_ends_red[read-the read failed in run 4242]",
+      "tests.test_workflow_shell::test_a_failed_read_is_said_on_the_page_and_the_job_ends_red[progress-the progress failed in run 4242]",
+      "tests.test_workflow_shell::test_a_failed_read_is_said_on_the_page_and_the_job_ends_red[read,failed-The read failed in run 4242; see the record job's log.]",
+      "tests.test_workflow_shell::test_when_all_is_drawn_the_last_step_is_green",
+      "tests.test_workflow_shell::test_a_record_lands_when_main_redrew_progress_after_checkout",
+      "tests.test_capped_run::test_the_train_step_runs_through_the_cap_inside_the_outer_timeout",
+      "tests.test_cycle::test_runs_on_the_real_repo",
+      "tests.test_held_exam::test_before_and_after_sit_it_in_the_gate_and_it_never_fails_a_seat",
+      "tests.test_held_exam::test_the_seat_step_runs_as_github_runs_it",
+      "tests.test_held_exam::test_every_held_out_kind_is_counted_the_program_kinds_too",
+      "tests.test_map::test_every_job_of_the_workflow_is_on_the_map",
+      "tests.test_map::test_every_needs_edge_is_drawn",
+      "tests.test_map::test_every_path_the_map_names_exists",
+      "tests.test_paired_gate::test_the_gate_sits_before_and_after_on_the_same_eight_seeds_for_a_growing_body",
+      "tests.test_paired_gate::test_the_record_does_not_restart_after_three_drops",
+      "tests.test_reads::test_the_record_job_writes_the_read_and_redraws_and_commits_it",
+      "tests.test_record_artifacts::test_the_record_reads_what_it_needs_by_paging_not_by_pattern",
+      "tests.test_record_said::test_the_record_job_adds_the_entry_and_draws_the_page",
+      "tests.test_record_said::test_the_schedule_is_not_on_grow_yml_where_it_takes_a_generation_number",
+      "tests.test_record_said::test_the_nightly_starts_nothing_while_a_run_is_in_progress_or_queued",
+      "tests.test_record_said::test_the_nightly_starts_nothing_when_the_line_ran_within_8_hours",
+      "tests.test_record_said::test_the_nightly_restarts_a_line_that_stopped",
+      "tests.test_record_said::test_the_nightly_stops_with_the_line",
+      "tests.test_rule_lab::test_population_history_survives_loss_of_all_correct_answers",
+      "tests.test_rules::test_the_researcher_judges_which_facts_answer_a_sub_question",
+      "tests.test_self_learning::test_every_child_reads_raw_data_and_answers_people_judged_and_dreams_try_twice",
+      "tests.test_speed_flags::test_the_workflow_and_the_record_accept_the_speed_flags[--packed-dna]",
+      "tests.test_speed_flags::test_the_workflow_and_the_record_accept_the_speed_flags[--train-batch 4]",
+      "tests.test_speed_flags::test_the_workflow_and_the_record_accept_the_speed_flags[--vocab-ce]",
+      "tests.test_speed_flags::test_the_workflow_and_the_record_accept_the_speed_flags[--packed-dna --vocab-ce]",
+      "tests.test_speed_flags::test_the_workflow_and_the_record_accept_the_speed_flags[--orpo --train-batch 2]",
+      "tests.test_study::test_the_flow_runs_a_generation_on_more_runners_with_the_same_work",
+      "tests.test_talk_exam::test_the_gate_sits_the_talk_exam_on_one_after_seat_and_the_record_keeps_it",
+      "tests.test_talk_smoke::test_the_gate_sends_them_on_the_second_seat_and_never_fails_it",
+      "tests.test_talk_smoke::test_the_record_commits_the_page_with_the_drawn_files",
+      "tests.test_talk_smoke::test_a_failed_page_never_fails_the_record"
+    ],
+    "new_passed": 41,
+    "runtime": {
+      "error": 4,
+      "failure": 83,
+      "pass": 1153,
+      "skipped": 21
+    }
+  },
+  "runtime": "0a95a7c249f65502b4beef10269ea9a57876e04a"
+}

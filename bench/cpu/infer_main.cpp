@@ -1,5 +1,8 @@
 #include "engine.h"
 #include "kernel.h"
+#ifdef HM_EMBED_P3B
+void load_embedded(BinaryTransformerEngine&, const EngineConfig&);
+#endif
 #include <algorithm>
 #include <chrono>
 #include <charconv>
@@ -597,11 +600,11 @@ int main(int argc, char** argv) {
 #endif
         std::string packed_path, scales_path, shared_path, expected_packed_sha256;
         std::string held_path, ref_tf_path, ref_gen_logits_path, ref_gen_tokens_path, json_out_path;
-        bool do_self_test = false;
+        bool do_self_test = false, v1_tuning = false, external = false;
         bool do_parity = false;
         bool do_bpb = false;
         bool do_bench = false, selected = false, plan_only = false;
-        std::uint64_t ram_cap = DEFAULT_RAM_CAP;
+        std::uint64_t ram_cap = EngineConfig{}.ram_cap_bytes;
         bool subset_sum = true;
         ExecBackend eval_backend = ExecBackend::Auto;
         int bitplanes = 16;
@@ -616,7 +619,9 @@ int main(int argc, char** argv) {
                 if (i + 1 >= argc) throw std::runtime_error("Missing value for " + arg);
                 return argv[++i];
             };
-            if (arg == "--self-test") do_self_test = true;
+            if (arg == "--packed" || arg == "--scales" || arg == "--shared") external = true;
+            if (arg == "--v1-tuning") v1_tuning = true;
+            else if (arg == "--self-test") do_self_test = true;
             else if (arg == "--parity") do_parity = true;
             else if (arg == "--eval-bpb") do_bpb = true;
             else if (arg == "--subset-sum") subset_sum = true;
@@ -685,7 +690,7 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        if (packed_path.empty() || scales_path.empty() || shared_path.empty()) {
+        if (external && (packed_path.empty() || scales_path.empty() || shared_path.empty())) {
             throw std::runtime_error("--packed, --scales, and --shared are required for engine runs");
         }
 
@@ -695,12 +700,21 @@ int main(int argc, char** argv) {
         cfg.ram_cap_bytes = ram_cap;
         cfg.backend = eval_backend;
         cfg.subset_sum = subset_sum;
+        cfg.v1_tuning = v1_tuning;
 
         Trial load, decode, prefill;
         if (selected) load.before.read();
         const auto t_load0 = std::chrono::steady_clock::now();
         BinaryTransformerEngine engine;
-        engine.load(packed_path, scales_path, shared_path, cfg);
+        if (external) {
+            engine.load(packed_path, scales_path, shared_path, cfg);
+        } else {
+#ifdef HM_EMBED_P3B
+            load_embedded(engine, cfg);
+#else
+            throw std::runtime_error("No embedded P3b image. Build with P3B set or supply --packed, --scales and --shared");
+#endif
+        }
         if (!expected_packed_sha256.empty() && engine.packed_sha256() != expected_packed_sha256) {
             throw std::runtime_error("Packed weights SHA-256 mismatch: got " + engine.packed_sha256() +
                                      ", expected " + expected_packed_sha256);

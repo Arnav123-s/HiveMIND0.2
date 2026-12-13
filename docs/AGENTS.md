@@ -389,3 +389,5 @@ generation is `g<n>`, named after the run that grew it. The agents' own model na
 
 - 2026-12-12 19:09 S: claim S-W21. Package standalone and S-R3 for laptops from c558b5c. Preserve dispatch policy and verify both P3b histories locally.
 - 2026-12-12 19:32 S: done S-W21. Linux and the x64 Windows DLL under Wine matched 32/32 P3b hashes. Default and deep reload and rollback errors were zero. All 26 added cases passed with no new full-suite failures. Owner device untouched.
+- 2026-12-12 21:04 UTC K: claim K26. Wire opt-in K20c and K24 to standalone from 1e560f9 and verify exact recovery, clock boundaries, CPU memory and unchanged L3 controls.
+- 2026-12-12 21:33 UTC K: K26 adapter checks filed. All 59 bounded CPU cases passed at 0a95a7c with checks through 479453d. Unmodified L3 passed 172/174. Hold deployment for native startup, legacy rollback and the frozen-bit limits on full K20c and K24. See [the return](../results/core-k26-l1v2-adapters/k26-adapters-return-2026-12-12.md).

@@ -24,7 +24,7 @@ def call(*cmd):
     subprocess.run(cmd, check=True)
 
 
-def build(verified):
+def build(verified, export=None):
     # Only the release archive ships prebuilt Windows files. Repository setups
     # build from source, even if stale DLLs exist from an earlier local build.
     files = {"bench/cpu/" + name for name in ("binary_engine.exe", "libengine_b.dll", "libhm_cpu.dll")}
@@ -35,7 +35,8 @@ def build(verified):
     cmake = BIN / ("cmake.exe" if WINDOWS else "cmake")
     ctest = BIN / ("ctest.exe" if WINDOWS else "ctest")
     with tempfile.TemporaryDirectory() as tmp:
-        call(cmake, "-S", CPU, "-B", tmp, "-DCMAKE_BUILD_TYPE=Release")
+        call(cmake, "-S", CPU, "-B", tmp, "-DCMAKE_BUILD_TYPE=Release",
+             f"-DP3B={export or ROOT / 'p3b'}", f"-DPython3_EXECUTABLE={PYTHON}")
         call(cmake, "--build", tmp, "--config", "Release", "--parallel", "4")
         call(ctest, "--test-dir", tmp, "-C", "Release", "--output-on-failure")
         call(cmake, "--install", tmp, "--config", "Release", "--prefix", CPU)
@@ -89,7 +90,7 @@ def main():
                  "msvc-runtime==14.51.36231")
     call(PYTHON, "-m", "pip", "install", "torch==2.15.0", "--index-url", TORCH_INDEX)
     call(PYTHON, "-m", "pip", "install", "numpy==2.3.5", "orjson==3.13.0", "psutil==7.2.2")
-    build(verified)
+    build(verified, args.export.resolve())
     call(PYTHON, "-c", f"import sys; sys.path.insert(0, {str(CPU)!r}); "
          "import torch; from engine_b import _library; from p3_engine import NativeLibrary; _library(); NativeLibrary()")
     print(f'Local setup complete. Run "{PYTHON}" "{ROOT / "hivemind_standalone.py"}" chat', flush=True)

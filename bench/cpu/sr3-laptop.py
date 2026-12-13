@@ -45,6 +45,7 @@ def cli_check(candidate, export, tmp, out):
     base = (P3B_HASHES, 0, 0)
     modes = {"default": [], "deep-adapt": ["--deep-adapt"]}
     heads = {}
+    publication = None
     rows = []
 
     def call(mode, phase, *args):
@@ -76,17 +77,35 @@ def cli_check(candidate, export, tmp, out):
             require(state[0] != P3B_HASHES and state[1:] == (8, 1024)
                     and len(losses) == 8 and all(map(math.isfinite, losses)), f"{mode} learn")
             heads[mode] = state
+            if mode == "default":
+                require(learned["parent"] == P3B_HASHES and learned["sequence"] == 1
+                        and learned["state_key"] == state[0] and learned["restored_from"] is None,
+                        "missing initial learning receipt")
+                publication = learned
 
         # Undo the deep session first. The default session must still be live.
         for mode in reversed(modes):
             state, active = call(mode, "reload", "--infer", prompt)
             require(state == heads[mode] and checked_sha256(active["logits_sha256"]) != baseline,
                     f"{mode} reload or overlay")
-            state, _ = call(mode, "rollback", "--rollback", "P3b")
-            require(state == base, f"{mode} rollback")
+            metadata = ("uuid", "sequence", "parent", "state_key", "restored_from")
+            if mode == "default":
+                require(all(active[k] == publication[k] for k in metadata), "default receipt reload")
+            rolled, receipt = call(mode, "rollback", "--rollback", "P3b")
+            if mode == "default":
+                require(rolled[0] not in (base[0], heads[mode][0]) and rolled[1:] == (0, 0)
+                        and receipt["state_key"] == receipt["restored_from"] == P3B_HASHES
+                        and receipt["parent"] == heads[mode][0]
+                        and receipt["uuid"] == publication["uuid"]
+                        and receipt["sequence"] == publication["sequence"] + 1,
+                        "default rollback did not publish the base state as a new generation")
+            else:
+                require(rolled == base, f"{mode} rollback")
             state, restored = call(mode, "restored", "--infer", prompt)
-            require(state == base and restored["logits_sha256"] == baseline,
+            require(state == rolled and restored["logits_sha256"] == baseline,
                     f"{mode} rollback did not survive restart")
+            if mode == "default":
+                require(all(restored[k] == receipt[k] for k in metadata), "rollback receipt changed")
     report = dict(passed=True, scope="local CLI", modes=list(modes), processes=len(rows),
                   base_logits_sha256=baseline, saved_heads={k: v[0] for k, v in heads.items()},
                   quiet_trials=sum(map(quiet, rows)), host_noisy_trials=sum(
@@ -128,8 +147,7 @@ def heat_test(candidate, export, tmp, out):
                 m.rollback()
                 f = clock()
                 require(store.step == 0, "rollback")
-                for i in range(256):
-                    m.engine.forward_step(data[i], i)
+                m.decode(data[:256])
                 g = clock()
                 steal = elapsed(before)
                 temps = {s:int(s.read_text()) for s in sensors}

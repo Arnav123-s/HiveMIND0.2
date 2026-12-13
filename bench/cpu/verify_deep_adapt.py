@@ -117,7 +117,7 @@ def worker(args):
     phase, number, scratch, target = args.worker
     n, root = int(number), Path(scratch)
     from standalone import Standalone, limit_process
-    cap = limit_process()
+    cap = limit_process(deep_adapt=True)
     with (args.export / "p3b_eval_slice.bin").open("rb") as f:
         prompt = f.read(512)
     if phase == "reference":

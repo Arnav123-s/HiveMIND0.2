@@ -3,16 +3,17 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
-#include <future>
 #include <limits>
 #include <map>
 #include <mutex>
 #include "native_platform.h"
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #ifdef __linux__
 #include <sched.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#endif
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 #include <mach/mach.h>
@@ -31,32 +32,37 @@ std::string line(const std::string& path) {
 }
 #endif
 
-// Only bind probes if every permitted CPU corresponds to an eligible
-// worker. Group shared caches first for compact and spread placements.
-std::vector<int> probe_cpus(const CpuLimits& cpu) {
-    std::vector<int> cpus;
 #ifdef __linux__
-    cpu_set_t allowed;
-    if (cpu.physical != cpu.workers ||
-        sched_getaffinity(0, sizeof(allowed), &allowed) || CPU_COUNT(&allowed) != cpu.workers)
-        return cpus;
-
-    std::map<std::string, std::vector<int>> caches;
-    for (int i = 0; i < CPU_SETSIZE; ++i) {
+// A process-wide ISA result can be stale on a heterogeneous mask. Inspect
+// each permitted CPU on the calling thread and restore its original mask.
+bool mask_has_avx512(const cpu_set_t& allowed) {
+    if (!CPU_COUNT(&allowed)) return false;
+    bool supported = true;
+    bool bound = false;
+    for (int i = 0; supported && i < CPU_SETSIZE; ++i) {
         if (!CPU_ISSET(i, &allowed)) continue;
-        const auto group = line("/sys/devices/system/cpu/cpu" + std::to_string(i) +
-                                "/cache/index2/shared_cpu_list");
-        if (group.empty()) return {};
-        caches[group].push_back(i);
-    }
-    for (bool shared : {true, false})
-        for (const auto& [_, ids] : caches)
-            if ((ids.size() > 1) == shared) cpus.insert(cpus.end(), ids.begin(), ids.end());
-#else
-    (void)cpu;
+        cpu_set_t one;
+        CPU_ZERO(&one);
+        CPU_SET(i, &one);
+        if (sched_setaffinity(0, sizeof(one), &one)) {
+            supported = false;
+            break;
+        }
+        bound = true;
+        supported = cpu_has_avx512_vpopcntdq();
+#if defined(__x86_64__) || defined(__i386__)
+        // GCC/Clang cache __builtin_cpu_supports. Also query leaf 7 on
+        // the pinned processor for AVX512F and AVX512_VPOPCNTDQ.
+        unsigned eax, ebx, ecx, edx;
+        supported = supported && __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)
+                    && (ebx & (1u << 16)) && (ecx & (1u << 14));
 #endif
-    return cpus;
+    }
+    if (bound && sched_setaffinity(0, sizeof(allowed), &allowed))
+        throw std::runtime_error("Unable to restore CPU affinity after ISA probe");
+    return supported;
 }
+#endif
 
 // The mount may expose the host hierarchy or only this container's subtree.
 std::vector<std::string> groups() {
@@ -130,7 +136,8 @@ Bytes headroom() {
 #endif
     for (const auto& dir : groups()) {
         Bytes limit, used;
-        if (std::ifstream(dir + "/memory.max") >> limit) {
+        for (const char* name : {"/memory.max", "/memory.high"}) {
+            if (!(std::ifstream(dir + name) >> limit)) continue;
             if (!(std::ifstream(dir + "/memory.current") >> used)) return 0;
             available = std::min(available, used < limit ? limit - used : 0);
         }
@@ -175,7 +182,10 @@ CpuLimits detect_cpu() {
         cpu.physical = physical;
 #elif defined(__linux__)
     cpu_set_t allowed;
-    if (!sched_getaffinity(0, sizeof(allowed), &allowed)) {
+    if (sched_getaffinity(0, sizeof(allowed), &allowed)) {
+        cpu.avx512 = false;
+    } else {
+        cpu.avx512 = cpu.avx512 && mask_has_avx512(allowed);
         std::set<std::string> cores;
         std::map<std::string, int> l2;
         bool complete = true;
@@ -232,16 +242,18 @@ bool resolve_avx512(ExecBackend request, bool available) {
 }
 
 Bytes RamBudget::ceiling(Bytes user, Bytes rss, Bytes available) {
-    const Bytes cap = std::min(DEFAULT_RAM_CAP, user);
-    // Clamp before arithmetic, including the unknown/unlimited case.
-    const Bytes room = std::min(available, 2 * DEFAULT_RAM_CAP);
+    // Historical process-level ceiling for W13 clients. Native admission
+    // below also enforces the smaller model RSS cap at every phase.
+    constexpr Bytes process_limit = 9'500'000'000ULL;
+    const Bytes cap = std::min(process_limit, user);
+    const Bytes room = std::min(available, 2 * process_limit);
     return std::min(cap, std::min(rss, cap) + room * 3 / 4);
 }
 
 void RamBudget::start(Bytes limit) {
     initial_rss_ = rss_bytes();
     reserved_ = 0;
-    cap_ = ceiling(limit, initial_rss_, headroom());
+    cap_ = std::min(limit, DEFAULT_RAM_CAP);
     if (initial_rss_ >= cap_) refuse();
 }
 
@@ -252,16 +264,22 @@ void RamBudget::reserve(std::initializer_list<Bytes> factors) {
         if (n && size > left / n) refuse();
         size *= n;
     }
-    if (size > left) refuse();
+    if (size >= left) refuse();
+    check(size);
     reserved_ += size;
 }
 
 void RamBudget::check(Bytes extra) const {
     const Bytes rss = rss_bytes();
-    const Bytes limit = ceiling(cap_, rss, headroom());
-    if (rss >= limit || extra > limit - rss) refuse();
+    // Charge outstanding reservations exactly once, including refaults.
+    const Bytes resident = rss > initial_rss_ ? rss - initial_rss_ : 0;
+    const Bytes pending = reserved_ - std::min(resident, reserved_);
+    if (rss >= cap_ || pending >= cap_ - rss || extra >= cap_ - rss - pending) refuse();
+    const Bytes available = std::min(headroom(), 2 * cap_);
+    if (4 * (pending + extra) > 3 * available) refuse();
 }
 
+namespace v1 {
 DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& workload,
                 const std::function<void(Choice, bool)>& probe) {
     using Clock = std::chrono::steady_clock;
@@ -271,9 +289,8 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     static std::mutex mutex;
     static std::string last_key;
     static DevicePlan last;
-    const auto key = std::to_string(cpu.private_workers) + "/" + cpu.affinity + "/" +
-        std::to_string(cpu.workers) + "/" + std::to_string(cpu.avx512) + "/" +
-        std::to_string(int(request)) + "/" + workload;
+    const auto key = cpu.affinity + "/" + std::to_string(cpu.workers) + "/" +
+        std::to_string(cpu.avx512) + "/" + std::to_string(int(request)) + "/" + workload;
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (key == last_key) {
@@ -288,178 +305,55 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     struct Trial {
         Choice choice;
         bool prefill;
-        std::vector<double> times, spread;
-        int visits = 0;
-
-        // Screen on the median of a warmed triplet. With more samples
-        // estimate uncontended latency without trusting a single minimum.
-        double estimate(const std::vector<double>& v) const {
-            if (v.empty()) return 0;
-            if (v.size() < 6) return v[v.size() / 2];
-            // Short projection chunks are especially sensitive to stalls.
-            // Require at least two fast samples even for the lower decile.
-            return v[std::max<std::size_t>(1, v.size() / (prefill ? 10 : 5))];
-        }
-        double latency() const {
-            return std::max(estimate(times), estimate(spread));
-        }
+        std::vector<double> times;
     };
-    const auto primary = select_backend(request).backend;
-    auto counts = candidates(cpu.workers);
-    if (cpu.private_workers > 0 && cpu.private_workers < cpu.workers) {
-        auto it = std::lower_bound(counts.begin(), counts.end(), cpu.private_workers);
-        if (it == counts.end() || *it != cpu.private_workers) counts.insert(it, cpu.private_workers);
-    }
+    // The v1 auto policy shortlists only a serial and a full-team trial.
+    // For an explicit ISA the engine validates availability before probing.
+    const auto backend = resolve_avx512(request, cpu.avx512) ? ExecBackend::AVX512
+                       : request == ExecBackend::Auto ? ExecBackend::Scalar : request;
+    const int workers = std::min(4, cpu.workers);
     std::vector<Trial> trials;
-    for (auto backend : {ExecBackend::AVX512, ExecBackend::AVX2, ExecBackend::NEON, ExecBackend::Scalar}) {
-        if (backend != request && request != ExecBackend::Auto) continue;
-        if (!backend_available(backend) || (backend == ExecBackend::AVX512 && !cpu.avx512)) continue;
-        for (int threads : counts)
-            for (bool prefill : {true, false})
-                trials.push_back({{threads, backend}, prefill, {}, {}});
+    for (bool prefill : {true, false}) {
+        trials.push_back({{1, backend}, prefill, {}});
+        if (workers > 1) trials.push_back({{workers, backend}, prefill, {}});
     }
-
     DevicePlan result;
-    result.prefill = result.decode = {1, primary};
-    // A single deadline covers both modes, including team warmups. Screen
-    // candidates before spending more time on close contenders.
-    const auto deadline = start + std::chrono::milliseconds(1500);
-    auto measure = [&](Trial& t, std::vector<double>& times) {
-        if (Clock::now() >= deadline) return;
-        probe(t.choice, t.prefill);  // exclude team creation and cold pages
-        ++result.probes;
-        for (int i = 0; i < 3; ++i) {
-            const auto begin = Clock::now();
-            if (begin >= deadline) break;
-            probe(t.choice, t.prefill);
-            times.push_back(std::chrono::duration<double>(Clock::now() - begin).count());
+    using Milliseconds = std::chrono::milliseconds;
+    const auto deadline = start + Milliseconds(1550);
+    auto measure = [&](Trial& trial, int ms) {
+        const auto begin = Clock::now();
+        int n = 0;
+        while (Clock::now() - begin < Milliseconds(ms)) {
+            if (Clock::now() >= deadline) return;
+            probe(trial.choice, trial.prefill);
             ++result.probes;
+            ++n;
         }
-        std::sort(times.begin(), times.end());
+        if (ms == 40) trial.times.push_back(n / std::chrono::duration<double>(Clock::now()-begin).count());
     };
-    [[maybe_unused]] const auto cpus = probe_cpus(cpu);
-    auto sample = [&](Trial& t) {
-#ifdef __linux__
-        const int threads = t.choice.threads;
-        const int n = static_cast<int>(cpus.size());
-        if (threads > 1 && (threads == n || (cpu.private_workers && threads < n)) &&
-                Clock::now() < deadline) {
-            // Rotate decode placements. For sustained prefill, require a
-            // team to be competitive even when two workers share a cache.
-            // A temporary thread keeps the calling team's affinity intact.
-            const int visit = t.visits++;
-            const bool spread = t.prefill && threads < n && visit % 2;
-            const int offset = t.prefill ? (spread ? n - threads : 0) : visit;
-            std::async(std::launch::async, [&] {
-                cpu_set_t mask;
-                CPU_ZERO(&mask);
-                for (int j = 0; j < threads; ++j) {
-                    const int pos = t.prefill ? j : j * n / threads;
-                    CPU_SET(cpus[(offset + pos) % n], &mask);
-                }
-                const bool pinned = !sched_setaffinity(0, sizeof(mask), &mask);
-                if (pinned && t.prefill) {
-                    // A short projection probe can finish before the scheduler
-                    // spreads a new team. Use one worker per permitted CPU.
-                    #pragma omp parallel num_threads(threads)
-                    {
-                        cpu_set_t one;
-                        CPU_ZERO(&one);
-                        CPU_SET(cpus[(offset + omp_get_thread_num()) % n], &one);
-                        sched_setaffinity(0, sizeof(one), &one);
-                    }
-                }
-                measure(t, spread && pinned ? t.spread : t.times);
-            }).get();
-            return;
-        }
-#endif
-        measure(t, t.times);
-    };
-    if (trials.size() > 2) {
-        for (auto& t : trials) sample(t);
-        // On mixed caches a compact team can win a short projection
-        // while losing the full sequence. Attention, GELU and the output
-        // head also split across workers. Estimate that missing work with
-        // one serial chunk, shared across ISAs so equal widths retain their
-        // measured order. Only apply the estimate after observing scaling,
-        // and bound the influence of a stalled serial measurement.
-        double parallel_work = 0;
-        if (cpu.private_workers > 0 && cpu.private_workers < cpu.workers) {
-            double serial = std::numeric_limits<double>::max(), fastest = serial;
-            for (const auto& t : trials) {
-                if (!t.prefill || t.times.empty()) continue;
-                if (t.choice.threads == 1) serial = std::min(serial, t.latency());
-                fastest = std::min(fastest, t.latency());
+    for (auto& trial : trials) measure(trial, 100);
+    for (int round = 0; round < 3; ++round)
+        for (auto& trial : trials) measure(trial, 40);
+    for (bool prefill : {true, false}) {
+        double best = 0;
+        Choice choice{};
+        for (auto& t : trials) {
+            if (t.prefill != prefill) continue;
+            if (Clock::now() >= deadline || t.times.size() != 3) {
+                choice = {};
+                break;
             }
-            if (serial < std::numeric_limits<double>::max() && serial > 1.25 * fastest)
-                parallel_work = std::min(serial, 3 * fastest);
-        }
-        // Decode repeatedly streams weights and synchronizes small teams.
-        // Require a clear measured gain before adding workers that share L2.
-        const auto cost = [&](const Trial* t) {
-            if (t->prefill) return t->latency() + parallel_work / t->choice.threads;
-            const bool shared = cpu.private_workers && t->choice.threads > cpu.private_workers;
-            return t->latency() * (shared ? 1.12 : 1.0);
-        };
-        const auto faster = [&](const Trial* a, const Trial* b) {
-            return cost(a) < cost(b);
-        };
-        std::vector<Trial*> leaders[2];
-        for (auto& t : trials)
-            if (!t.times.empty()) leaders[t.prefill].push_back(&t);
-        for (auto& group : leaders) {
-            std::stable_sort(group.begin(), group.end(), faster);
-            // One noisy triplet must not screen out an ISA's full prefill
-            // team before it has had a chance to run on a fresh placement.
-            if (group.size() > 4) {
-                group.erase(std::remove_if(group.begin() + 4, group.end(), [&](const Trial* t) {
-                    return !t->prefill || t->choice.threads != cpu.workers;
-                }), group.end());
+            std::sort(t.times.begin(), t.times.end());
+            if (t.times[2] - t.times[0] > .10 * t.times[1]) {
+                choice = {};
+                break;
+            }
+            if (t.times[1] > best) {
+                best = t.times[1];
+                choice = t.choice;
             }
         }
-        // Revisit both modes in each round. Reverse the order to balance
-        // clock drift. Do not spend the entire confirmation budget on decode.
-        for (int pass = 0; pass < 10 && Clock::now() < deadline; ++pass) {
-            for (bool prefill : {true, false}) {
-                auto& group = leaders[prefill];
-                if (group.size() < 2) continue;
-                std::reverse(group.begin(), group.end());
-                for (auto* t : group) sample(*t);
-                // Two early visits can both stall even on a uniform mask.
-                // Confirm prefill on four visits (twice per mixed placement).
-                // After the broad decode screen, spend the remaining
-                // startup budget only on genuinely close decode teams.
-                if (pass == 2 || (!prefill && pass == 0)) {
-                    auto* leader = *std::min_element(group.begin(), group.end(), faster);
-                    const double cutoff = cost(leader) * (!prefill && pass == 2 ? 1.08 : 1.25);
-                    group.erase(std::remove_if(group.begin(), group.end(),
-                        [&](const Trial* t) { return cost(t) > cutoff; }), group.end());
-                }
-            }
-        }
-        for (bool prefill : {false, true}) {
-            const auto& group = leaders[prefill];
-            if (group.empty()) continue;
-            auto* best = *std::min_element(group.begin(), group.end(), faster);
-            const auto* fastest = best;
-            // Break close prefill ties within the winning ISA only.
-            const double tie = cost(fastest) * (prefill ? 1.12 : 1.01);
-            for (auto* t : group) {
-                if (prefill && t->choice.backend != fastest->choice.backend) continue;
-                if (cost(t) > tie) continue;
-                if (prefill ? t->choice.threads > best->choice.threads
-                            : t->choice.threads < best->choice.threads)
-                    best = t;
-            }
-            (prefill ? result.prefill : result.decode) = best->choice;
-        }
-        // End with the selected cached step on the calling team, so the
-        // last probe warms the chosen decode path.
-        if (Clock::now() < deadline) {
-            probe(result.decode, false);
-            ++result.probes;
-        }
+        (prefill ? result.prefill : result.decode) = choice;
     }
     result.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     {
@@ -469,3 +363,4 @@ DevicePlan tune(const CpuLimits& cpu, ExecBackend request, const std::string& wo
     }
     return result;
 }
+}  // namespace v1

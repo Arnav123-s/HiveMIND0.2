@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from standalone import Standalone, limit_process
+from portable import address_space_limit
 from cpu_steal import elapsed, snapshot
 
 
@@ -39,7 +40,7 @@ def worker(export, folder, arm, stage, threads):
     # W9b's original non-SIMD learner and forced scalar Engine B are independent controls.
     backend, simd = ("scalar", None) if arm == "control" else ("auto", "auto")
     with Standalone(export, folder, backend=backend, simd=simd, threads=threads) as m:
-        result = dict(pid=os.getpid(), plan=m.engine.plan, address_space_limit=cap,
+        result = dict(pid=os.getpid(), plan=m.engine.plan, address_space_limit=address_space_limit(), rss_limit=cap,
                       before=probe(m, data))
         if stage == "learn":
             steps = []

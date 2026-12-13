@@ -42,6 +42,9 @@ def build(label, sha, dest):
         names.extend(["device_plan.h", "xnor_tiles.inc"])
         headers = ("native_workspace.h", "native_platform.h", "msvc_cpu.h", "engine_math.h")
         names.extend(h for h in headers if h in files)
+        if "laptop_plan.cpp" in files:
+            names.append("laptop_plan.cpp")
+            objects.append("laptop_plan.o")
         for unit in ("dispatch", "device_plan", "kernel_avx2", "pack_avx2", "xnor16_avx2"):
             names.append(unit + ".cpp")
             objects.append(unit + ".o")

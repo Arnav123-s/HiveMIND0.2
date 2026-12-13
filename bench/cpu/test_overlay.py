@@ -7,7 +7,7 @@ import sys
 import numpy as np
 import pytest
 
-from engine_b import EngineB
+from engine_b import StandaloneEngine
 from p3_engine import load_p3b
 from portable import ensure_standalone
 
@@ -32,7 +32,7 @@ def test_full_overlay_and_rejection():
     reference = None
     for backend in ("scalar", "auto", "avx2"):
         try:
-            engine = EngineB(export, threads=1, backend=backend)
+            engine = StandaloneEngine(export, threads=1, backend=backend)
         except RuntimeError as exc:
             if backend == "avx2" and "Requested CPU backend unavailable" in str(exc):
                 continue
