@@ -64,7 +64,7 @@ def _windows(data):
 
 def _stem():
     m = T.Tiny()
-    m.load_state_dict(torch.load(T.HOME / "base.pt"))
+    m.load_state_dict(T.load_checkpoint(T.HOME / "base.pt"))
     return m
 
 
@@ -78,7 +78,7 @@ def _placer():
     this existed is placed by the stem cell itself)."""
     f = HOME / "placer.pt"
     m = T.Tiny()
-    m.load_state_dict(torch.load(f if f.exists() else T.HOME / "base.pt"))
+    m.load_state_dict(T.load_checkpoint(f if f.exists() else T.HOME / "base.pt"))
     return m.eval()
 
 
@@ -105,7 +105,7 @@ class Body:
 
     def __init__(self):
         self.stem, self.placer = _stem().eval(), _placer()
-        self.terr = torch.load(HOME / "territories.pt")
+        self.terr = T.load_checkpoint(HOME / "territories.pt")
         self.alive = sorted(int(f.stem.split("_")[1]) for f in HOME.glob("cell_*.pt"))
         self._awake = {}
 
@@ -230,33 +230,39 @@ def _save_map(terr):
 
 def _loads(path):
     try:
-        return torch.load(path, weights_only=False)
-    except Exception:  # noqa: BLE001 - a file that cannot be read is a lost file
+        return T.load_checkpoint(path)
+    except FileNotFoundError:
         return None
 
 
+def _quarantine(path):
+    """Move a refused checkpoint to a unique private path; never discard it."""
+    import tempfile
+    kept = Path(tempfile.mkdtemp(prefix="refused-checkpoint-", dir=path.parent))
+    path.replace(kept / path.name)
+
+
 def heal(log=print):
-    """Regeneration: what this body has lost or had cut off is made again, before anything else in its turn.
-    - the stem cell gone or unreadable: it comes back from the copy that drew the map (placer.pt); that copy gone: it
-      is taken from the stem cell;
-    - the map gone or unreadable: it comes back from its second copy; both gone: the body draws a new map on its next
-      step and every cell regrows on it (the old cells belonged to the old map and are put away);
-    - a cell unreadable: it is removed, and since the map still knows its territory it is grown again from the stem
-      cell on that territory, like a cell that was never born; a cell file simply missing is regrown the same way;
-    - a territory pointing at text that is no longer there: those windows are dropped from it.
-    Returns what was done, in words; nothing lost, nothing said."""
+    """Regenerate missing state and preserve unreadable or legacy files in quarantine."""
     import shutil
     did = []
     HOME.mkdir(parents=True, exist_ok=True)
+    def recoverable(path):
+        try:
+            return _loads(path)
+        except T.UnsupportedCheckpoint:
+            _quarantine(path)
+            return None
+
     base, placer = T.HOME / "base.pt", HOME / "placer.pt"
-    if _loads(base) is None and _loads(placer) is not None:
+    if recoverable(base) is None and recoverable(placer) is not None:
         shutil.copyfile(placer, base)
         did.append("the stem cell was lost and came back from the copy that drew the map")
-    if _loads(placer) is None and _loads(base) is not None and (HOME / "territories.pt").exists():
+    if recoverable(placer) is None and recoverable(base) is not None and (HOME / "territories.pt").exists():
         shutil.copyfile(base, placer)
         did.append("the copy of the stem cell that places text was lost and was taken again from the stem cell")
-    terr = _loads(HOME / "territories.pt")
-    if terr is None and _loads(HOME / "territories.bak") is not None:
+    terr = recoverable(HOME / "territories.pt")
+    if terr is None and recoverable(HOME / "territories.bak") is not None:
         shutil.copyfile(HOME / "territories.bak", HOME / "territories.pt")
         terr = _loads(HOME / "territories.pt")
         did.append("the map of territories was lost and came back from its second copy")
@@ -271,9 +277,9 @@ def heal(log=print):
         for f in sorted(HOME.glob("cell_*.pt")):
             try:
                 T.load_cell(f)
-            except Exception:  # noqa: BLE001
-                f.unlink()
-                did.append(f"{f.stem} could not be read and is grown again on its territory")
+            except T.UnsupportedCheckpoint:
+                _quarantine(f)
+                did.append(f"{f.stem} could not be read; preserved separately for recovery and grown again")
         gone = [int(k) for k in terr["owns"] if not (HOME / f"cell_{int(k):02d}.pt").exists()]
         if gone and not any("grown again" in d for d in did) and _report().get("measured"):
             did.append(f"cells {gone} were missing and are grown again on their territories")
@@ -475,7 +481,7 @@ def _flip_read(model, data, windows, minutes, seed, batch=32, share=0.002):
 
 def differentiate(minutes=10.0, log=print):
     data = _data()
-    owns = torch.load(HOME / "territories.pt")["owns"]
+    owns = T.load_checkpoint(HOME / "territories.pt")["owns"]
     for k, windows in owns.items():
         f = HOME / f"cell_{int(k):02d}.pt"
         if f.exists() or not windows:
@@ -713,7 +719,7 @@ def _division(data, cells, stem, terr, rnd, probe=160, most=8000):
 def grow(minutes=10.0, sample=3000, log=print, trainer=None, body=None):
     """A new cell, grown by one trainer's way of doing it. Returns its number."""
     data, cells, stem = _data(), body or Body(), _placer()
-    terr = torch.load(HOME / "territories.pt")
+    terr = T.load_checkpoint(HOME / "territories.pt")
     t = trainer or dict(TRAINERS[0])
     k = terr["centre"].shape[0]  # a new number, never one a retired cell had: its row in the map of territories
     rnd = random.Random(k)
@@ -748,7 +754,7 @@ def grow(minutes=10.0, sample=3000, log=print, trainer=None, body=None):
 
 def _remove(k):
     (HOME / f"cell_{k:02d}.pt").unlink(missing_ok=True)
-    terr = torch.load(HOME / "territories.pt")
+    terr = T.load_checkpoint(HOME / "territories.pt")
     terr["owns"].pop(k, None)
     terr["retired"] = sorted(set(terr.get("retired", [])) | {k})  # its place in the map stays; nobody is there
     _save_map(terr)
@@ -912,7 +918,7 @@ def turn(minutes=10.0, cells=6, found_minutes=90.0, log=print, births=3):
     heal(log)
     if not (HOME / "territories.pt").exists():
         territories(cells, log=log)
-    unborn = [k for k in torch.load(HOME / "territories.pt")["owns"] if not (HOME / f"cell_{int(k):02d}.pt").exists()]
+    unborn = [k for k in T.load_checkpoint(HOME / "territories.pt")["owns"] if not (HOME / f"cell_{int(k):02d}.pt").exists()]
     if unborn:  # the first cells, or the ones a cut-off turn left ungrown (a restart once left two territories empty)
         _report(minutes_per_cell=minutes)
         differentiate(minutes, log=log)
@@ -1011,7 +1017,7 @@ def _ask(name, windows, tag):
     wf.write_text(json.dumps(windows))
     subprocess.run([sys.executable, str(Path(__file__)), "readings", str(wf), str(of)], cwd=ROOT, check=True,
                    env={**os.environ, "HIVE_BODY": name}, capture_output=True)
-    out = torch.load(of)
+    out = T.load_checkpoint(of)
     of.unlink()
     return out["first"], out["second"]
 
@@ -1200,7 +1206,7 @@ def hive_turn(minutes=10.0, births=3, log=print, budget=0.0, after=None):
     budget: minutes the turn may take (0: as long as it takes). With a budget the bodies go in the order of who
     waited longest and the turn stops giving turns when the time is used, so a hive of any size fits a run that is
     cut off after some hours; a body that is due is founded first, and the measurement is always made.
-    after: called when a body has been founded and after each body's turn (the run on GitHub saves the hive there,
+    after: called when a body has been founded and after each body's turn (the caller may save a private local backup,
     so a run that is cut off loses one body's turn at most)."""
     import os
     import subprocess

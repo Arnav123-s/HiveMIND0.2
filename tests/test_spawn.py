@@ -271,8 +271,19 @@ def test_a_taught_specialist_ahead_of_the_untouched_student_holds_the_job_only_i
     assert not school.holds(ahead)
 
 
-def test_a_school_program_is_judged_by_what_it_prints_when_run():
+def test_a_school_program_is_judged_by_the_isolated_runner_result(monkeypatch):
     from team import school
+    from team.tools import sandbox
+
+    def result(code, *args, **kwargs):
+        if "2 + 3" in code:
+            return {"returncode": 0, "stdout": "5\nDone\n"}
+        if "1/0" in code:
+            return {"returncode": 1, "stdout": ""}
+        assert code.strip() == "x = 1"
+        return {"returncode": 0, "stdout": ""}
+
+    monkeypatch.setattr(sandbox, "run_python", result)
     assert school._program_key("```python\nprint(2 + 3)\nprint('Done')\n```", "t") == "5 done"
     assert school._program_key("```python\nprint(1/0)\n```", "t") is None            # it does not run
     assert school._program_key("```python\nx = 1\n```", "t") is None                   # it prints nothing
@@ -357,8 +368,15 @@ def test_a_voice_of_a_role_can_be_another_model_or_an_edit_of_one(monkeypatch):
     assert school._spec("coder", "yicoder15bchat+coder_school_yicoder15bchat") == ("yicoder15bchat+coder_school_yicoder15bchat", True)
 
 
-def test_an_import_a_program_never_uses_does_not_keep_it_out_of_school():
+def test_an_import_a_program_never_uses_does_not_keep_it_out_of_school(monkeypatch):
     from team import school
+    from team.tools import sandbox
+
+    def result(code, *args, **kwargs):
+        assert code.strip() == "import math\n\nprint(math.sqrt(16))"
+        return {"returncode": 0, "stdout": "4.0"}
+
+    monkeypatch.setattr(sandbox, "run_python", result)
     code = "import requests\nfrom bs4 import BeautifulSoup\nimport pandas as pd\nimport math\n\nprint(math.sqrt(16))\n"
     out = school._without_idle_imports(code)
     assert "requests" not in out and "bs4" not in out and "pandas" not in out and "import math" in out
@@ -512,7 +530,7 @@ def test_the_brain_answers_a_job_it_holds_and_can_be_switched_off(tmp_path, monk
 def test_a_scout_lets_in_only_text_that_reads_like_text():
     from team import harvest
     from team import config
-    good = (config.ROOT / "README.md").read_text().splitlines()                          # real, varied prose
+    good = (config.ROOT / "docs" / "OVERVIEW.md").read_text().splitlines()                          # real, varied prose
     assert harvest.readable(good) == (True, "")
     assert not harvest.readable(["x"] * 300)[0]                                          # not running text
     assert "alphabet" in harvest.readable([f"Река возле города {i} длинная, и весной она заливает все поля вокруг." for i in range(120)])[1]
@@ -926,6 +944,7 @@ def test_a_new_kind_of_trainer_joins_once_and_the_worst_record_makes_room(tmp_pa
 
 
 def test_the_hive_moves_as_one_file_and_a_bigger_hive_is_not_overwritten(tmp_path, monkeypatch):
+    import hashlib
     import io
     import json
     import tarfile
@@ -958,22 +977,25 @@ def test_the_hive_moves_as_one_file_and_a_bigger_hive_is_not_overwritten(tmp_pat
     assert not [n for n in names if n.endswith((".part", "corpus.u16", "bench.json"))]
 
     monkeypatch.setattr(H, "_homes", lambda: here)
-    assert "is here: 2 bodies, 4 living cells" in H.pull(tmp_path / "state.tar.gz")             # the smaller hive takes the bigger one
+    checksum = hashlib.sha256((tmp_path / "state.tar.gz").read_bytes()).hexdigest()
+    assert H.pull(tmp_path / "state.tar.gz", sha256=checksum).startswith("restored ")             # the smaller hive takes the bigger one
     assert (here["scratch"] / "body" / "cell_02.pt").read_bytes() == b"cell 2"
     assert (here["scratch"] / "bodies" / "b2" / "body" / "cell_00.pt").exists()
     (here["scratch"] / "body" / "cell_09.pt").write_bytes(b"born here since")
-    assert H.pull(tmp_path / "state.tar.gz").startswith("left as it is")                        # a hive that grew past it is not overwritten
+    assert H.pull(tmp_path / "state.tar.gz", sha256=checksum).startswith("left as it is")                        # a hive that grew past it is not overwritten
     assert (here["scratch"] / "body" / "cell_09.pt").exists()
 
-    bad = tmp_path / "bad.tar"                                                                  # a file that reaches outside the hive is refused
+    bad = tmp_path / "unexpected.tar"
     with tarfile.open(bad, "w") as tar:
-        for name, blob in (("manifest.json", json.dumps({"bodies": 9, "cells": 99, "harvest_mb": 0, "as_one": 1}).encode()), ("scratch/../../evil.py", b"x")):
+        for name, blob in (("manifest.json", b'{"cells": 99}'),
+                           ("scratch/stem.json", b'{"new": true}'),
+                           ("scratch/unexpected.txt", b"notes")):
             info = tarfile.TarInfo(name)
             info.size = len(blob)
             tar.addfile(info, io.BytesIO(blob))
-    with pytest.raises(ValueError):
-        H.pull(bad)
-    assert not (tmp_path / "evil.py").exists() and not (tmp_path / "here" / "evil.py").exists()
+    with pytest.raises(ValueError, match="layout"):
+        H.pull(bad, sha256=hashlib.sha256(bad.read_bytes()).hexdigest())
+    assert not (here["scratch"] / "stem.json").exists()
 
 
 def test_a_hive_turn_keeps_to_its_time_and_the_body_that_waited_longest_goes_first(tmp_path, monkeypatch):
@@ -1022,63 +1044,22 @@ def test_the_yardstick_is_the_same_passages_however_much_the_text_grows():
     assert wide[-1] >= 9000 - 2 * B.HELD and len(set(wide)) == 20                         # and they reach the end of the text
 
 
-def test_the_hive_is_saved_under_a_new_name_and_never_smaller_than_it_came(tmp_path, monkeypatch):
-    import io
-    import json
-    import subprocess
-    import tarfile
-    import urllib.error
+def test_a_smaller_hive_does_not_overwrite_the_last_local_backup(tmp_path, monkeypatch):
     from training import hive_state as H
-    homes = {"scratch": tmp_path / "scratch", "harvest": tmp_path / "harvest", "reports": tmp_path / "reports"}
-    for h in homes.values():
-        h.mkdir()
-    (homes["scratch"] / "body").mkdir()
+
+    homes = {name: tmp_path / name for name in ("scratch", "harvest", "reports")}
+    home = homes["scratch"]
+    (home / "body").mkdir(parents=True)
     for k in range(4):
-        (homes["scratch"] / "body" / f"cell_{k:02d}.pt").write_bytes(b"cell")
-    (homes["scratch"] / "base.pt").write_bytes(b"stem")
+        (home / "body" / f"cell_{k:02d}.pt").write_bytes(b"cell")
+    (home / "body" / "combine.json").write_bytes(b"{}")
     monkeypatch.setattr(H, "_homes", lambda: homes)
-    monkeypatch.setattr(H.shutil, "which", lambda name: "/usr/bin/gh")
-    monkeypatch.setenv("GH_TOKEN", "t")
-    calls, there = [], [("hive-state-300.tar.gz", "u3"), ("hive-state-200.tar.gz", "u2"), ("hive-state-100.tar.gz", "u1")]
-
-    def run(cmd, **kw):
-        calls.append(cmd[1:4] + [a for a in cmd[4:] if a.startswith("hive-state-")])
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(H.subprocess, "run", run)
-    monkeypatch.setattr(H, "_states", lambda: there)
-    said = []
-    H.save(log=lambda *a, **k: said.append(a[0]))                                        # it did not come from the release, and a hive is there
-    assert not calls and "NOT saved" in said[-1]
-
-    (homes["scratch"] / H.CAME).write_text(json.dumps({"bodies": 1, "cells": 4}))
-    H.save(log=lambda *a, **k: said.append(a[0]))
-    assert [c[:2] for c in calls] == [["release", "view"], ["release", "upload"], ["release", "edit"], ["release", "delete-asset"]]
-    assert calls[-1][-1] == "hive-state-100.tar.gz"                                      # the two newest stay, the oldest goes
-    assert "saved as hive-state-" in said[-1]
-
-    calls.clear()
-    (homes["scratch"] / H.CAME).write_text(json.dumps({"bodies": 3, "cells": 22}))       # a run whose fetch went wrong has less than it came from
-    H.save(log=lambda *a, **k: said.append(a[0]))
-    assert not calls and "NOT saved" in said[-1]
-
-    (homes["scratch"] / H.CAME).unlink()                                                 # the very first hive: no release yet
-    monkeypatch.setattr(H, "_states", lambda: (_ for _ in ()).throw(urllib.error.HTTPError("u", 404, "no release", None, None)))
-    assert H._shrunk({"bodies": 1, "cells": 4}) is None
-    monkeypatch.setattr(H, "_states", lambda: (_ for _ in ()).throw(OSError("the network is down")))
-    assert H._shrunk({"bodies": 1, "cells": 4})                                          # it cannot be seen: not saved over it
-
-    # fetching: the newest state that can be read; a broken newest falls back to the one before
-    good = io.BytesIO()
-    with tarfile.open(fileobj=good, mode="w:gz") as tar:
-        blob = json.dumps({"bodies": 1, "cells": 4}).encode()
-        info = tarfile.TarInfo("manifest.json")
-        info.size = len(blob)
-        tar.addfile(info, io.BytesIO(blob))
-    monkeypatch.setattr(H, "_states", lambda: [("hive-state-300.tar.gz", "u3"), ("hive-state-200.tar.gz", "u2")])
-    monkeypatch.setattr(H.urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(b"cut off" if url == "u3" else good.getvalue()))
-    assert H.fetch(tmp_path / "got.tar.gz", log=lambda *a, **k: None) == "hive-state/hive-state-200.tar.gz"
-    monkeypatch.setattr(H, "fetch", lambda to, log=print: None)                           # nothing can be fetched
-    assert H.main(["pull", "--force"]) == 0 and H.main(["pull", "--force", "--must"]) == 1   # the run on GitHub stops there
+    H.save()
+    good = (home / H.NAME).read_bytes()
+    for cell in (home / "body").glob("cell_*.pt"):
+        cell.unlink()
+    H.save()
+    assert (home / H.NAME).read_bytes() == good
 
 
 def test_the_vocabulary_is_learned_once_and_a_wrong_text_stream_is_made_again(tmp_path, monkeypatch):
@@ -1194,7 +1175,7 @@ def test_the_workflow_that_grows_the_hive_is_a_valid_file():
         import yaml
     except ImportError:
         return
-    flow = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github" / "workflows" / "hive.yml").read_text())
+    flow = yaml.safe_load((Path(__file__).resolve().parent.parent / "archive" / "workflows" / "hive.yml").read_text())
     steps = flow["jobs"]["turn"]["steps"]
     runs = " ".join(s.get("run", "") for s in steps)
     assert "pull --force --must" in runs and "--save" in runs and "hive_state.py log" in runs

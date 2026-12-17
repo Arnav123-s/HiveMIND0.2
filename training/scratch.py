@@ -299,7 +299,7 @@ def pretrain_direct(minutes=20.0, rate=0.003, batch=32, seed=0, name="base_direc
     model = Tiny(bit=True)
     if teacher is not None:
         old = Tiny(shape=kind(Path(teacher)))
-        old.load_state_dict(torch.load(Path(teacher) / "base.pt"))
+        old.load_state_dict(load_checkpoint(Path(teacher) / "base.pt"))
         old.eval()
     if usual:
         opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01, betas=(0.9, 0.95))
@@ -404,8 +404,8 @@ def pack(model):
         if name.startswith("blocks.") and name.endswith(".weight") and p.dim() == 2:
             scale = p.abs().mean().clamp(min=1e-5)
             t = (p / scale).round().clamp(-1, 1)
-            out[name] = {"scale": float(scale), "shape": list(p.shape), "plus": np.packbits((t == 1).numpy()),
-                         "minus": np.packbits((t == -1).numpy())}
+            out[name] = {"scale": float(scale), "shape": list(p.shape), "plus": torch.from_numpy(np.packbits((t == 1).cpu().numpy())),
+                         "minus": torch.from_numpy(np.packbits((t == -1).cpu().numpy()))}
         else:
             out[name] = p.to(torch.float16)
     return out
@@ -420,7 +420,7 @@ def unpack(packed, stem_state):
     for name, v in packed.items():
         if isinstance(v, dict):
             n = v["shape"][0] * v["shape"][1]
-            t = (np.unpackbits(v["plus"])[:n].astype("float32") - np.unpackbits(v["minus"])[:n].astype("float32")).reshape(v["shape"])
+            t = (np.unpackbits(v["plus"].numpy())[:n].astype("float32") - np.unpackbits(v["minus"].numpy())[:n].astype("float32")).reshape(v["shape"])
             share = max(float(np.abs(t).mean()), 1e-5)
             state[name] = torch.from_numpy(t) * (v["scale"] / share)
         else:
@@ -442,12 +442,26 @@ def save_cell(model, path):
     whole(pack(model) if model.bit else model.state_dict(), path)
 
 
+class UnsupportedCheckpoint(ValueError):
+    """A checkpoint refused by the restricted loader. Preserve it for offline recovery."""
+
+
+def load_checkpoint(path):
+    import pickle
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except (pickle.UnpicklingError, RuntimeError, EOFError, IndexError) as exc:
+        raise UnsupportedCheckpoint(
+            f"Cannot safely read checkpoint {Path(path).name}; retain the original and restore a trusted tensor checkpoint."
+        ) from exc
+
+
 def load_cell(path, labels=0):
     """A cell from its file: a BitNet cell is unpacked onto the stem cell's table of word pieces."""
-    got = torch.load(path, weights_only=False)
+    got = load_checkpoint(path)
     packed = any(isinstance(v, dict) for v in got.values())
     m = Tiny(labels, bit=packed)
-    m.load_state_dict(unpack(got, torch.load(HOME / "base.pt")) if packed else got)
+    m.load_state_dict(unpack(got, load_checkpoint(HOME / "base.pt")) if packed else got)
     return m
 
 
@@ -581,7 +595,7 @@ def pretrain(minutes=60, batch=32, lr=1e-3, seed=0):
     rec = _record()
     steps = rec.get("pretrain_steps", 0)
     if f.exists():
-        model.load_state_dict(torch.load(f))
+        model.load_state_dict(load_checkpoint(f))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01, betas=(0.9, 0.95))
     n = sum(p.numel() for p in model.parameters())
     print(f"[scratch] reader: {n / 1e6:.2f}M weights, {len(data) / 1e6:.1f}M pieces of harvested text, "
@@ -623,7 +637,7 @@ def pairs(minutes=30, batch=48, lr=3e-4, seed=0, width=64):
     torch.manual_seed(seed)
     model = Tiny()
     src = HOME / "base_pairs.pt" if (HOME / "base_pairs.pt").exists() else HOME / "base.pt"
-    model.load_state_dict(torch.load(src))
+    model.load_state_dict(load_checkpoint(src))
     predict = nn.Sequential(nn.Linear(model.dim, 2 * model.dim), nn.GELU(), nn.Linear(2 * model.dim, model.dim))
     opt = torch.optim.AdamW(list(model.parameters()) + list(predict.parameters()), lr=lr, weight_decay=0.01)
     rnd, t0, steps, log = random.Random(seed + _record().get("pairs_steps", 0)), time.time(), 0, []
@@ -700,7 +714,7 @@ def fit(skill, plain=False, epochs=12, batch=32, seed=0, log=print, rows=0):
     torch.manual_seed(seed)
     model = Tiny(len(labels))
     if not plain:
-        model.load_state_dict(torch.load(HOME / "base.pt"), strict=False)
+        model.load_state_dict(load_checkpoint(HOME / "base.pt"), strict=False)
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3 if plain else 5e-4, weight_decay=0.05)
     rnd, best, t0 = random.Random(seed), (-1.0, None), time.time()
     for ep in range(epochs):
@@ -771,7 +785,7 @@ def together(talk=False, plain=False, epochs=12, batch=32, seed=0, log=print, tr
     torch.manual_seed(seed)
     model = Brain({k: len(v[3]) for k, v in data.items()}, talk)
     if not plain:
-        model.trunk.load_state_dict(torch.load(HOME / f"{trunk}.pt"), strict=False)
+        model.trunk.load_state_dict(load_checkpoint(HOME / f"{trunk}.pt"), strict=False)
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3 if plain else 5e-4, weight_decay=0.05)
     rnd, t0, names = random.Random(seed), time.time(), list(data)
     steps = sum(len(v[0]) for v in data.values()) * epochs // batch

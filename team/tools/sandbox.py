@@ -1,18 +1,8 @@
-"""Runs Python the coder wrote, in the run's workspace folder, with a timeout.
-
-Not an isolation boundary: code runs as the current user. The guard checks
-the code for deleting, sending and spending before it runs.
-"""
+"""Task input and output helpers. Generated Python must not run on the host."""
 import json
 import os
 import re
-import signal
-import subprocess
-import sys
-import time
 from pathlib import Path
-
-from .. import config
 
 
 # what a program needs to run, read files and reach the web (proxies, certificates); never tokens, keys or passwords
@@ -445,60 +435,12 @@ def http_errors(stderr):
     return [(u, int(c)) for _, u, c in HTTP_LINE.findall(stderr or "")]
 
 
-# a model-written program that fills memory starves the hive's own model on the same machine: twice a practice
-# runner was shut down by GitHub in the middle of a 25-minute task (generations 25 and 28); stopped here instead
-MEMORY_MB = int(os.environ.get("HIVE_PROGRAM_MB", 3000))
-
-
-def _memory(pid):
-    """MB resident in a program and every process it started (0 when it cannot be read)."""
-    try:
-        import psutil
-        root = psutil.Process(pid)
-        return sum(x.memory_info().rss for x in [root, *root.children(recursive=True)]) // 2**20
-    except Exception:
-        return 0
-
-
 def run_python(code, workdir, name="main.py", timeout=None, args=()):
-    workdir = Path(workdir)
-    workdir.mkdir(parents=True, exist_ok=True)
-    path = workdir / name
-    path.write_text(code)
-    t0 = time.time()
-    env = program_env()
-    HOOK.mkdir(exist_ok=True)
-    if not (HOOK / "sitecustomize.py").exists() or (HOOK / "sitecustomize.py").read_text() != _HOOK_SRC:
-        (HOOK / "sitecustomize.py").write_text(_HOOK_SRC)
-    env["PYTHONPATH"] = str(HOOK) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    if (workdir / GIVEN).is_file():
-        env["HIVE_GIVEN"] = str((workdir / GIVEN).resolve())
-    from .. import stop
-    limit = timeout or config.CODE_TIMEOUT
-    out_f, err_f = open(workdir / f".{name}.out", "w+"), open(workdir / f".{name}.err", "w+")
-    p = subprocess.Popen([sys.executable, name, *args], cwd=workdir, stdout=out_f, stderr=err_f, text=True, env=env,
-                         start_new_session=True)  # own process group: the kill switch takes children too
-    rc, killed = None, None
-    while rc is None:
-        try:
-            rc = p.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            if stop.requested():
-                killed = "STOPPED by the kill switch"
-            elif time.time() - t0 > limit:
-                killed = f"TIMEOUT after {limit}s"
-            elif _memory(p.pid) > MEMORY_MB:
-                killed = (f"MEMORY: the program used more than {MEMORY_MB} MB and was stopped; "
-                          "keep less in memory at once (read in pieces, do not build huge lists)")
-            if killed:
-                os.killpg(p.pid, signal.SIGKILL)
-                rc = p.wait()
-    out_f.seek(0)
-    err_f.seek(0)
-    out, err = out_f.read(), err_f.read() + (f"\n{killed}" if killed else "")
-    out_f.close()
-    err_f.close()
-    if killed and killed.startswith("STOPPED"):
-        stop.check()
-    return {"returncode": rc, "stdout": out[-6000:], "stderr": err[-4000:], "seconds": round(time.time() - t0, 1),
-            "path": str(path)}
+    """Report unavailable without writing or launching a generated program."""
+    return {
+        "returncode": 126,
+        "stdout": "",
+        "stderr": "Generated Python is disabled: no isolated execution backend is configured.",
+        "seconds": 0.0,
+        "path": str(Path(workdir) / name),
+    }

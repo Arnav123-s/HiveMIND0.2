@@ -4,7 +4,7 @@
 #                      bash scripts/cloud_setup.sh --light  (only the growing hive: torch + a few packages, ~3 minutes)
 # Idempotent: each step is skipped when it is already done. Nothing logs in, uses a token or costs money.
 # Steps: 1 a venv in .venv  2 packages (CPU torch)  3 llama.cpp + browser + cells (full only)
-#        4 the grown hive from GitHub (branch hive-seed / release hive-state)  5 the tests
+#        4 the tests (state restoration is manual)
 # No always-on service is installed (cloud VMs have no systemd); start things with scripts/resume.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -39,13 +39,9 @@ fi
 say "3b. the ternary runtime (about 25 minutes the first time) and the body's cells"
 if [ "$LIGHT" != 1 ]; then
     $PY -m team.ternary install || echo "cloud_setup: the ternary runtime could not be built; the body's cells will not run here"
-    $PY training/grow.py fetch || true
 fi
 
-say "4. the grown hive from GitHub"
-$PY training/hive_state.py pull || echo "cloud_setup: the grown hive could not be fetched (see HANDOFF.md)"
-
-say "5. tests"
-$PY -m pytest -q tests/test_spawn.py || echo "cloud_setup: some tests failed; read the output above"
+say "4. tests"
+$PY -m pytest -q tests/test_spawn.py
 
 say "done. Next:  bash scripts/resume.sh status    (then: grow | exam | ask \"a task\")"

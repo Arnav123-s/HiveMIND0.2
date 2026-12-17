@@ -63,7 +63,7 @@ def test_a_file_in_no_release_leaves_nothing(tmp_path):
 
 
 def test_the_workflow_reads_and_writes_cells_through_the_store():
-    text = (ROOT / ".github" / "workflows" / "grow.yml").read_text()
+    text = (ROOT / "archive" / "workflows" / "grow.yml").read_text()
     yaml.safe_load(text)
     assert "releases/download/hive-grown/$DNA." not in text  # no cell read bypasses the store
     assert 'release_store.py get "$DNA.$P.safetensors" parent.safetensors' in text

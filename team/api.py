@@ -22,8 +22,8 @@ alive) or the jobs API:
     POST /v1/stop                                       -> kill switch: the running job halts now
 
 Unattended: risky actions happen only where the task orders them; the rest are listed in the report.
-Only listens on 127.0.0.1 unless --host is given. Set AGENT_TEAM_API_KEY to require a key (Authorization: Bearer <key>
-or x-api-key: <key>); keys are compared, never logged.
+Listens on IPv4 loopback only. Set AGENT_TEAM_API_KEY for optional local authentication
+(Authorization: Bearer <key> or x-api-key: <key>); keys are compared, never logged.
 """
 import hmac
 import json
@@ -110,6 +110,21 @@ class H(BaseHTTPRequestHandler):
             return None
 
     def _authorised(self):
+        # Do not let another website reach the loopback service through a browser.
+        port = self.server.server_address[1]
+        local_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if port == 80:
+            local_hosts |= {"127.0.0.1", "localhost"}
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0].lower() not in local_hosts:
+            return False
+        origins = self.headers.get_all("Origin", [])
+        if len(origins) > 1 or (origins and origins[0].lower() != f"http://{hosts[0].lower()}"):
+            return False
+        if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+            return False
+        if self.command == "POST" and self.headers.get_content_type() != "application/json":
+            return False
         key = os.environ.get("AGENT_TEAM_API_KEY")
         if not key:
             return True
@@ -312,10 +327,11 @@ def responses_messages(body):
 def start(port=8766, host="127.0.0.1", until_done=0, swarm=None, block=True):
     """Serve the API on a swarm (the always-on service passes its own, so inbox, schedule and API share one queue)."""
     global SWARM
+    if host not in ("127.0.0.1", "localhost"):
+        raise ValueError("HiveMIND API only supports IPv4 loopback (127.0.0.1 or localhost)")
+    host = "127.0.0.1"
     SWARM = swarm or Swarm()
     DEFAULTS["until_done"] = until_done
-    if host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("AGENT_TEAM_API_KEY"):
-        print("warning: listening beyond this machine with no AGENT_TEAM_API_KEY set", flush=True)
     print(f"HiveMIND API: http://{host}:{port}/v1  (model '{MODEL}'; jobs at /v1/jobs)", flush=True)
     srv = ThreadingHTTPServer((host, port), H)
     srv.daemon_threads = True
